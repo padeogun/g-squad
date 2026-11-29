@@ -5599,6 +5599,33 @@ select test.ok((select count(*) from public.leadership_notices where user_id = t
 select test.ok((select count(*) from public.leadership_notices where role not in ('purpose_head', 'unit_lead', 'deputy_unit_lead')) = 0,
                'M39: other roles are not told');
 reset role;
+-- SECURITY REVIEW 33 (K01): switching a leader's account off, and on again, is told.
+-- (pastoral also holds a senior role, so the Coordinator switches the account.)
+select test.login('coord'); set role authenticated;
+select test.lives(format('update public.app_users set is_active = false where id = %L', test.id('pastoral')), 'R33: the Coordinator switches a Deputy''s account off');
+select test.lives(format('update public.app_users set is_active = true where id = %L', test.id('pastoral')), 'R33: ... and on again');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices where user_id = test.id('pastoral') and account_change and changed_by = test.id('coord')) = 2,
+               'R33: both are told to the Resident Pastor');
+reset role;
+-- SECURITY REVIEW 33 (K02, K03): deleting a team with a leader works, and its notices stay, named.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.units (church_id, purpose_id, name) values (test.id('churchA'), test.id('P2'), 'Short-lived team') returning id into v;
+  insert into test.ids values ('A10', v);
+  insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('editor'), 'deputy_unit_lead', v);
+end $$;
+select test.login('ops'); set role authenticated;
+select test.lives(format('delete from public.units where id = %L', test.id('A10')), 'R33: a team with a Deputy can still be deleted');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices where unit_id = test.id('A10')) >= 1
+               and (select bool_and(place_name in ('Short-lived team', 'a removed team')) from public.leadership_notices where unit_id = test.id('A10')),
+               'R33: ... and its notices stay, with the team''s name');
+reset role;
 select test.login('');
 
 -- ---------- report ---------------------------------------------------------------------

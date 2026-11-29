@@ -1541,3 +1541,19 @@ Independent review of commits `d9a44fd` (database) and `f2a3b1f` (front end) on 
 | — | Info | The submit button said "Submit to the Purpose Head" when the Operations Lead decides; an error message named only the Resident Pastor. | Reworded. | `Goals.tsx`, migration 38 |
 
 **Checks:** 1239 of 1239 database checks pass; sample data loads and removes cleanly; `npm run check` passes.
+
+## Review 33 — The Resident Pastor is told of leadership appointments
+
+**Date:** 29 Nov 2026. **Scope:** commit `5bb2e70` on `leadership-notices` (migration 39 and its screens): `leadership_notices`, written by a trigger on `role_assignments` when a Purpose Head, Team Lead or Deputy is appointed or stops; read and ticked only by the Resident Pastor; the sample-data flag; `AppointmentsCard.tsx`, `notices.ts`. **Reviewer:** an independent AI review agent that did not write the change; it ran the database checks and probed in rolled-back transactions. Fixes are marked `SECURITY REVIEW 33` with the finding number. Migration 39 is not applied anywhere; nothing was run against Supabase.
+
+**Checked and found sound:** only the Resident Pastor reads or ticks notices (other roles, and another church's Operations Lead, read none and change none); `seen_by` and `seen_at` are set by the database and nothing else about a notice can be changed; nobody inserts or deletes one; the sample-data flag works only for system sessions (`app.is_system()`), which no signed-in caller can be, and nothing reachable through the API sets it; `changed_by` is `auth.uid()`, and the invite function adds roles as the inviting leader; `search_path = ''` throughout.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| K01 | Medium | **Switching a leader's account off or on was not told**, though it ends or restores their leadership in practice. | A trigger on `app_users` tells each of the account's leadership roles as ended (switched off) or back (switched on), marked as an account change. 3 checks. | migration 39 |
+| K02 | Medium | **Deleting a leader's account erased every notice about them**, unseen appointments included (cascade). | Notices have no foreign keys to the person, team or purpose and keep their names; deleting an account tells its leadership roles as ended first. No dedicated check (accounts are tied to sign-in records); same code path as K01. | migration 39 |
+| K03 | Low | **Deleting a team or purpose with a leader failed**, and would have wiped its earlier notices. | Same fix: the delete works, the ending is told, and the notices stay with the team's name. 2 checks. | migration 39 |
+| K04 | Low | Loading sample data gives test sign-ins leader roles without a notice. | Accepted: sample data is for the test site only (the loader refuses a live church), and each such grant is audited (`sample_data_grant`). The script comment about its own switching-off was checked and is right: that runs outside the sample transaction, so it is told. | — |
+| K05 | Info | A change with no signed-in leader (secret key, SQL editor, scheduled job) showed no "by …"; archiving a team writes no notice. | Shown as "by the system". Archiving is left as it is (the roles stay until removed). | `notices.ts` |
+
+**Checks:** 1256 of 1256 database checks pass; sample data writes no notices on load or removal; `npm run check` passes (244 unit tests, build).

@@ -630,14 +630,14 @@ isOneToOne: false
                   ]
                 },"leadership_notices": {
                   Row: {
-                    "change": Database["public"]['Enums']["leadership_change"],"changed_by": string | null,"church_id": string,"created_at": string,"emailed_at": string | null,"id": string,"purpose_id": string | null,"role": Database["public"]['Enums']["app_role"],"seen_at": string | null,"seen_by": string | null,"unit_id": string | null,"user_id": string
+                    "account_change": boolean,"change": Database["public"]['Enums']["leadership_change"],"changed_by": string | null,"church_id": string,"created_at": string,"emailed_at": string | null,"id": string,"person_name": string | null,"place_name": string | null,"purpose_id": string | null,"role": Database["public"]['Enums']["app_role"],"seen_at": string | null,"seen_by": string | null,"unit_id": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "change": Database["public"]['Enums']["leadership_change"],"changed_by"?: string | null,"church_id": string,"created_at"?: string,"emailed_at"?: string | null,"id"?: string,"purpose_id"?: string | null,"role": Database["public"]['Enums']["app_role"],"seen_at"?: string | null,"seen_by"?: string | null,"unit_id"?: string | null,"user_id": string
+                    "account_change"?: boolean,"change": Database["public"]['Enums']["leadership_change"],"changed_by"?: string | null,"church_id": string,"created_at"?: string,"emailed_at"?: string | null,"id"?: string,"person_name"?: string | null,"place_name"?: string | null,"purpose_id"?: string | null,"role": Database["public"]['Enums']["app_role"],"seen_at"?: string | null,"seen_by"?: string | null,"unit_id"?: string | null,"user_id": string
                   }
                   Update: {
-                    "change"?: Database["public"]['Enums']["leadership_change"],"changed_by"?: string | null,"church_id"?: string,"created_at"?: string,"emailed_at"?: string | null,"id"?: string,"purpose_id"?: string | null,"role"?: Database["public"]['Enums']["app_role"],"seen_at"?: string | null,"seen_by"?: string | null,"unit_id"?: string | null,"user_id"?: string
+                    "account_change"?: boolean,"change"?: Database["public"]['Enums']["leadership_change"],"changed_by"?: string | null,"church_id"?: string,"created_at"?: string,"emailed_at"?: string | null,"id"?: string,"person_name"?: string | null,"place_name"?: string | null,"purpose_id"?: string | null,"role"?: Database["public"]['Enums']["app_role"],"seen_at"?: string | null,"seen_by"?: string | null,"unit_id"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -646,24 +646,6 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "churches"
       referencedColumns: ["id"]
-    },{
-      foreignKeyName: "leadership_notices_church_id_purpose_id_fkey"
-      columns: ["church_id","purpose_id"]
-isOneToOne: false
-      referencedRelation: "purposes"
-      referencedColumns: ["church_id","id"]
-    },{
-      foreignKeyName: "leadership_notices_church_id_unit_id_fkey"
-      columns: ["church_id","unit_id"]
-isOneToOne: false
-      referencedRelation: "units"
-      referencedColumns: ["church_id","id"]
-    },{
-      foreignKeyName: "leadership_notices_church_id_user_id_fkey"
-      columns: ["church_id","user_id"]
-isOneToOne: false
-      referencedRelation: "app_users"
-      referencedColumns: ["church_id","id"]
     }
                   ]
                 },"leadership_stage_changes": {

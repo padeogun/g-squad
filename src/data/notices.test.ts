@@ -21,6 +21,26 @@ describe('noticeText', () => {
         name,
         place,
       ),
-    ).toBe('Ada no longer Purpose Head of Maturity (3 Dec)');
+    ).toBe('Ada no longer Purpose Head of Maturity by the system (3 Dec)');
+  });
+  it('uses the names kept in the notice, and says when an account was switched off', () => {
+    expect(
+      noticeText(
+        {
+          change: 'ended',
+          role: 'unit_lead',
+          user_id: 'gone',
+          person_name: 'Tunde',
+          unit_id: 'x',
+          purpose_id: null,
+          place_name: 'a removed team',
+          account_change: true,
+          changed_by: 'u2',
+          created_at: '2026-12-03T10:00:00Z',
+        },
+        name,
+        place,
+      ),
+    ).toBe('Tunde no longer Team Lead of a removed team (account switched off or removed) by Grace (3 Dec)');
   });
 });
