@@ -846,6 +846,37 @@ begin
           '{"classes_held": 4, "people_completing": 7, "decisions_other": 1}', 'Two classes moved online (sample)', 'submitted', v_owner, now(), true)
   on conflict (unit_id, area, report_month) do nothing;
 
+  -- 26. The goals framework (migration 38): church goals for this year and next, one per focus
+  --     area; team goals for the Maturity and Missions teams serving them; every sample event and
+  --     goal-based project serves its year's church goal for its primary aim (Discipleship if
+  --     none); a quarter's progress. Goals are marked "(sample)" for removal.
+  insert into public.goals (church_id, goal_year, statement, focus_area, measure, baseline, target, status, approved_by, approved_at)
+  select v_church, y.y, x.statement || ' (sample)', x.area::public.focus_area, x.measure, x.baseline, x.target, 'approved', v_owner, now()
+  from (values (extract(year from current_date)::int), (extract(year from current_date)::int + 1)) as y(y)
+  cross join (values ('Grow Greatness Communities from 6 to 10', 'discipleship', 'groups', 6, 10),
+                     ('Every visitor contacted within 48 hours', 'assimilation', 'visitors contacted', null, null),
+                     ('No one goes through a hard time alone', 'pastoral_care', null, null, null),
+                     ('Monthly outreach in every quarter', 'soul_winning', 'outreach sessions', 4, 12)) as x(statement, area, measure, baseline, target);
+  insert into public.goals (church_id, unit_id, goal_year, statement, focus_area, measure, target, status, approved_by, approved_at)
+  values (v_church, v_unit_ids[6], extract(year from current_date)::int, 'Run four new believers classes (sample)', 'discipleship', 'classes', 4, 'approved', v_owner, now()),
+         (v_church, v_unit_ids[4], extract(year from current_date)::int, 'Train ten outreach leaders (sample)', 'soul_winning', 'leaders trained', 10, 'submitted', null, null);
+  insert into public.goal_supports (church_id, team_goal_id, church_goal_id)
+  select v_church, t.id, c.id from public.goals t join public.goals c
+    on c.church_id = v_church and c.unit_id is null and c.goal_year = t.goal_year and c.focus_area = t.focus_area and c.statement like '%(sample)'
+  where t.church_id = v_church and t.unit_id is not null and t.statement like '%(sample)';
+  insert into public.project_goals (church_id, project_id, goal_id)
+  select v_church, p.id, g.id
+  from public.projects p
+  join public.goals g on g.church_id = v_church and g.unit_id is null and g.statement like '%(sample)'
+   and g.goal_year = extract(year from (p.starts_at at time zone 'Europe/London'))::int
+   and g.focus_area = coalesce((select f.area from public.project_focus f where f.project_id = p.id and f.is_primary), 'discipleship')
+  where p.church_id = v_church and p.description like 'Sample data%' and (p.is_goal or (p.is_event and not p.is_sunday_service))
+  on conflict do nothing;
+  insert into public.goal_progress (church_id, goal_id, quarter, value, note, recorded_by)
+  select v_church, g.id, date_trunc('quarter', current_date)::date, 8, 'Two groups launched this quarter (sample)', v_owner
+  from public.goals g where g.church_id = v_church and g.unit_id is null and g.focus_area = 'discipleship'
+   and g.goal_year = extract(year from current_date)::int and g.statement like '%(sample)';
+
   raise notice 'Sample data loaded: % people, % Sundays ahead, 8 Sundays past', array_length(v_people, 1), array_length(v_sundays, 1);
 end $$;
 

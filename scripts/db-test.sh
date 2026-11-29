@@ -219,6 +219,13 @@ expect "programmes and goal-based projects in the sample" "$(sq "select (select 
   and (select count(*) from public.projects where is_goal) = 2 and (select count(*) from public.project_milestones) = 5
   and (select count(*) from public.projects where is_special_sunday) = 1
   and (select count(*) from public.programme_reports where status = 'submitted') = 1")" t
+# Migration 38: eight church goals (two years), two team goals, every sample event and goal-based
+# project serving a goal, one quarter's progress.
+expect "goals in the sample" "$(sq "select (select count(*) from public.goals where unit_id is null) = 8
+  and (select count(*) from public.goals where unit_id is not null) = 2 and (select count(*) from public.goal_supports) = 2
+  and not exists (select 1 from public.projects p where (p.is_goal or (p.is_event and not p.is_sunday_service))
+                  and not exists (select 1 from public.project_goals pg where pg.project_id = p.id))
+  and (select count(*) from public.goal_progress) = 1")" t
 expect "stage history and pathway in the sample" "$(sq "select (select count(*) from public.leadership_stage_changes where from_stage_id is not null) = 2
   and (select count(*) from public.leadership_stage_changes where from_stage_id is null) >= 7
   and (select count(distinct person_id) from public.person_pathway) = 28")" t
@@ -282,8 +289,9 @@ expect "sample focus areas and team notes left" "$(sq "select (select count(*) f
   + (select count(*) from public.project_focus_review) + (select count(*) from public.project_outcomes)
   + (select count(*) from public.unit_focus_reflections where went_well like '%(sample)' or next_step like '%(sample)')")" 0
 # Migration 37: sample programmes, reports and milestones go too.
-expect "sample programmes, reports and milestones left" "$(sq "select (select count(*) from public.unit_programmes)
-  + (select count(*) from public.programme_reports) + (select count(*) from public.project_milestones)")" 0
+expect "sample programmes, reports, milestones and goals left" "$(sq "select (select count(*) from public.unit_programmes)
+  + (select count(*) from public.programme_reports) + (select count(*) from public.project_milestones)
+  + (select count(*) from public.goals) + (select count(*) from public.project_goals)")" 0
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
 expect "a tester's aim and team notes kept" "$(sq "select (select count(*) from public.project_focus where intended_outcome = 'A tester aim')
   || ',' || (select count(*) from public.unit_focus_reflections where went_well like 'A tester%')")" "1,2"

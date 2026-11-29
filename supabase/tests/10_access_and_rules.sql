@@ -187,6 +187,28 @@ begin
 end $$;
 create trigger zz_test_auto_focus after insert on public.projects
   for each row execute function test.auto_focus();
+-- Migration 38: an event or goal-based project serves a goal before it is submitted. Until
+-- section 38 every church has an approved church goal for each year, and every new event or
+-- goal-based project is linked at once to its start year's (with the link guard off). Section 38
+-- switches this off and checks the rules themselves.
+insert into public.goals (church_id, goal_year, statement, focus_area, status, approved_at)
+select c.id, y, 'Test fixture goal ' || y, 'discipleship', 'approved', now()
+from public.churches c cross join generate_series(2025, 2032) y;
+alter table public.project_goals disable trigger project_goals_guard;
+create function test.auto_goal() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.is_goal or (new.is_event and not new.is_sunday_service) then
+    insert into public.project_goals (church_id, project_id, goal_id)
+    select new.church_id, new.id, g.id from public.goals g
+     where g.church_id = new.church_id and g.unit_id is null and g.statement like 'Test fixture goal%'
+       and g.goal_year = extract(year from (new.starts_at at time zone 'Europe/London'))::int;
+  end if;
+  return null;
+end $$;
+create trigger zz_test_auto_goal after insert on public.projects
+  for each row execute function test.auto_goal();
 
 -- =====================================================================================
 -- 1. Church isolation and anonymous access
@@ -5277,6 +5299,168 @@ reset role;
 select test.login('ul_a'); set role authenticated;
 select test.throws(format($q$delete from public.unit_programmes where id = %L$q$, test.id('prog')),
                    'M37: a programme with linked projects is stopped, not deleted');
+reset role;
+select test.login('');
+
+-- ---------- 38: the goals framework ------------------------------------------------------
+-- The fixture's automatic goal links stop here; the rules are checked as they stand.
+drop trigger zz_test_auto_goal on public.projects;
+alter table public.project_goals enable trigger project_goals_guard;
+-- Goals of this year (London); test projects start a couple of hours from now.
+create function test.y() returns int language sql as $$ select extract(year from now() at time zone 'Europe/London')::int $$;
+grant execute on function test.y() to authenticated;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.goals (goal_year, statement, focus_area) values (%s, 'Church goal by a Team Lead', 'discipleship')$q$, test.y()),
+                   'M38: a Team Lead does not set church goals');
+reset role;
+select test.login('rp'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area, measure, baseline, target)
+  values (test.y(), 'Grow Greatness Communities', 'discipleship', 'groups', 6, 10) returning id into v;
+  perform set_config('test.cg', v::text, false);
+  insert into public.goals (goal_year, statement, focus_area) values (test.y(), 'Still a draft', 'assimilation') returning id into v;
+  perform set_config('test.cgdraft', v::text, false);
+  insert into public.goals (goal_year, statement, focus_area) values (test.y() + 1, 'Next year', 'soul_winning') returning id into v;
+  perform set_config('test.cgnext', v::text, false);
+end $$;
+select test.throws($q$insert into public.goals (goal_year, statement, focus_area, target) values (2030, 'Target without a measure', 'discipleship', 5)$q$,
+                   'M38: a target is for something counted');
+select test.lives(format($q$update public.goals set status = 'approved' where id in (%L, %L)$q$, current_setting('test.cg'), current_setting('test.cgnext')),
+                  'M38: the Resident Pastor approves church goals agreed with the leadership');
+reset role; select test.login('');
+insert into test.ids values ('cg', current_setting('test.cg')::uuid), ('cgdraft', current_setting('test.cgdraft')::uuid),
+                           ('cgnext', current_setting('test.cgnext')::uuid);
+select test.ok((select approved_by = test.id('rp') and approved_at is not null from public.goals where id = test.id('cg')),
+               'M38: who approved and when are recorded');
+-- Team goals.
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.goals (unit_id, goal_year, statement, focus_area) values (%L, %s, 'Not my team', 'discipleship')$q$, test.id('A1'), test.y()),
+                   'M38: a Deputy does not draft the team''s goals');
+reset role;
+select test.login('ul_a'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (unit_id, goal_year, statement, focus_area, measure, target)
+  values (test.id('A1'), test.y(), 'Start two new groups', 'discipleship', 'groups', 2) returning id into v;
+  perform set_config('test.tg', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('tg', current_setting('test.tg')::uuid);
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.goals set status = 'submitted' where id = %L$q$, test.id('tg')),
+                   'M38: a team goal serves a church goal before it is submitted');
+select test.throws(format($q$insert into public.goal_supports (team_goal_id, church_goal_id) values (%L, %L)$q$, test.id('tg'), test.id('cgdraft')),
+                   'M38: ... an approved church goal');
+select test.throws(format($q$insert into public.goal_supports (team_goal_id, church_goal_id) values (%L, %L)$q$, test.id('tg'), test.id('cgnext')),
+                   'M38: ... of the same year');
+select test.lives(format($q$insert into public.goal_supports (team_goal_id, church_goal_id) values (%L, %L)$q$, test.id('tg'), test.id('cg')),
+                  'M38: the Team Lead links the team goal to a church goal');
+select test.lives(format($q$update public.goals set status = 'submitted' where id = %L$q$, test.id('tg')),
+                  'M38: ... and submits it');
+select test.throws(format($q$update public.goals set status = 'approved' where id = %L$q$, test.id('tg')),
+                   'M38: the Team Lead does not approve their own team''s goal');
+select test.throws(format($q$delete from public.goal_supports where team_goal_id = %L$q$, test.id('tg')),
+                   'M38: its links are fixed once submitted');
+reset role;
+select test.login('ops'); set role authenticated;
+update public.goals set status = 'approved' where id = test.id('tg');
+select test.ok((select status = 'submitted' from public.goals where id = test.id('tg')), 'M38: the Operations Lead does not approve team goals');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.lives(format($q$update public.goals set status = 'draft', decision_note = 'Say which groups' where id = %L$q$, test.id('tg')),
+                  'M38: the Purpose Head sends it back with a note');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.goals set statement = 'Start two new groups in Salford' where id = %L$q$, test.id('tg')),
+                  'M38: the Team Lead changes the draft');
+select test.lives(format($q$update public.goals set status = 'submitted' where id = %L$q$, test.id('tg')), 'M38: ... and resubmits it');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, test.id('tg')),
+                  'M38: the team''s Purpose Head approves it');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.goals set target = 5 where id = %L$q$, test.id('tg')),
+                   'M38: an approved goal is not changed');
+select test.throws(format($q$delete from public.goals where id = %L$q$, test.id('tg')),
+                   'M38: ... nor deleted (it is retired instead)');
+-- Projects serve goals.
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Groups launch night', now() + interval '2 hours', now() + interval '3 hours') returning id into v;
+  perform set_config('test.gp', v::text, false);
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, is_event)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Weekly huddle', now() + interval '2 hours', now() + interval '3 hours', false) returning id into v;
+  perform set_config('test.rt', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('gp', current_setting('test.gp')::uuid), ('rt', current_setting('test.rt')::uuid);
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
+                   'M38: an event serves a goal before it is submitted');
+select test.lives(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('rt')),
+                  'M38: a routine team activity needs no goal');
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('cgnext')),
+                   'M38: a goal of the project''s own year');
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('cgdraft')),
+                   'M38: an approved goal');
+select test.lives(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('tg')),
+                  'M38: a team project serves its own team''s goal');
+select test.lives(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
+                  'M38: ... and is submitted');
+reset role;
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('cg')),
+                   'M38: only the project''s managers link it to goals');
+reset role;
+-- (Approved here as a system change: its focus areas and run of show are checked in sections 32-33.)
+select test.login('');
+update public.projects set status = 'approved', approved_at = now() where id = test.id('gp');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.project_goals where project_id = %L$q$, test.id('gp')),
+                   'M38: a project''s goals are fixed once it is approved');
+reset role;
+-- A church project serves church goals, not a team's.
+select test.login('ops'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, name, starts_at, ends_at)
+  values (test.id('churchA'), 'church', 'Church groups Sunday lunch', now() + interval '2 hours', now() + interval '3 hours') returning id into v;
+  perform set_config('test.cp', v::text, false);
+end $$;
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, current_setting('test.cp'), test.id('tg')),
+                   'M38: a church project does not serve a team''s goal');
+select test.lives(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, current_setting('test.cp'), test.id('cg')),
+                  'M38: ... it serves church goals');
+reset role;
+-- Progress, by whoever keeps the goal.
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 1)$q$, test.id('tg')),
+                   'M38: only the goal''s keeper records progress');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 1)$q$, test.id('tg')),
+                  'M38: the Team Lead records this quarter''s progress');
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, (date_trunc('quarter', current_date) + interval '3 months')::date, 2)$q$, test.id('tg')),
+                   'M38: ... for a quarter that has begun');
+select test.ok((select projects = 2 and team_goals = 1 from public.goals_overview(test.y()) where goal_id = test.id('cg')),
+               'M38: a church goal counts the projects serving it directly and through team goals');
+select test.lives(format($q$update public.goals set status = 'retired' where id = %L$q$, test.id('tg')), 'M38: the Team Lead retires a goal');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.throws(format($q$update public.goals set status = 'draft' where id = %L$q$, test.id('cg')),
+                   'M38: a goal that projects or team goals serve is not reopened (retire it instead)');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 3)
+                            on conflict (goal_id, quarter) do update set value = 3$q$, test.id('tg')),
+                   'M38: ... and no progress is recorded on it after');
 reset role;
 select test.login('');
 

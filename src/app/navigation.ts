@@ -43,6 +43,8 @@ export const NAV: NavGroup[] = [
         built: true,
         roles: ['gsquad_coordinator', 'resident_pastor', 'purpose_head', 'operations_lead', 'pastoral_lead'],
       },
+      // Migration 38: church and team goals; every project serves one. Read by every leader.
+      { label: 'Goals', path: '/goals', slice: 7, built: true },
       // Migration 37: monthly reports of teams' reporting programmes (the team's own leaders too).
       {
         label: 'Programme reports',
