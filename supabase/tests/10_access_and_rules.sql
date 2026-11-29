@@ -5411,6 +5411,13 @@ select test.throws(format($q$insert into public.project_goals (project_id, goal_
                    'M38: an approved goal');
 select test.lives(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('tg')),
                   'M38: a team project serves its own team''s goal');
+-- SECURITY REVIEW 31 (H01): the link must still fit when the project is submitted.
+select test.lives(format($q$update public.projects set starts_at = now() + interval '400 days', ends_at = now() + interval '400 days 1 hour' where id = %L$q$, test.id('gp')),
+                  'R31: the owner moves the draft to next year');
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
+                   'R31: ... and a goal of the old year no longer counts');
+select test.lives(format($q$update public.projects set starts_at = now() + interval '2 hours', ends_at = now() + interval '3 hours' where id = %L$q$, test.id('gp')),
+                  'R31: moved back');
 select test.lives(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
                   'M38: ... and is submitted');
 reset role;
@@ -5452,10 +5459,44 @@ select test.throws(format($q$insert into public.goal_progress (goal_id, quarter,
 select test.ok((select projects = 2 and team_goals = 1 from public.goals_overview(test.y()) where goal_id = test.id('cg')),
                'M38: a church goal counts the projects serving it directly and through team goals');
 select test.lives(format($q$update public.goals set status = 'retired' where id = %L$q$, test.id('tg')), 'M38: the Team Lead retires a goal');
+-- SECURITY REVIEW 31 (H01): a project whose only goal was retired is not submitted.
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'After the goal retired', now() + interval '2 hours', now() + interval '3 hours') returning id into v;
+  perform set_config('test.gp2', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into public.project_goals (church_id, project_id, goal_id) values (test.id('churchA'), current_setting('test.gp2')::uuid, test.id('tg'));
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, current_setting('test.gp2')),
+                   'R31: a retired goal no longer counts');
+-- SECURITY REVIEW 31 (H03): a Team Lead cannot write a "sent back" note.
+do $$
+declare v uuid;
+begin
+  insert into public.goals (unit_id, goal_year, statement, focus_area, decision_note)
+  values (test.id('A1'), test.y(), 'With a forged note', 'pastoral_care', 'Approved in principle') returning id into v;
+  perform set_config('test.tg3', v::text, false);
+end $$;
+select test.ok((select decision_note is null from public.goals where id = current_setting('test.tg3')::uuid),
+               'R31: a note on a new goal is dropped');
 reset role;
 select test.login('rp'); set role authenticated;
 select test.throws(format($q$update public.goals set status = 'draft' where id = %L$q$, test.id('cg')),
                    'M38: a goal that projects or team goals serve is not reopened (retire it instead)');
+-- SECURITY REVIEW 31 (H04): nor one with recorded progress.
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area, measure, target) values (test.y(), 'Progress kept', 'soul_winning', 'sessions', 4) returning id into v;
+  update public.goals set status = 'approved' where id = v;
+  insert into public.goal_progress (goal_id, quarter, value) values (v, date_trunc('quarter', current_date)::date, 2);
+  perform set_config('test.cgp', v::text, false);
+end $$;
+select test.throws(format($q$update public.goals set status = 'draft' where id = %L$q$, current_setting('test.cgp')),
+                   'R31: a goal with recorded progress is not reopened');
 reset role;
 select test.login('ul_a'); set role authenticated;
 select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 3)

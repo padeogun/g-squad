@@ -275,6 +275,17 @@ sq "
                       limit 1) a
   where r.went_well = 'A tester rewrote this';" > /dev/null
 
+# SECURITY REVIEW 31 (H02): a tester's draft team goal linked to a sample church goal must not
+# block removal; it is kept (unlinked) and counted.
+sq "
+  insert into public.goals (church_id, unit_id, goal_year, statement, focus_area)
+  select u.church_id, u.id, g.goal_year, 'A tester''s team goal', 'discipleship'
+  from public.units u, public.goals g where g.statement like '%(sample)' and g.unit_id is null and g.focus_area = 'discipleship'
+  order by g.goal_year limit 1;
+  insert into public.goal_supports (church_id, team_goal_id, church_goal_id)
+  select t.church_id, t.id, c.id from public.goals t, public.goals c
+  where t.statement = 'A tester''s team goal' and c.statement like '%(sample)' and c.unit_id is null
+    and c.focus_area = 'discipleship' and c.goal_year = t.goal_year;" > /dev/null
 srun "$work/remove.sql"
 expect "sample people left" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
 expect "sample projects left" "$(sq "select count(*) from public.projects where description like 'Sample data%'")" 0
@@ -291,7 +302,9 @@ expect "sample focus areas and team notes left" "$(sq "select (select count(*) f
 # Migration 37: sample programmes, reports and milestones go too.
 expect "sample programmes, reports, milestones and goals left" "$(sq "select (select count(*) from public.unit_programmes)
   + (select count(*) from public.programme_reports) + (select count(*) from public.project_milestones)
-  + (select count(*) from public.goals) + (select count(*) from public.project_goals)")" 0
+  + (select count(*) from public.goals where statement like '%(sample)') + (select count(*) from public.project_goals)")" 0
+expect "a tester's team goal kept, unlinked" "$(sq "select count(*) from public.goals g where g.statement = 'A tester''s team goal'
+  and not exists (select 1 from public.goal_supports s where s.team_goal_id = g.id)")" 1
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
 expect "a tester's aim and team notes kept" "$(sq "select (select count(*) from public.project_focus where intended_outcome = 'A tester aim')
   || ',' || (select count(*) from public.unit_focus_reflections where went_well like 'A tester%')")" "1,2"

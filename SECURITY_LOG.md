@@ -1503,3 +1503,24 @@ Independent review of commits `d9a44fd` (database) and `f2a3b1f` (front end) on 
 | G08 | Info | A purpose re-check in `project_guard` is unreachable (the kind guard refuses it first); milestones are marked met by the owner alone. | Comment added; owner marking is accepted (the plan itself is fixed once approved). | migration 37 |
 
 **Checks:** 1190 of 1190 database checks pass; sample data loads, removes cleanly and takes the roles back; `npm run check` passes (234 unit tests, build).
+
+## Review 31 — The goals framework
+
+**Date:** 29 Nov 2026. **Scope:** commit `8809f98` on `goals-framework` (migration 38 and its screens), reviewed as `git diff programmes-goal-projects..8809f98`: `goals`, `goal_supports`, `project_goals`, `goal_progress`, their guards, `app.project_needs_goal`, `public.goals_overview`; `Goals.tsx`, `GoalsCard.tsx`, `goals.ts`; sample data section 26 and its removal; the test fixture's automatic goal links. **Reviewer:** an independent AI review agent that did not write the change; it ran the database checks and probed each route in rolled-back transactions on a local Postgres 16 (and a scratch database for removal, since dropped). It did not edit files; the fixes below were made afterwards and are marked `SECURITY REVIEW 31` with the finding number. Migration 38 is not applied anywhere; nothing was run against Supabase.
+
+**Checked and found sound:** a Team Lead cannot approve their own team's goal; a Deputy cannot keep goals; a Purpose Head of another purpose and the Operations Lead cannot decide team goals; approvers and approval times are set by the database; composite foreign keys and forced `church_id` keep every row in its church; `goals_overview` filters by church; every SECURITY DEFINER function sets `search_path = ''`; progress counts the church's work and nothing ranks people or values (R20); loading sample data still refuses a live church and adds no duplicate goals.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| H01 | Medium | **A project could be approved with a goal that no longer fitted it.** A link was checked only when added; moving the dates to another year (or the project to another team) while a draft, or the goal being retired, left it counting at submission and approval (reproduced). | Submission and approval need a linked goal that fits the row as it will be: approved, of a year the project runs in, of its level and team. 3 checks. | migration 38 |
+| H02 | Medium | **Removing sample data failed** when a tester's team goal served a sample church goal (restrict foreign key; reproduced). | Removal also deletes links to sample church goals; the tester's goal is kept, unlinked, and counted. Added to `db-test.sh`. | `sample-data-remove.sql`, `db-test.sh` |
+| H03 | Low | A Team Lead could insert a goal with a "sent back" note, shown as if the decider wrote it. | The note is cleared on insert (and on approval, H09). 1 check. | migration 38 |
+| H04 | Low | An approved goal with recorded progress could be reopened and reworded, leaving old figures against new words. | Not reopened once progress is recorded (as for goals projects or team goals serve). 1 check. | migration 38 |
+| H05 | Low | A team goal could be approved after the church goal it served was retired while it waited. | The "serves an approved church goal" rule is checked at every move to submitted or approved. No dedicated check (the path needs a retire between submit and approve); covered by the same rule's existing checks. | migration 38 |
+| H06 | Low | A link removed at the same moment as approval could leave an approved project without a goal. | The project row (and the team goal) is locked (`for share`) while a link is changed. | migration 38 |
+| H07 | Info | All Sundays are exempt, special Sundays included. | As Paul decided ("all but Sundays and routine activities"); header comment corrected. | migration 38 |
+| H08 | Info | The test fixture links every project to a fixture goal until section 38, so earlier sections never exercise the rule. | Accepted, as for focus areas and run of show; section 38 now also covers date moves and retired goals. | tests |
+| H09 | Info | A Team Lead who is also their purpose's Head can approve their own team's goal; an old send-back note lingered on approval. | Fits the stated rules (noted for TEC); the note is cleared on approval. | migration 38 |
+| H10 | Info | Progress notes are free text and could name a member. | Accepted; the guide says goals measure the church's work, never a person. | — |
+
+**Checks:** 1232 of 1232 database checks pass; sample data loads, removes cleanly (with a tester's goal kept) and takes the roles back; `npm run check` passes (241 unit tests, build).

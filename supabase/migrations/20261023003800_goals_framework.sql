@@ -14,7 +14,12 @@
 --     of its year before it is submitted or approved. A church or purpose project links to
 --     church goals; a team project to its own team's goals or to church goals. Ordinary Sundays,
 --     routine team activities (linked through the team's programmes) and the Brief are exempt.
---     The links are fixed once the project is approved, like its focus areas.
+--     Every Sunday is exempt, special Sundays included (decision of 29 Nov 2026: "all but Sundays
+--     and routine activities"). The links are fixed once the project is approved.
+-- SECURITY REVIEW 31: a project is submitted and approved only with a goal that still fits it
+-- (approved, of its year, of its level) (H01); a note is the decider's alone (H03); a goal with
+-- recorded progress is not reopened (H04); a team goal is approved only while it serves an
+-- approved church goal (H05); links are checked against the locked row (H06).
 -- Goals and their progress are read across the church (they are plans, not personal data).
 -- =====================================================================================
 
@@ -138,6 +143,8 @@ begin
     new.created_at := now();
     new.approved_by := null;
     new.approved_at := null;
+    -- SECURITY REVIEW 31 (H03): a note is written only by the decider, when sending back.
+    new.decision_note := null;
   else
     if new.unit_id is distinct from old.unit_id or new.church_id <> old.church_id or new.goal_year <> old.goal_year then
       raise exception 'A goal stays with its level and year' using errcode = '42501';
@@ -170,10 +177,12 @@ begin
           end if;
           -- An approved goal that projects or team goals already serve stays as it is (they were
           -- approved against it); retire it and set a new one instead.
+          -- SECURITY REVIEW 31 (H04): nor one with recorded progress (it would show against new words).
           if old.status = 'approved'
              and (exists (select 1 from public.project_goals pg where pg.goal_id = old.id)
-                  or exists (select 1 from public.goal_supports gs where gs.church_goal_id = old.id)) then
-            raise exception 'Projects or team goals already serve this goal: retire it and set a new one instead' using errcode = '23514';
+                  or exists (select 1 from public.goal_supports gs where gs.church_goal_id = old.id)
+                  or exists (select 1 from public.goal_progress gp where gp.goal_id = old.id)) then
+            raise exception 'Projects, team goals or recorded progress rest on this goal: retire it and set a new one instead' using errcode = '23514';
           end if;
         when new.status = 'retired' and old.status = 'approved' then
           if not (v_keeper or v_decider) then
@@ -190,13 +199,16 @@ begin
       raise exception 'Only whoever keeps or decides this goal changes it' using errcode = '42501';
     end if;
     -- A team goal serves at least one approved church goal before it is submitted or approved.
-    if new.unit_id is not null and new.status in ('submitted', 'approved') and old.status = 'draft'
+    -- SECURITY REVIEW 31 (H05): checked at every move to approved too, in case the church goal was
+    -- retired while the team goal waited.
+    if new.unit_id is not null and new.status in ('submitted', 'approved') and new.status <> old.status
        and not exists (select 1 from public.goal_supports s join public.goals c on c.id = s.church_goal_id
                        where s.team_goal_id = new.id and c.status = 'approved') then
       raise exception 'Link the team goal to at least one church goal first' using errcode = '23514';
     end if;
     -- Approval is recorded by the database.
     if new.status = 'approved' and old.status <> 'approved' then
+      new.decision_note := null;       -- (review 31 H09: an old send-back note does not linger)
       if old.status <> 'retired' then
         new.approved_by := (select auth.uid());
         new.approved_at := now();
@@ -242,7 +254,8 @@ declare
   v_team uuid := case when tg_op = 'DELETE' then old.team_goal_id else new.team_goal_id end;
 begin
   if app.is_system() then return coalesce(new, old); end if;
-  select * into t from public.goals g where g.id = v_team;
+  -- (Review 31 H06: locked, so a link can't change while the goal is being submitted.)
+  select * into t from public.goals g where g.id = v_team for share;
   if not found then
     if tg_op = 'DELETE' then return old; end if;    -- the team goal is being deleted
     raise exception 'Choose a team goal' using errcode = '23514';
@@ -294,7 +307,8 @@ declare
   v_status public.project_status;
 begin
   if app.is_system() then return coalesce(new, old); end if;
-  select p.status into v_status from public.projects p where p.id = v_project;
+  -- (Review 31 H06: locked, so a link can't be removed while the project is being approved.)
+  select p.status into v_status from public.projects p where p.id = v_project for share;
   if not found then
     if tg_op = 'DELETE' then return old; end if;    -- the project is being deleted
     raise exception 'Choose a project' using errcode = '23514';
@@ -333,9 +347,17 @@ begin
   if app.is_system() or new.status = old.status or new.status not in ('submitted', 'approved') then
     return new;
   end if;
+  -- SECURITY REVIEW 31 (H01): a goal that still fits: approved (not retired since), of a year
+  -- the project runs in now, and of its level and team now. Before, a link made and then left
+  -- behind by a change of dates or team, or a goal retired since, still counted.
   if (new.is_goal or (new.is_event and not new.is_sunday_service))
-     and not exists (select 1 from public.project_goals pg where pg.project_id = new.id) then
-    raise exception 'Link the project to at least one goal first (a church goal, or one of its team''s goals)' using errcode = '23514';
+     and not exists (select 1 from public.project_goals pg join public.goals g on g.id = pg.goal_id
+                     where pg.project_id = new.id and g.status = 'approved'
+                       -- the row as it will be (dates, level and team may change in the same update)
+                       and g.goal_year between extract(year from (new.starts_at at time zone 'Europe/London'))::int
+                                           and extract(year from (new.ends_at at time zone 'Europe/London'))::int
+                       and (g.unit_id is null or (new.level = 'unit' and new.unit_id = g.unit_id))) then
+    raise exception 'Link the project to at least one approved goal of its year: a church goal, or one of its team''s goals' using errcode = '23514';
   end if;
   return new;
 end $$;

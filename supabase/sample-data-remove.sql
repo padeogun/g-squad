@@ -60,7 +60,10 @@ begin
   delete from public.unit_programmes where church_id = v_church and description like '%(sample)';
   -- Migration 38: sample goals (their links from sample projects went with the projects).
   delete from public.project_goals where goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
-  delete from public.goal_supports where team_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
+  -- SECURITY REVIEW 31 (H02): and a tester's team goal linked to a sample church goal loses that
+  -- link (the tester's goal stays, counted below), so removal is not blocked.
+  delete from public.goal_supports where team_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)')
+                                      or church_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
   delete from public.goals where church_id = v_church and statement like '%(sample)' and unit_id is not null;
   delete from public.goals where church_id = v_church and statement like '%(sample)';
 
