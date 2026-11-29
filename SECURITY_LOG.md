@@ -1524,3 +1524,20 @@ Independent review of commits `d9a44fd` (database) and `f2a3b1f` (front end) on 
 | H10 | Info | Progress notes are free text and could name a member. | Accepted; the guide says goals measure the church's work, never a person. | — |
 
 **Checks:** 1232 of 1232 database checks pass; sample data loads, removes cleanly (with a tester's goal kept) and takes the roles back; `npm run check` passes (241 unit tests, build).
+
+## Review 32 — Goals: the Operations Lead enters church goals and decides where a Team Lead heads the purpose
+
+**Date:** 29 Nov 2026. **Scope:** commit `188e7c7` on `goals-framework` (migration 38, unapplied, edited in place; `Goals.tsx`, `goals.ts`): Paul's decisions that church goals are entered by the Resident Pastor or the Operations Lead (the Resident Pastor approves), and that where a team's Team Lead is also its purpose's Head the Operations Lead approves its goals. **Reviewer:** an independent AI review agent that did not write the change; it ran the database checks and probed each route in rolled-back transactions. Fixes are marked `SECURITY REVIEW 32` with the finding number. Nothing was run against Supabase.
+
+**Checked and found sound:** the Operations Lead cannot approve a church goal (draft to approved, retired to approved and reopening are all refused); `goals_i_decide` returns nothing across churches; new SECURITY DEFINER functions set `search_path = ''` with grants revoked from public and anon; review 31's fixes are intact.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| J01 | Medium | **The Resident Pastor could approve words they had not seen:** the Operations Lead can edit a church goal's draft, and the approval updated whatever stood at that moment (probed). | The approval is made only if the goal is unchanged since the page loaded (`updated_at` matched); otherwise the Pastor is told to refresh and read it again. | `Goals.tsx` |
+| J02 | Medium | **A Deputy who is also the purpose's Head could approve their own team's goals.** | Deputies count as the team: they never decide its goals, and a Deputy who heads the purpose sends them to the Operations Lead. 2 checks. | migration 38 |
+| J03 | Low | The Operations Lead can grant roles (Purpose Head, Team Lead) and so make a team's goals theirs to decide. | Accepted: such grants are already audit-logged, and the Operations Lead already holds that power over roles; noted for TEC. | — |
+| J04 | Low | A second Purpose Head of the same purpose, not leading the team, lost the decision too. | Only the team's own leaders are excluded; other Purpose Heads of the purpose still decide. | migration 38 |
+| J05 | Low | A switched-off account's leftover roles still sent a team's goals to the Operations Lead. | Only active accounts count. | migration 38 |
+| — | Info | The submit button said "Submit to the Purpose Head" when the Operations Lead decides; an error message named only the Resident Pastor. | Reworded. | `Goals.tsx`, migration 38 |
+
+**Checks:** 1239 of 1239 database checks pass; sample data loads and removes cleanly; `npm run check` passes.

@@ -5550,6 +5550,16 @@ select test.lives(format($q$update public.goals set status = 'approved' where id
 reset role;
 select test.login('');
 update public.role_assignments set is_active = false where user_id = test.id('ph') and unit_id = test.id('A9');
+-- SECURITY REVIEW 32 (J02): as the team's Deputy, ph still does not decide its goals.
+insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('ph'), 'deputy_unit_lead', test.id('A9'));
+select test.login('ph'); set role authenticated;
+select test.ok(not app.can_decide_goal(test.id('A9')), 'R32: a Purpose Head who deputises the team does not decide its goals');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok(app.can_decide_goal(test.id('A9')), 'R32: ... the Operations Lead does');
+reset role;
+select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ph') and unit_id = test.id('A9');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

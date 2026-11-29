@@ -108,13 +108,15 @@ $$;
 revoke all on function app.can_keep_goal(uuid) from public, anon;
 grant execute on function app.can_keep_goal(uuid) to authenticated, service_role;
 
--- Is a Team Lead of this team also the Head of its purpose? (Then the Purpose Head would be
--- approving their own team's goals, so the Operations Lead approves instead.)
+-- Is a Team Lead (or Deputy) of this team also the Head of its purpose? (Then that Purpose Head
+-- would be approving their own team's goals, so the Operations Lead approves.)
+-- SECURITY REVIEW 32 (J02, J05): Deputies count as the team; switched-off accounts do not.
 create or replace function app.team_lead_heads_purpose(p_unit uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select exists (select 1 from public.units u
-                 join public.role_assignments tl on tl.unit_id = u.id and tl.role = 'unit_lead' and tl.is_active
+                 join public.role_assignments tl on tl.unit_id = u.id and tl.role in ('unit_lead', 'deputy_unit_lead') and tl.is_active
+                 join public.app_users au on au.id = tl.user_id and au.is_active
                  join public.role_assignments ph on ph.user_id = tl.user_id and ph.role = 'purpose_head'
                                                 and ph.purpose_id = u.purpose_id and ph.is_active
                  where u.id = p_unit and u.church_id = app.current_church_id())
@@ -129,11 +131,14 @@ grant execute on function app.team_lead_heads_purpose(uuid) to authenticated, se
 create or replace function app.can_decide_goal(p_unit uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
+  -- SECURITY REVIEW 32: the team's own Team Lead or Deputy never decides (J02); another Purpose
+  -- Head of the same purpose who does not lead the team still may (J04); the Operations Lead
+  -- decides where one of the team's leaders heads its purpose.
   select case
     when p_unit is null then app.has_role('resident_pastor')
-    when app.is_unit_lead_of(p_unit) then false
+    when app.sees_unit(p_unit) then false
     else app.has_role('resident_pastor')
-      or (app.is_purpose_head_of_unit(p_unit) and not app.team_lead_heads_purpose(p_unit))
+      or app.is_purpose_head_of_unit(p_unit)
       or (app.has_role('operations_lead') and app.team_lead_heads_purpose(p_unit))
   end
 $$;
@@ -159,7 +164,7 @@ begin
   v_decider := app.can_decide_goal(new.unit_id);
   if tg_op = 'INSERT' then
     if not v_keeper then
-      raise exception 'Church goals are set by the Resident Pastor; team goals are drafted by the team''s Team Lead' using errcode = '42501';
+      raise exception 'Church goals are entered by the Resident Pastor or the Operations Lead; team goals are drafted by the team''s Team Lead' using errcode = '42501';
     end if;
     if new.status <> 'draft' then
       raise exception 'A goal starts as a draft' using errcode = '23514';

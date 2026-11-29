@@ -176,9 +176,12 @@ function GoalRow({
     qc.invalidateQueries({ queryKey: ['goal-progress'] });
   };
   const setStatus = useMutation({
-    mutationFn: async (patch: { status: Goal['status']; decision_note?: string | null }) => {
-      const { error } = await supabase.from('goals').update(patch).eq('id', g.id).select('id').single();
+    mutationFn: async ({ seen, ...patch }: { status: Goal['status']; decision_note?: string | null; seen?: string }) => {
+      let q = supabase.from('goals').update(patch).eq('id', g.id);
+      if (seen) q = q.eq('updated_at', seen);
+      const { data, error } = await q.select('id');
       if (error) throw error;
+      if (!data?.length) throw new Error('This goal changed since the page loaded: refresh and read it again before approving');
     },
     onSuccess: refresh,
   });
@@ -236,13 +239,15 @@ function GoalRow({
       <div className="tec-row" style={{ padding: 0, flexWrap: 'wrap' }}>
         {/* Church goals are approved directly by the Resident Pastor; team goals are submitted. */}
         {isChurch && canDecide && g.status === 'draft' && (
-          <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'approved' })}>
+          // SECURITY REVIEW 32 (J01): approve only the words shown; if the Operations Lead changed the
+          // draft since this page loaded, the update matches no row and the Pastor is told.
+          <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'approved', seen: g.updated_at })}>
             Approve (agreed with the leadership)
           </Button>
         )}
         {!isChurch && canKeep && g.status === 'draft' && (
           <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'submitted' })}>
-            Submit to the Purpose Head
+            Submit for approval
           </Button>
         )}
         {!isChurch && canDecide && g.status === 'submitted' && (
