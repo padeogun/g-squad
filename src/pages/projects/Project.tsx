@@ -35,6 +35,7 @@ import { FocusAreasCard } from './FocusAreasCard';
 import { AttendanceCard, CommitteeCard } from './AttendanceCards';
 import { useProjectFocus } from '../../data/focus';
 import { MilestonesCard } from './MilestonesCard';
+import { GoalsCard } from './GoalsCard';
 import { useProgrammes } from '../../data/programmes';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
@@ -123,6 +124,8 @@ function ProjectPage({ p }: { p: ProjectRow }) {
           {/* Migration 32: every event has a run of show (not routine team activities or the Brief). */}
           {p.is_event && <RunOfShowCard p={p} canManage={canManage} />}
           {/* Migration 33: events (not Sundays) name and rate the four focus areas. */}
+          {/* Migration 38: the goals it serves (needed to submit an event or goal-based project). */}
+          {!p.is_sunday_service && <GoalsCard p={p} canManage={canManage} />}
           {p.is_event && !p.is_sunday_service && <FocusAreasCard p={p} canManage={canManage} />}
           {plan.isPending && <p>Loading the event plan…</p>}
           {plan.error && <Notice tone="danger">{friendlyError(plan.error)}</Notice>}

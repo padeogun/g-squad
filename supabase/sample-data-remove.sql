@@ -58,6 +58,14 @@ begin
   -- found by their "(sample)" ending (their linked sample projects have gone above).
   delete from public.programme_reports where church_id = v_church and commentary like '%(sample)';
   delete from public.unit_programmes where church_id = v_church and description like '%(sample)';
+  -- Migration 38: sample goals (their links from sample projects went with the projects).
+  delete from public.project_goals where goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
+  -- SECURITY REVIEW 31 (H02): and a tester's team goal linked to a sample church goal loses that
+  -- link (the tester's goal stays, counted below), so removal is not blocked.
+  delete from public.goal_supports where team_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)')
+                                      or church_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
+  delete from public.goals where church_id = v_church and statement like '%(sample)' and unit_id is not null;
+  delete from public.goals where church_id = v_church and statement like '%(sample)';
 
   -- A run of show a tester wrote may name a sample person as leading a part. Deleting the
   -- person would blank that (and a part must be led by someone), so the name is kept as text.
@@ -169,4 +177,6 @@ select (select count(*) from public.people where email like '%@g-squad.example')
          + (select count(*) from public.event_attendance)
          + (select count(*) from public.project_committee_members) as other_growth_records_to_check,   -- migration 36
        -- Migration 37: programmes and programme reports on real teams (checked before go-live).
-       (select count(*) from public.unit_programmes) + (select count(*) from public.programme_reports) as other_programmes_to_check;
+       (select count(*) from public.unit_programmes) + (select count(*) from public.programme_reports) as other_programmes_to_check,
+       -- Migration 38: goals that are not sample goals (checked before go-live).
+       (select count(*) from public.goals) as other_goals_to_check;

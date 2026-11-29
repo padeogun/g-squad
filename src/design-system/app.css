@@ -284,3 +284,9 @@
 /* Event check-in (migration 36): ticks in two columns on wide screens, one on a phone. */
 .app-attendance { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-2) var(--space-4); }
 .app-attendance li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+
+/* Goals (migration 38): each goal set apart, with a thin bar for progress towards its target. */
+.app-goal { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3); border-top: 1px solid var(--line); }
+.app-goal:first-of-type { border-top: 0; padding-top: 0; }
+.app-bar { height: 8px; border-radius: var(--radius-pill); background: var(--neutral-soft); overflow: hidden; }
+.app-bar > span { display: block; height: 100%; background: var(--navy); }
