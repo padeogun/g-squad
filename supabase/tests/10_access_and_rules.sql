@@ -5505,6 +5505,52 @@ select test.throws(format($q$insert into public.goal_progress (goal_id, quarter,
 reset role;
 select test.login('');
 
+-- Decisions of 29 Nov 2026: the Operations Lead enters church goals too (the Resident Pastor
+-- approves them); where a Team Lead is also the purpose's Head, the Operations Lead approves.
+select test.login('ops'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area) values (test.y(), 'Entered by the Operations Lead', 'pastoral_care') returning id into v;
+  perform set_config('test.cgops', v::text, false);
+end $$;
+select test.throws(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.cgops')),
+                   'D29: the Operations Lead enters a church goal but does not approve it');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.cgops')),
+                  'D29: the Resident Pastor approves it');
+reset role;
+-- ph heads P1 and now also leads a P1 team.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.units (church_id, purpose_id, name) values (test.id('churchA'), test.id('P1'), 'Self-led team') returning id into v;
+  insert into test.ids values ('A9', v);
+  insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('ph'), 'unit_lead', v);
+end $$;
+select test.login('ph'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (unit_id, goal_year, statement, focus_area) values (test.id('A9'), test.y(), 'Our own goal', 'discipleship') returning id into v;
+  insert into public.goal_supports (team_goal_id, church_goal_id) values (v, test.id('cg'));
+  update public.goals set status = 'submitted' where id = v;
+  perform set_config('test.selfg', v::text, false);
+end $$;
+select test.throws(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.selfg')),
+                   'D29: a Purpose Head who leads the team does not approve its goal');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.goals_i_decide(test.y()) x where x = current_setting('test.selfg')::uuid) = 1,
+               'D29: it is in the Operations Lead''s queue');
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.selfg')),
+                  'D29: the Operations Lead approves it');
+reset role;
+select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ph') and unit_id = test.id('A9');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

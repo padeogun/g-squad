@@ -1,11 +1,14 @@
 // -------------------------------------------------------------------------------------
 // Goals (migration 38, decisions of 29 Nov 2026): the year's church goals, the team goals that
 // serve them, and how many projects serve each, in one place.
-//   * The Resident Pastor records the church goals agreed with the leadership (usually at the
-//     December retreat), records their progress each quarter, and retires them.
+//   * The Resident Pastor or the Operations Lead enters the church goals agreed with the
+//     leadership (usually at the December retreat), records their progress each quarter and
+//     retires them; the Resident Pastor approves them.
 //   * A Team Lead drafts the team's goals, links each to at least one church goal, records their
 //     progress, and submits them; the team's Purpose Head (or the Resident Pastor) approves them
-//     or sends them back with a note.
+//     or sends them back with a note. Where the Team Lead is also the purpose's Head, the
+//     Operations Lead approves instead (decisions of 29 Nov 2026). Who decides what comes from
+//     the database (goals_i_decide).
 //   * Every leader reads every goal: they are the church's plans, not personal data. Progress is
 //     a count of the church's work, never a score of a person or of a value (R20).
 // The database decides every rule (app.goal_guard and friends); this page only offers what the
@@ -27,6 +30,7 @@ import {
   quarterStart,
   useGoalProgress,
   useGoals,
+  useGoalsIDecide,
   useGoalsOverview,
   useGoalSupports,
   type Goal,
@@ -47,13 +51,14 @@ export function Goals() {
   const supports = useGoalSupports();
   const overview = useGoalsOverview(year);
   const progress = useGoalProgress();
+  const iDecide = useGoalsIDecide(year);
 
-  const isRp = hasRole(me.data, 'resident_pastor');
+  // Church goals are entered by the Resident Pastor or the Operations Lead.
+  const entersChurch = hasRole(me.data, 'resident_pastor', 'operations_lead');
   const led = ledUnitIds(me.data);
-  const myPurposes = (me.data?.roles ?? []).filter((r) => r.role === 'purpose_head').map((r) => r.purpose_id);
   const unitMap = byId(units.data);
-  const decides = (g: Goal) => isRp || (!!g.unit_id && myPurposes.includes(unitMap.get(g.unit_id)?.purpose_id ?? null));
-  const keeps = (g: Goal) => (g.unit_id ? led.includes(g.unit_id) : isRp);
+  const decides = (g: Goal) => (iDecide.data ?? []).includes(g.id);
+  const keeps = (g: Goal) => (g.unit_id ? led.includes(g.unit_id) : entersChurch);
 
   const all = goals.data ?? [];
   const church = all.filter((g) => !g.unit_id);
@@ -97,14 +102,14 @@ export function Goals() {
 
       <Card title={`Church goals (${church.length})`}>
         {church.length === 0 && !goals.isPending && (
-          <p style={{ margin: 0 }}>No church goals for {year} yet{isRp ? '' : '; the Resident Pastor records them as the leadership agrees them'}.</p>
+          <p style={{ margin: 0 }}>No church goals for {year} yet{entersChurch ? '' : '; the Resident Pastor or Operations Lead enters them as the leadership agrees them'}.</p>
         )}
         {church.map((g) => {
           const o = ov.get(g.id);
           const serving = servingTeamGoals(g.id);
           return (
             <div key={g.id} className="app-goal">
-              <GoalRow g={g} who="Church" canDecide={isRp} canKeep={isRp} latestValue={o?.latest_value ?? undefined} today={today} />
+              <GoalRow g={g} who="Church" canDecide={decides(g)} canKeep={keeps(g)} latestValue={o?.latest_value ?? undefined} today={today} />
               <p className="type-caption" style={{ margin: 0 }}>
                 {o ? `${o.projects} project${o.projects === 1 ? '' : 's'} serving it (${o.projects_done} done), ${o.team_goals} team goal${o.team_goals === 1 ? '' : 's'}` : ''}
                 {serving.length > 0 && `: ${serving.map((t) => `${unitMap.get(t.unit_id!)?.name ?? 'Team'} – ${t.statement}`).join('; ')}`}
@@ -112,7 +117,7 @@ export function Goals() {
             </div>
           );
         })}
-        {isRp && <NewGoal year={year} unitId={null} churchGoals={[]} />}
+        {entersChurch && <NewGoal year={year} unitId={null} churchGoals={[]} />}
       </Card>
 
       {/* Team goals: the leader's own teams first (to draft), then every team's (to read). */}

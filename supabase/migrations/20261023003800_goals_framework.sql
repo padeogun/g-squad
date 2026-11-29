@@ -2,10 +2,12 @@
 -- Migration 38: the goals framework (decisions of 29 Nov 2026, Paul).
 --
 -- Every project serves a goal, and goals are recognised at church and team levels.
---   * Church goals: set for a year by the Resident Pastor, as agreed with the leadership
---     (usually at the December Leaders' retreat).
+--   * Church goals: entered by the Resident Pastor or the Operations Lead, and approved by the
+--     Resident Pastor as agreed with the leadership (usually at the December Leaders' retreat).
 --   * Team goals: drafted by the team's Team Lead, each serving at least one church goal of the
---     same year, and approved by the team's Purpose Head (or the Resident Pastor).
+--     same year, and approved by the team's Purpose Head (or the Resident Pastor). Nobody
+--     approves their own team's goal: where the team's Team Lead is also its purpose's Head, the
+--     Operations Lead approves instead (decisions of 29 Nov 2026).
 --   * A goal holds a statement, one of the four focus areas, and optionally a measure, a
 --     baseline and a target (e.g. "Grow Greatness Communities from 6 to 10", groups, 6 -> 10).
 --     Progress is typed each quarter by whoever keeps the goal. Goals are about the church's
@@ -95,22 +97,45 @@ create table public.goal_progress (
 -- -------------------------------------------------------------------------------------
 -- Who keeps and who decides a goal
 -- -------------------------------------------------------------------------------------
--- Keeps (drafts, records progress, retires): church goals, the Resident Pastor; team goals,
--- the team's Team Lead.
+-- Keeps (drafts, records progress, retires): church goals, the Resident Pastor or the
+-- Operations Lead (decision of 29 Nov 2026: either enters them); team goals, the team's Team Lead.
 create or replace function app.can_keep_goal(p_unit uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select case when p_unit is null then app.has_role('resident_pastor') else app.is_unit_lead_of(p_unit) end
+  select case when p_unit is null then app.has_any_role(array['resident_pastor','operations_lead']::public.app_role[])
+              else app.is_unit_lead_of(p_unit) end
 $$;
 revoke all on function app.can_keep_goal(uuid) from public, anon;
 grant execute on function app.can_keep_goal(uuid) to authenticated, service_role;
 
+-- Is a Team Lead of this team also the Head of its purpose? (Then the Purpose Head would be
+-- approving their own team's goals, so the Operations Lead approves instead.)
+create or replace function app.team_lead_heads_purpose(p_unit uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select exists (select 1 from public.units u
+                 join public.role_assignments tl on tl.unit_id = u.id and tl.role = 'unit_lead' and tl.is_active
+                 join public.role_assignments ph on ph.user_id = tl.user_id and ph.role = 'purpose_head'
+                                                and ph.purpose_id = u.purpose_id and ph.is_active
+                 where u.id = p_unit and u.church_id = app.current_church_id())
+$$;
+revoke all on function app.team_lead_heads_purpose(uuid) from public, anon;
+grant execute on function app.team_lead_heads_purpose(uuid) to authenticated, service_role;
+
 -- Decides (approves or sends back): church goals, the Resident Pastor (recording what the
--- leadership agreed); team goals, the team's Purpose Head, or the Resident Pastor.
+-- leadership agreed). Team goals: the Resident Pastor, or the team's Purpose Head, except
+-- (decision of 29 Nov 2026) where the team's Team Lead is also that Purpose Head, when the
+-- Operations Lead decides instead. Nobody decides their own team's goal.
 create or replace function app.can_decide_goal(p_unit uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select app.has_role('resident_pastor') or (p_unit is not null and app.is_purpose_head_of_unit(p_unit))
+  select case
+    when p_unit is null then app.has_role('resident_pastor')
+    when app.is_unit_lead_of(p_unit) then false
+    else app.has_role('resident_pastor')
+      or (app.is_purpose_head_of_unit(p_unit) and not app.team_lead_heads_purpose(p_unit))
+      or (app.has_role('operations_lead') and app.team_lead_heads_purpose(p_unit))
+  end
 $$;
 revoke all on function app.can_decide_goal(uuid) from public, anon;
 grant execute on function app.can_decide_goal(uuid) to authenticated, service_role;
@@ -167,8 +192,9 @@ begin
             raise exception 'A team''s Team Lead submits its goals for approval' using errcode = '42501';
           end if;
         when new.status = 'approved' and (old.status = 'submitted' or (old.status = 'draft' and new.unit_id is null)) then
+          -- (Church goals: the Resident Pastor approves, whoever entered them.)
           if not v_decider then
-            raise exception 'Team goals are approved by the team''s Purpose Head or the Resident Pastor; church goals by the Resident Pastor' using errcode = '42501';
+            raise exception 'Team goals are approved by the team''s Purpose Head (the Operations Lead where its Team Lead is that Purpose Head) or the Resident Pastor; church goals by the Resident Pastor' using errcode = '42501';
           end if;
         when new.status = 'draft' and old.status in ('submitted', 'approved') then
           -- Sent back (or withdrawn while submitted) for changes.
@@ -481,3 +507,13 @@ as $$
 $$;
 revoke all on function public.goals_overview(int) from public, anon;
 grant execute on function public.goals_overview(int) to authenticated, service_role;
+
+-- Which of the year's goals the signed-in leader decides (for the Goals page's queue).
+create or replace function public.goals_i_decide(p_year int) returns setof uuid
+language sql stable security definer set search_path = ''
+as $$
+  select g.id from public.goals g
+  where g.church_id = app.current_church_id() and g.goal_year = p_year and app.can_decide_goal(g.unit_id)
+$$;
+revoke all on function public.goals_i_decide(int) from public, anon;
+grant execute on function public.goals_i_decide(int) to authenticated, service_role;

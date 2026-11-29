@@ -117,6 +117,19 @@ export const useGoalProgress = () =>
     },
   });
 
+// The year's goals the signed-in leader decides (app.can_decide_goal): the Resident Pastor's
+// church goals; team goals for their Purpose Head, or for the Operations Lead where the team's
+// Team Lead is also its purpose's Head (decision of 29 Nov 2026). Never one's own team's.
+export const useGoalsIDecide = (year: number) =>
+  useQuery({
+    queryKey: ['goals-i-decide', year],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('goals_i_decide', { p_year: year });
+      if (error) throw error;
+      return (data ?? []) as unknown as string[];
+    },
+  });
+
 export const useProjectGoals = (projectId: string | undefined) =>
   useQuery({
     queryKey: ['project-goals', projectId],

@@ -2048,6 +2048,9 @@ isOneToOne: false
               "id": string,"reached_on": string,"recorded_at": string,"stage_id": string,"stage_name": string,"stage_no": number
             }[]
                            },
+"goals_i_decide":
+{ Args: { "p_year": number }; Returns: string[]
+                           },
 "goals_overview":
 { Args: { "p_year": number }; Returns: {
               "goal_id": string,"latest_quarter": string,"latest_value": number,"projects": number,"projects_done": number,"team_goals": number
