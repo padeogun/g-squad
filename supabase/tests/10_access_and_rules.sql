@@ -5561,6 +5561,46 @@ reset role;
 select test.login('');
 update public.role_assignments set is_active = false where user_id = test.id('ph') and unit_id = test.id('A9');
 
+-- ---------- 39: the Resident Pastor is told of leadership appointments -------------------
+select test.login('coord'); set role authenticated;
+select test.lives(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)', test.id('pastoral'), 'deputy_unit_lead', test.id('A5')),
+                  'M39: the Coordinator appoints a Deputy');
+select test.ok((select count(*) from public.leadership_notices) = 0, 'M39: the Coordinator does not read the notices');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices) = 0, 'M39: nor does the Operations Lead');
+update public.leadership_notices set seen_at = now();
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices n
+                where n.user_id = test.id('pastoral') and n.unit_id = test.id('A5') and n.role = 'deputy_unit_lead'
+                  and n.change = 'appointed' and n.changed_by = test.id('coord') and n.seen_at is null) = 1,
+               'M39: the Resident Pastor is told, unseen, who appointed whom');
+select test.throws($q$insert into public.leadership_notices (church_id, change, role, user_id) values (app.current_church_id(), 'appointed', 'unit_lead', (select id from public.app_users limit 1))$q$,
+                   'M39: nobody writes a notice by hand');
+select test.throws(format($q$update public.leadership_notices set role = 'unit_lead' where user_id = %L$q$, test.id('pastoral')),
+                   'M39: a notice is only marked seen');
+select test.lives(format($q$update public.leadership_notices set seen_at = now() where user_id = %L and unit_id = %L$q$, test.id('pastoral'), test.id('A5')),
+                  'M39: the Resident Pastor marks it seen');
+select test.ok((select seen_by = test.id('rp') from public.leadership_notices where user_id = test.id('pastoral') and unit_id = test.id('A5')),
+               'M39: who saw it is recorded');
+reset role;
+select test.login('coord'); set role authenticated;
+update public.role_assignments set is_active = false where user_id = test.id('pastoral') and unit_id = test.id('A5') and role = 'deputy_unit_lead';
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices where user_id = test.id('pastoral') and unit_id = test.id('A5') and change = 'ended' and seen_at is null) = 1,
+               'M39: ... and when the role ends');
+select test.lives(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)', test.id('pastoral'), 'deputy_unit_lead', test.id('A5')),
+                  'M39: the Resident Pastor appoints someone');
+select test.ok((select count(*) from public.leadership_notices where user_id = test.id('pastoral') and unit_id = test.id('A5') and change = 'appointed'
+                  and changed_by = test.id('rp') and seen_by = test.id('rp')) = 1,
+               'M39: ... which is marked seen at once');
+select test.ok((select count(*) from public.leadership_notices where role not in ('purpose_head', 'unit_lead', 'deputy_unit_lead')) = 0,
+               'M39: other roles are not told');
+reset role;
+select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

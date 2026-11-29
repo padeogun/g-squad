@@ -26,6 +26,9 @@
 -- =====================================================================================
 
 begin;
+-- Migration 39: sample roles granted or taken back here are not told to the Resident Pastor
+-- (this transaction only; app.tell_resident_pastor checks it).
+select set_config('gsquad.sample_data', 'on', true);
 
 do $$
 declare

@@ -219,6 +219,9 @@ expect "programmes and goal-based projects in the sample" "$(sq "select (select 
   and (select count(*) from public.projects where is_goal) = 2 and (select count(*) from public.project_milestones) = 5
   and (select count(*) from public.projects where is_special_sunday) = 1
   and (select count(*) from public.programme_reports where status = 'submitted') = 1")" t
+# Migration 39: loading sample data tells the Resident Pastor nothing.
+# (The script's own switching-off of roles between choices does write 'ended' notices; it is not sample data.)
+expect "no appointment notices from sample data" "$(sq "select count(*) from public.leadership_notices where change = 'appointed'")" 0
 # Migration 38: eight church goals (two years), two team goals, every sample event and goal-based
 # project serving a goal, one quarter's progress.
 expect "goals in the sample" "$(sq "select (select count(*) from public.goals where unit_id is null) = 8
@@ -286,6 +289,7 @@ sq "
   select t.church_id, t.id, c.id from public.goals t, public.goals c
   where t.statement = 'A tester''s team goal' and c.statement like '%(sample)' and c.unit_id is null
     and c.focus_area = 'discipleship' and c.goal_year = t.goal_year;" > /dev/null
+notices_before_remove=$(sq "select count(*) from public.leadership_notices")
 srun "$work/remove.sql"
 expect "sample people left" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
 expect "sample projects left" "$(sq "select count(*) from public.projects where description like 'Sample data%'")" 0
@@ -303,6 +307,7 @@ expect "sample focus areas and team notes left" "$(sq "select (select count(*) f
 expect "sample programmes, reports, milestones and goals left" "$(sq "select (select count(*) from public.unit_programmes)
   + (select count(*) from public.programme_reports) + (select count(*) from public.project_milestones)
   + (select count(*) from public.goals where statement like '%(sample)') + (select count(*) from public.project_goals)")" 0
+expect "no notices from removing sample data" "$(sq "select count(*) from public.leadership_notices")" "$notices_before_remove"
 expect "a tester's team goal kept, unlinked" "$(sq "select count(*) from public.goals g where g.statement = 'A tester''s team goal'
   and not exists (select 1 from public.goal_supports s where s.team_goal_id = g.id)")" 1
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
