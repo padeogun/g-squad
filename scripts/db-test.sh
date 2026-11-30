@@ -202,9 +202,36 @@ expect "grids by status" "$(sq "select string_agg(s || '=' || n, ',' order by s)
 # team conversations this quarter and last, growth steps on one-to-ones).
 expect "focus areas in the sample" "$(sq "select (select count(*) from public.project_focus) = 12
   and (select count(*) from public.project_focus where is_primary) = 6
-  and (select count(*) from public.project_focus_review) = 2 and (select count(*) from public.project_outcomes) = 1
+  and (select count(*) from public.project_focus_review) = 2 and (select count(*) from public.project_outcomes) = 3
   and (select count(*) from public.unit_focus_reflections) > 0
   and (select count(*) from public.one_to_ones where growth_area is not null) > 0")" t
+# Migration 34: settling-in steps, pairings and courses in the sample.
+expect "settling in, mentors and courses in the sample" "$(sq "select (select count(*) from public.assimilation_steps) = 5
+  and (select count(*) from public.member_mentors where ended_on is null) = 3
+  and (select count(*) from public.course_completions) > 30")" t
+# Migration 35: leadership stage history with moves this quarter and last, and pathway stages.
+# Migration 36: attendance at the prayer breakfast and the Bible study, and committee seats.
+expect "attendance and committees in the sample" "$(sq "select (select count(*) from public.event_attendance) >= 14
+  and (select count(*) from public.project_committee_members) = 8")" t
+# Migration 37: programmes, two goal-based projects with milestones, a special Sunday, a report.
+# (Outcomes above include the two linked activities; committees the goal project and Sunday.)
+expect "programmes and goal-based projects in the sample" "$(sq "select (select count(*) from public.unit_programmes) = 6
+  and (select count(*) from public.projects where is_goal) = 2 and (select count(*) from public.project_milestones) = 5
+  and (select count(*) from public.projects where is_special_sunday) = 1
+  and (select count(*) from public.programme_reports where status = 'submitted') = 1")" t
+# Migration 39: loading sample data tells the Resident Pastor nothing.
+# (The script's own switching-off of roles between choices does write 'ended' notices; it is not sample data.)
+expect "no appointment notices from sample data" "$(sq "select count(*) from public.leadership_notices where change = 'appointed'")" 0
+# Migration 38: eight church goals (two years), two team goals, every sample event and goal-based
+# project serving a goal, one quarter's progress.
+expect "goals in the sample" "$(sq "select (select count(*) from public.goals where unit_id is null) = 8
+  and (select count(*) from public.goals where unit_id is not null) = 2 and (select count(*) from public.goal_supports) = 2
+  and not exists (select 1 from public.projects p where (p.is_goal or (p.is_event and not p.is_sunday_service))
+                  and not exists (select 1 from public.project_goals pg where pg.project_id = p.id))
+  and (select count(*) from public.goal_progress) = 1")" t
+expect "stage history and pathway in the sample" "$(sq "select (select count(*) from public.leadership_stage_changes where from_stage_id is not null) = 2
+  and (select count(*) from public.leadership_stage_changes where from_stage_id is null) >= 7
+  and (select count(distinct person_id) from public.person_pathway) = 28")" t
 expect "one input received" "$(sq "select count(*) from public.project_inputs where status = 'received' and received_at is not null")" 1
 expect "approval requests logged" "$(sq "select count(*) from public.audit_log where action = 'serving_approval_requested'")" 2
 expect "serving approvals waiting" "$(sq "select (select count(*) from public.unit_memberships where status = 'pending_approval') || ',' || (select count(*) from public.assignments where status = 'pending_approval')")" "1,1"
@@ -251,6 +278,18 @@ sq "
                       limit 1) a
   where r.went_well = 'A tester rewrote this';" > /dev/null
 
+# SECURITY REVIEW 31 (H02): a tester's draft team goal linked to a sample church goal must not
+# block removal; it is kept (unlinked) and counted.
+sq "
+  insert into public.goals (church_id, unit_id, goal_year, statement, focus_area)
+  select u.church_id, u.id, g.goal_year, 'A tester''s team goal', 'discipleship'
+  from public.units u, public.goals g where g.statement like '%(sample)' and g.unit_id is null and g.focus_area = 'discipleship'
+  order by g.goal_year limit 1;
+  insert into public.goal_supports (church_id, team_goal_id, church_goal_id)
+  select t.church_id, t.id, c.id from public.goals t, public.goals c
+  where t.statement = 'A tester''s team goal' and c.statement like '%(sample)' and c.unit_id is null
+    and c.focus_area = 'discipleship' and c.goal_year = t.goal_year;" > /dev/null
+notices_before_remove=$(sq "select count(*) from public.leadership_notices")
 srun "$work/remove.sql"
 expect "sample people left" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
 expect "sample projects left" "$(sq "select count(*) from public.projects where description like 'Sample data%'")" 0
@@ -259,9 +298,18 @@ expect "test roles left switched on" "$(sq "select count(*) from public.role_ass
 expect "sample newsletter issue, communities and questions left" "$(sq "select (select count(*) from public.newsletter_issues) + (select count(*) from public.greatness_communities) + (select count(*) from public.one_to_one_prompts)")" 0
 expect "sample faith rows, notes and flags left" "$(sq "select (select count(*) from public.person_faith) + (select count(*) from public.pastoral_notes) + (select count(*) from public.checkin_flags)")" 0
 expect "a tester's run of show keeps the leader's name as text" "$(sq "select led_by_text from public.service_segments s join public.service_grids g on g.id = s.grid_id join public.projects p on p.id = g.project_id where p.name = 'Typed-in second event'")" "Ife Balogun"
+expect "sample settling in, mentors and courses left" "$(sq "select (select count(*) from public.assimilation_steps)
+  + (select count(*) from public.member_mentors) + (select count(*) from public.course_completions)")" 0
 expect "sample focus areas and team notes left" "$(sq "select (select count(*) from public.project_focus where intended_outcome <> 'A tester aim')
   + (select count(*) from public.project_focus_review) + (select count(*) from public.project_outcomes)
   + (select count(*) from public.unit_focus_reflections where went_well like '%(sample)' or next_step like '%(sample)')")" 0
+# Migration 37: sample programmes, reports and milestones go too.
+expect "sample programmes, reports, milestones and goals left" "$(sq "select (select count(*) from public.unit_programmes)
+  + (select count(*) from public.programme_reports) + (select count(*) from public.project_milestones)
+  + (select count(*) from public.goals where statement like '%(sample)') + (select count(*) from public.project_goals)")" 0
+expect "no notices from removing sample data" "$(sq "select count(*) from public.leadership_notices")" "$notices_before_remove"
+expect "a tester's team goal kept, unlinked" "$(sq "select count(*) from public.goals g where g.statement = 'A tester''s team goal'
+  and not exists (select 1 from public.goal_supports s where s.team_goal_id = g.id)")" 1
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
 expect "a tester's aim and team notes kept" "$(sq "select (select count(*) from public.project_focus where intended_outcome = 'A tester aim')
   || ',' || (select count(*) from public.unit_focus_reflections where went_well like 'A tester%')")" "1,2"

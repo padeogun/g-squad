@@ -6,6 +6,7 @@
 // the monthly report (it carries baptism counts, as that report does); the database checks.
 // -------------------------------------------------------------------------------------
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
@@ -37,7 +38,8 @@ export function FocusSummaryCard() {
   return (
     <Card title="Four focus areas">
       <p className="type-caption" style={{ margin: 0 }}>
-        Events are assessed on the four areas; people never are. Counts only.
+        Events are assessed on the four areas; people never are. Counts only. Growth in discipleship and leadership is in the{' '}
+        <Link to="/maturity">quarterly Maturity report</Link>.
       </p>
       <Segmented label="Quarter" options={labels} value={q === thisQ ? labels[0] : labels[1]} onChange={(x) => setQ(x === labels[0] ? thisQ : lastQ)} />
       {summary.error && <Notice tone="danger">{friendlyError(summary.error)}</Notice>}
@@ -64,12 +66,18 @@ function markers(area: FocusArea, s: FocusSummary): Array<[string, string | numb
         ['Members in TECi', `${g.in_teci} of ${g.members}`],
         ['Water baptisms', g.water_baptisms],
         ['Holy Spirit baptisms', g.spirit_baptisms],
+        ['Discipleship courses completed', g.discipleship_courses],
+        ['Members discipling one another', g.discipling],
+        ['Leadership training completed', g.leadership_courses],
+        ['Apprentices beside a leader', g.apprentices],
       ];
     case 'assimilation':
       return [
         ['Guests contacted within 48 hours', `${o.guests_contacted_48h} of ${o.first_time_guests}`],
         ['Guests connected to a community', o.connected_to_community],
         ['Members in a Greatness Community', `${g.in_community} of ${g.members}`],
+        ['New members with a buddy', `${g.new_with_buddy} of ${g.new_members}`],
+        ['30-day and 90-day conversations held', `${g.day_30_held} and ${g.day_90_held}`],
         ['Values in Action recognitions', g.recognitions],
       ];
     case 'pastoral_care':

@@ -1,7 +1,7 @@
 -- =====================================================================================
 -- G-Squad Planner: removes the made-up sample data loaded by supabase/sample-data.sql.
 --
--- Why: real member data may go in only after the DPIA is signed, and it must not sit beside
+-- Why: real member data may go in only at go-live (CLAUDE.md), and it must not sit beside
 -- invented people. Run this before go-live (slice 7) from GitHub > Actions > "Sample data"
 -- > Run workflow, choosing "remove".
 --
@@ -28,6 +28,9 @@
 -- =====================================================================================
 
 begin;
+-- Migration 39: sample roles granted or taken back here are not told to the Resident Pastor
+-- (this transaction only; app.tell_resident_pastor checks it).
+select set_config('gsquad.sample_data', 'on', true);
 
 do $$
 declare
@@ -54,6 +57,18 @@ begin
   -- teams, so they are found by their "(sample)" ending rather than by the team.
   delete from public.unit_focus_reflections
    where church_id = v_church and (went_well like '%(sample)' or next_step like '%(sample)');
+  -- Migration 37: sample programmes and programme reports are on the church's own teams too,
+  -- found by their "(sample)" ending (their linked sample projects have gone above).
+  delete from public.programme_reports where church_id = v_church and commentary like '%(sample)';
+  delete from public.unit_programmes where church_id = v_church and description like '%(sample)';
+  -- Migration 38: sample goals (their links from sample projects went with the projects).
+  delete from public.project_goals where goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
+  -- SECURITY REVIEW 31 (H02): and a tester's team goal linked to a sample church goal loses that
+  -- link (the tester's goal stays, counted below), so removal is not blocked.
+  delete from public.goal_supports where team_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)')
+                                      or church_goal_id in (select id from public.goals where church_id = v_church and statement like '%(sample)');
+  delete from public.goals where church_id = v_church and statement like '%(sample)' and unit_id is not null;
+  delete from public.goals where church_id = v_church and statement like '%(sample)';
 
   -- A run of show a tester wrote may name a sample person as leading a part. Deleting the
   -- person would blank that (and a part must be led by someone), so the name is kept as text.
@@ -156,4 +171,15 @@ select (select count(*) from public.people where email like '%@g-squad.example')
        (select count(*) from public.people) as other_people_to_check,
        (select count(*) from public.projects) as other_projects_to_check,
        -- SECURITY REVIEW 25 (S06): team conversation notes (migration 33) are on real teams.
-       (select count(*) from public.unit_focus_reflections) as other_team_notes_to_check;
+       (select count(*) from public.unit_focus_reflections) as other_team_notes_to_check,
+       -- Migration 34: settling-in steps, courses and pairings on real people (the sample
+       -- ones go with the sample people); expected 0 before go-live, or checked one by one.
+       (select count(*) from public.assimilation_steps) + (select count(*) from public.course_completions)
+         + (select count(*) from public.member_mentors)
+         + (select count(*) from public.person_pathway)                                    -- migration 35: pathway too
+         + (select count(*) from public.event_attendance)
+         + (select count(*) from public.project_committee_members) as other_growth_records_to_check,   -- migration 36
+       -- Migration 37: programmes and programme reports on real teams (checked before go-live).
+       (select count(*) from public.unit_programmes) + (select count(*) from public.programme_reports) as other_programmes_to_check,
+       -- Migration 38: goals that are not sample goals (checked before go-live).
+       (select count(*) from public.goals) as other_goals_to_check;

@@ -11,6 +11,7 @@ import { friendlyError } from '../../data/errors';
 import { CAPACITY_ROLES, DASHBOARD_ROLES, shortfalls, useCapacity, useChurchDashboard, useOutstandingInputs } from '../../data/dashboards';
 import { longDate, shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
+import { AppointmentsCard } from './AppointmentsCard';
 import { GridStatus } from '../sunday/GridStatus';
 import { EngagementBar } from './EngagementBar';
 import { ShortfallsCard } from './Shortfalls';
@@ -58,6 +59,8 @@ export function ChurchDashboard() {
         />
       </div>
 
+      {/* Migration 39: appointments and endings of leaders, for the Resident Pastor only. */}
+      <AppointmentsCard />
       {/* Migration 32: what waits for the G-Squad Coordinator (others see it read-only). */}
       <ServingApprovalsCard />
       {/* Migration 33: the four focus areas this quarter (counts only). */}

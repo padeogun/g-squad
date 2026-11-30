@@ -97,6 +97,8 @@ export interface Readiness {
   review_done: boolean | null;
   // Migration 33: the four focus areas (events only; null otherwise).
   focus: { named: number; ok: boolean; unrated: number } | null;
+  // Migration 37: a goal-based project's milestones (null for other projects).
+  milestones?: { named: number; open: number } | null;
   can_manage: boolean;
   can_approve: boolean;
   // The caller would approve a project they own (allowed for the Operations Lead; flagged).
@@ -153,7 +155,8 @@ export const useShortfalls = (unitId: string | null, enabled = true) =>
 export const useProjectTypes = () =>
   useQuery({
     queryKey: ['ref', 'project_types'],
-    queryFn: () => rows(supabase.from('project_types').select('id, name, default_level, is_active').order('name')),
+    // maturity_habit (migration 36): attending an event of this type counts as a maturity habit.
+    queryFn: () => rows(supabase.from('project_types').select('id, name, default_level, is_active, maturity_habit').order('name')),
   });
 
 export const useSites = () =>

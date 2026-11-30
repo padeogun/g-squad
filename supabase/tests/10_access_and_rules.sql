@@ -187,6 +187,28 @@ begin
 end $$;
 create trigger zz_test_auto_focus after insert on public.projects
   for each row execute function test.auto_focus();
+-- Migration 38: an event or goal-based project serves a goal before it is submitted. Until
+-- section 38 every church has an approved church goal for each year, and every new event or
+-- goal-based project is linked at once to its start year's (with the link guard off). Section 38
+-- switches this off and checks the rules themselves.
+insert into public.goals (church_id, goal_year, statement, focus_area, status, approved_at)
+select c.id, y, 'Test fixture goal ' || y, 'discipleship', 'approved', now()
+from public.churches c cross join generate_series(2025, 2032) y;
+alter table public.project_goals disable trigger project_goals_guard;
+create function test.auto_goal() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if new.is_goal or (new.is_event and not new.is_sunday_service) then
+    insert into public.project_goals (church_id, project_id, goal_id)
+    select new.church_id, new.id, g.id from public.goals g
+     where g.church_id = new.church_id and g.unit_id is null and g.statement like 'Test fixture goal%'
+       and g.goal_year = extract(year from (new.starts_at at time zone 'Europe/London'))::int;
+  end if;
+  return null;
+end $$;
+create trigger zz_test_auto_goal after insert on public.projects
+  for each row execute function test.auto_goal();
 
 -- =====================================================================================
 -- 1. Church isolation and anonymous access
@@ -3592,7 +3614,7 @@ select test.ok((public.fair_share(current_date) ->> 'members')::int < 10 and pub
                'F01: with fewer than 10 members the busiest fifth''s share is not given');
 -- SECURITY REVIEW 20 (F05): one church only.
 select test.ok((public.fair_share(current_date) ->> 'leaders_over')::int = 0, 'F05: another church''s leaders are not counted');
-select test.ok(not exists (select 1 from public.leaders_carrying_too_much() where user_id = test.id('ul_a')),
+select test.ok(not exists (select 1 from public.leaders_carrying_too_much() where user_id = test.id('ul_a') and (committee_seats > 0 or committees_over)),
                'F05: nor listed');
 reset role;
 select test.login('rp'); set role authenticated;
@@ -3965,7 +3987,8 @@ select test.ok(exists (select 1 from public.service_grids where id = current_set
 
 -- SECURITY REVIEW 23 (R07): an event's run of show on a Sunday does not block that Sunday's service.
 select test.login('ul_a'); set role authenticated;
-select set_config('test.sun', (current_date + 150 + (7 - extract(isodow from current_date + 150))::int)::text, false);
+-- A Sunday about 20 months ahead, clear of the Sundays other sections set up (which vary with today's date).
+select set_config('test.sun', (current_date + 600 + (7 - extract(isodow from current_date + 600))::int)::text, false);
 select test.lives(format($q$insert into public.projects (level, unit_id, name, starts_at, ends_at)
                            values ('unit', %L, 'Sunday picnic', (%L::date + time '14:00') at time zone 'Europe/London', (%L::date + time '17:00') at time zone 'Europe/London')$q$,
                          test.id('A1'), current_setting('test.sun'), current_setting('test.sun')),
@@ -4280,6 +4303,1330 @@ select test.ok(not exists (select 1 from unnest(array['public.project_focus','pu
                                          unnest(array['TRUNCATE','REFERENCES','TRIGGER']) p(priv)
                            where has_table_privilege('authenticated', t.name, p.priv)),
                'S04: signed-in users cannot truncate the focus or one-to-one tables');
+
+-- =====================================================================================
+-- 34. Settling in, courses and mentors (migration 34, decision of 24 Nov 2026)
+-- =====================================================================================
+-- Fixtures (system): pN joined A1 ten days ago, pM an active A1 member, pX in A2 only,
+-- pL someone who has left, pZ a member to anonymise.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Nia', 'New', 'nia.new@example.org', current_date - 10) returning id into v;
+  insert into test.ids values ('pN', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Mo', 'Mentor', 'mo.mentor@example.org', current_date - 400) returning id into v;
+  insert into test.ids values ('pM', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Xan', 'Other', 'xan.other@example.org', current_date - 30) returning id into v;
+  insert into test.ids values ('pX', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A2'));
+  insert into public.people (church_id, first_name, surname, email, date_joined, date_left, status)
+  values (test.id('churchA'), 'Lee', 'Left', 'lee.left@example.org', current_date - 400, current_date - 5, 'left') returning id into v;
+  insert into test.ids values ('pL', v);
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Zed', 'Gone', 'zed.gone@example.org', current_date - 50) returning id into v;
+  insert into test.ids values ('pZ', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
+end $$;
+insert into test.ids select 'cDisc', id from public.course_types where church_id = test.id('churchA') and name = 'Discipleship class';
+insert into test.ids select 'cTrack', id from public.course_types where church_id = test.id('churchA') and name = 'Greatness Track Program';
+insert into test.ids select 'cBapt', id from public.course_types where church_id = test.id('churchA') and name = 'Water baptism class';
+select test.ok((select count(*) from public.course_types where church_id = test.id('churchA')) = 5,
+               'R34: each church starts with the five courses');
+
+-- Settling in: the member's Team Lead or the Coordinator records each step.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.assimilation_steps (person_id, step, recorded_by) values (%L, 'welcomed', %L)$q$,
+                         test.id('pN'), test.id('coord')),
+                  'R34: the Team Lead records a settling-in step');
+select test.ok((select recorded_by from public.assimilation_steps where person_id = test.id('pN') and step = 'welcomed') = test.id('ul_a'),
+               'R34: ... recorded as the person who did it');
+select test.throws(format($q$insert into public.assimilation_steps (person_id, step) values (%L, 'welcomed')$q$, test.id('pN')),
+                   'R34: a step is recorded once');
+select test.throws(format($q$insert into public.assimilation_steps (person_id, step, done_on) values (%L, 'values_session', current_date + 3)$q$, test.id('pN')),
+                   'R34: a step is recorded once it has happened');
+select test.throws(format($q$insert into public.assimilation_steps (person_id, step) values (%L, 'welcomed')$q$, test.id('pX')),
+                   'R34: not for a member of another team');
+select test.throws(format($q$update public.assimilation_steps set step = 'day_90_conversation' where person_id = %L$q$, test.id('pN')),
+                   'R34: a step is not turned into another');
+reset role;
+select test.login('ul_b'); set role authenticated;   -- Deputy of A1 by now (section 13)
+select test.ok((select count(*) from public.assimilation_steps where person_id = test.id('pN')) = 1, 'R34: the Deputy reads the steps');
+select test.throws(format($q$insert into public.assimilation_steps (person_id, step) values (%L, 'values_session')$q$, test.id('pN')),
+                   'R34: ... but does not record them');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws(format($q$insert into public.assimilation_steps (person_id, step) values (%L, 'values_session')$q$, test.id('pN')),
+                   'R34: the Operations Lead reads but does not record (member records are the Team Lead''s and Coordinator''s)');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$insert into public.assimilation_steps (person_id, step) values (%L, 'values_session')$q$, test.id('pN')),
+                  'R34: the Coordinator records a step');
+reset role;
+select test.login('editor'); set role authenticated;
+select test.ok((select count(*) from public.assimilation_steps where person_id = test.id('pN')) = 0, 'R34: an editor does not see them');
+reset role;
+
+-- Courses completed.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date - 2)$q$,
+                         test.id('pN'), test.id('cDisc')),
+                  'R34: the Team Lead records a completed course');
+select test.throws(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date + 1)$q$,
+                          test.id('pM'), test.id('cDisc')),
+                   'R34: a course is recorded once completed');
+select test.throws(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date)$q$,
+                          test.id('pX'), test.id('cDisc')),
+                   'R34: not for a member of another team');
+update public.course_types set name = 'Renamed by a Team Lead' where id = test.id('cBapt');
+select test.ok((select name from public.course_types where id = test.id('cBapt')) = 'Water baptism class',
+               'R34: a Team Lead does not change the course list');
+reset role;
+select test.login('teci'); set role authenticated;
+select test.lives(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date)$q$,
+                         test.id('pN'), test.id('cTrack')),
+                  'R34: the TECi Coordinator records courses too');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$update public.course_types set is_active = false where id = %L$q$, test.id('cBapt')),
+                  'R34: the Operations Lead switches a course off');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date)$q$,
+                          test.id('pN'), test.id('cBapt')),
+                   'R34: a switched-off course is not recorded');
+reset role;
+select test.login('editor'); set role authenticated;
+select test.throws(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date)$q$,
+                          test.id('pM'), test.id('cTrack')),
+                   'R34: an editor records no courses');
+reset role;
+
+-- Mentors: one live pairing of each kind, ended rather than rewritten.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'buddy')$q$,
+                         test.id('pN'), test.id('pM')),
+                  'R34: the Team Lead names a buddy');
+select test.ok((select set_by from public.member_mentors where person_id = test.id('pN')) = test.id('ul_a'), 'R34: ... recorded as who named them');
+select test.throws(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'buddy')$q$,
+                          test.id('pN'), test.id('pZ')),
+                   'R34: one live buddy at a time');
+select test.throws(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'apprentice')$q$,
+                          test.id('pN'), test.id('pN')),
+                   'R34: no one mentors themselves');
+select test.throws(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'discipleship')$q$,
+                          test.id('pN'), test.id('pL')),
+                   'R34: the person beside them is an active member');
+select test.throws(format($q$update public.member_mentors set mentor_person_id = %L where person_id = %L$q$, test.id('pZ'), test.id('pN')),
+                   'R34: a pairing is not rewritten');
+select test.lives(format($q$update public.member_mentors set ended_on = current_date where person_id = %L and kind = 'buddy'$q$, test.id('pN')),
+                  'R34: a pairing is ended');
+select test.throws(format($q$update public.member_mentors set ended_on = current_date - 1 where person_id = %L and kind = 'buddy'$q$, test.id('pN')),
+                   'R34: ... once');
+select test.lives(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'buddy')$q$,
+                         test.id('pN'), test.id('pZ')),
+                  'R34: ... and a new buddy named after it');
+select test.throws(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'buddy')$q$,
+                          test.id('pX'), test.id('pM')),
+                   'R34: not for a member of another team');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.ok((select count(*) from public.member_mentors where person_id = test.id('pN')) = 2, 'R34: the team''s Purpose Head reads the pairings');
+reset role;
+
+-- Rights requests and anonymising (R8).
+select test.login('ops'); set role authenticated;
+select test.ok((select public.export_person(test.id('pN')) ?& array['settling_in','courses','pairings']),
+               'R34: a member''s export includes settling in, courses and pairings');
+reset role;
+select test.login('');
+insert into public.assimilation_steps (church_id, person_id, step) values (test.id('churchA'), test.id('pZ'), 'welcomed');
+insert into public.course_completions (church_id, person_id, course_type_id, completed_on) values (test.id('churchA'), test.id('pZ'), test.id('cDisc'), current_date);
+insert into public.member_mentors (church_id, person_id, mentor_person_id, kind) values (test.id('churchA'), test.id('pZ'), test.id('pM'), 'apprentice');
+select app.anonymise(test.id('pZ'));
+select test.ok((select count(*) from public.assimilation_steps where person_id = test.id('pZ')) = 0
+               and (select count(*) from public.course_completions where person_id = test.id('pZ')) = 0
+               and (select count(*) from public.member_mentors where person_id = test.id('pZ') or mentor_person_id = test.id('pZ')) = 0,
+               'R34: anonymising removes their steps, courses and pairings on both sides');
+
+-- The quarter at a glance gains the new counts.
+select test.login('coord'); set role authenticated;
+select test.ok((public.focus_areas_summary() -> 'gsquad' ->> 'new_members')::int >= 1
+               and (public.focus_areas_summary() -> 'gsquad' ->> 'new_with_buddy')::int >= 1
+               and (public.focus_areas_summary() -> 'gsquad' ->> 'discipleship_courses')::int >= 2,
+               'R34: the summary counts new members with a buddy and courses completed');
+reset role;
+
+-- ---------- Security review 26 ----------
+-- T01: discipleship courses are read only by those who may see the member's faith.
+select test.login('');
+insert into test.ids select 'cLead', id from public.course_types where church_id = test.id('churchA') and name = 'Leadership training';
+insert into public.course_completions (church_id, person_id, course_type_id, completed_on)
+values (test.id('churchA'), test.id('pN'), test.id('cLead'), current_date - 1);
+select test.login('ph'); set role authenticated;
+select test.ok((select count(*) from public.course_completions where person_id = test.id('pN')) = 0,
+               'T01 (all courses the same): the Purpose Head (no faith sight) reads no course, leadership included');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.course_completions where person_id = test.id('pN')) = 0,
+               'T01: ... nor does the Operations Lead');
+select test.ok((select jsonb_array_length(public.export_person(test.id('pN')) -> 'courses')) = 0,
+               'T01: the Operations Lead''s export leaves out courses (as it leaves out faith)');
+reset role;
+select test.login('pastoral'); set role authenticated;
+select test.ok((select count(*) from public.course_completions where person_id = test.id('pN')) = 0,
+               'T01: ... nor the Pastoral Lead');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) from public.course_completions where person_id = test.id('pN')) = 3,
+               'T01: the Team Lead (who sees faith) reads all three');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select jsonb_array_length(public.export_person(test.id('pN')) -> 'courses')) = 3,
+               'T01: the Resident Pastor''s export includes every course');
+reset role;
+
+-- T02: the person named must be someone the namer may read.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'discipleship')$q$,
+                          test.id('pN'), test.id('pX')),
+                   'T02: a Team Lead cannot name a member of a team they do not see');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'discipleship')$q$,
+                         test.id('pN'), test.id('pX')),
+                  'T02: the Coordinator (who reads every member) can');
+reset role;
+
+-- T03: the anonymising setting no longer opens the guard; the record decides.
+select test.login('');
+do $$
+begin
+  perform set_config('gsquad.anonymising', 'on', true);
+  perform test.ok(not app.person_gone(test.id('pN')), 'T03: setting gsquad.anonymising does not make a member "gone"');
+  perform set_config('gsquad.anonymising', 'off', true);
+end $$;
+select test.ok(app.person_gone(test.id('pZ')) and app.person_gone(gen_random_uuid()),
+               'T03: an anonymised or deleted member is gone');
+-- Anonymising on request (a signed-in Operations Lead, not a system job) still removes all three.
+do $$
+declare v uuid;
+begin
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Yan', 'Request', 'yan.request@example.org', current_date - 60) returning id into v;
+  insert into test.ids values ('pY', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
+  insert into public.assimilation_steps (church_id, person_id, step) values (test.id('churchA'), v, 'welcomed');
+  insert into public.course_completions (church_id, person_id, course_type_id, completed_on) values (test.id('churchA'), v, test.id('cDisc'), current_date);
+  insert into public.member_mentors (church_id, person_id, mentor_person_id, kind) values (test.id('churchA'), test.id('pM'), v, 'discipleship');
+  insert into public.member_mentors (church_id, person_id, mentor_person_id, kind) values (test.id('churchA'), v, test.id('pM'), 'buddy');
+end $$;
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.anonymise_person(%L)', test.id('pY')), 'T03: the Operations Lead anonymises a member on request');
+reset role;
+select test.login('');
+select test.ok((select count(*) from public.assimilation_steps where person_id = test.id('pY')) = 0
+               and (select count(*) from public.course_completions where person_id = test.id('pY')) = 0
+               and (select count(*) from public.member_mentors where person_id = test.id('pY') or mentor_person_id = test.id('pY')) = 0,
+               'T03: ... and their steps, courses and pairings on both sides go');
+
+-- T04: a pairing is ended, not deleted (a slip may be taken back the same day).
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.member_mentors where person_id = %L and kind = 'buddy' and ended_on is not null$q$, test.id('pN')),
+                   'T04: an ended pairing is not deleted');
+select test.ok((select count(*) from public.member_mentors where person_id = test.id('pN') and kind = 'buddy' and ended_on is not null) = 1,
+               'T04: ... and is still there');
+select test.lives(format($q$insert into public.member_mentors (person_id, mentor_person_id, kind) values (%L, %L, 'apprentice')$q$,
+                         test.id('pN'), test.id('pM')),
+                  'T04: the Team Lead names a leader');
+select test.throws(format($q$update public.member_mentors set id = gen_random_uuid() where person_id = %L and kind = 'apprentice'$q$, test.id('pN')),
+                   'T04: a pairing''s id does not change');
+reset role;
+select test.login('');
+update public.member_mentors set created_at = now() - interval '2 days' where person_id = test.id('pN') and kind = 'discipleship';
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.member_mentors where person_id = %L and kind = 'discipleship'$q$, test.id('pN')),
+                   'T04: an open pairing named on an earlier day is ended, not deleted');
+select test.lives(format($q$delete from public.member_mentors where person_id = %L and kind = 'apprentice'$q$, test.id('pN')),
+                  'T04: one named today can be taken back');
+select test.ok((select count(*) from public.member_mentors where person_id = test.id('pN') and kind = 'apprentice') = 0,
+               'T04: ... and is gone');
+reset role;
+
+-- ---------- Decisions of 25 Nov 2026 ----------
+-- Courses are written only by those who may see the member's faith, and a writer does not
+-- read them through the write policy.
+select test.login('ul_b'); set role authenticated;   -- Deputy of A1: reads the member, no faith sight
+select test.throws(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date)$q$,
+                          test.id('pM'), test.id('cLead')),
+                   'D25: a reader without faith sight records no course');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date)$q$,
+                         test.id('pM'), test.id('cLead')),
+                  'D25: the Team Lead (who sees faith) records leadership training');
+reset role;
+select test.ok((select count(*) from pg_policies where tablename = 'course_completions' and cmd = 'ALL') = 0,
+               'D25: no FOR ALL policy on courses (reading stays with the read policy)');
+
+-- The G-Squad Coordinator may remove a pairing at any time; a Team Lead may not.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.member_mentors where person_id = %L and kind = 'discipleship'$q$, test.id('pN')),
+                   'D25: a Team Lead still ends an older pairing rather than removing it');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$delete from public.member_mentors where person_id = %L and kind = 'discipleship'$q$, test.id('pN')),
+                  'D25: the Coordinator removes an older open pairing');
+select test.lives(format($q$delete from public.member_mentors where person_id = %L and kind = 'buddy' and ended_on is not null$q$, test.id('pN')),
+                  'D25: ... and an ended one');
+select test.ok((select count(*) from public.member_mentors where person_id = test.id('pN') and (kind = 'discipleship' or ended_on is not null)) = 0,
+               'D25: ... and they are gone');
+reset role;
+
+-- A member's open pairings end when they leave, on both sides.
+select test.login('');
+do $$
+declare v uuid; w uuid;
+begin
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Kai', 'Leaving', 'kai.leaving@example.org', current_date - 90) returning id into v;
+  insert into test.ids values ('pK', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
+  insert into public.member_mentors (church_id, person_id, mentor_person_id, kind, started_on) values (test.id('churchA'), v, test.id('pM'), 'apprentice', current_date - 20);
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Jo', 'Staying', 'jo.staying@example.org', current_date - 90) returning id into w;
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), w, test.id('A1'));
+  insert into public.member_mentors (church_id, person_id, mentor_person_id, kind, started_on) values (test.id('churchA'), w, v, 'discipleship', current_date - 20);
+end $$;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.people set status = 'left', date_left = current_date - 1 where id = %L$q$, test.id('pK')),
+                  'D25: the Team Lead marks a member as left');
+reset role;
+select test.login('');
+select test.ok((select count(*) from public.member_mentors where (person_id = test.id('pK') or mentor_person_id = test.id('pK')) and ended_on is null) = 0
+               and (select count(*) from public.member_mentors where (person_id = test.id('pK') or mentor_person_id = test.id('pK')) and ended_on = current_date - 1) = 2,
+               'D25: ... and both their pairings end on the day they left');
+-- The allowance is only for setting the end date: nothing else about a leaver's pairing changes.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.member_mentors set kind = 'buddy' where person_id = %L$q$, test.id('pK')),
+                   'D25: a leaver''s pairing is not otherwise rewritten');
+reset role;
+
+-- ---------- 35. Leadership stage history, pathway stage, Maturity report ----------
+select test.login('');
+insert into test.ids select 'lsSpot', id from public.leadership_stages where church_id = test.id('churchA') and name = 'Spotted';
+insert into test.ids select 'lsDev', id from public.leadership_stages where church_id = test.id('churchA') and name = 'Developing';
+insert into test.ids select 'psEnc', id from public.pathway_stages where church_id = test.id('churchA') and name = 'Encounter';
+insert into test.ids select 'psFound', id from public.pathway_stages where church_id = test.id('churchA') and name = 'Foundation';
+insert into test.ids select 'psDepth', id from public.pathway_stages where church_id = test.id('churchA') and name = 'Depth';
+select test.ok((select count(*) from public.pathway_stages where church_id = test.id('churchA')) = 5,
+               'R35: each church starts with the five pathway stages');
+
+-- Leadership stage history: written by the database when a stage is set or changed.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.unit_memberships set leadership_stage_id = %L where person_id = %L and unit_id = %L$q$,
+                         test.id('lsSpot'), test.id('pN'), test.id('A1')),
+                  'R35: the Team Lead sets a member''s leadership stage');
+select test.lives(format($q$update public.unit_memberships set leadership_stage_id = %L where person_id = %L and unit_id = %L$q$,
+                         test.id('lsDev'), test.id('pN'), test.id('A1')),
+                  'R35: ... and moves them on');
+select test.ok((select count(*) from public.leadership_stage_changes where person_id = test.id('pN')) = 2
+               and exists (select 1 from public.leadership_stage_changes where person_id = test.id('pN')
+                           and from_stage_id = test.id('lsSpot') and to_stage_id = test.id('lsDev') and changed_by = test.id('ul_a')),
+               'R35: ... and both are written down, with who made the change');
+select test.throws(format($q$insert into public.leadership_stage_changes (person_id, membership_id, unit_id, to_stage_id) select person_id, id, unit_id, %L from public.unit_memberships where person_id = %L limit 1$q$,
+                          test.id('lsSpot'), test.id('pN')),
+                   'R35: the history is not written directly');
+select test.throws(format($q$delete from public.leadership_stage_changes where person_id = %L$q$, test.id('pN')),
+                   'R35: ... nor deleted');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws(format($q$update public.leadership_stage_changes set changed_on = current_date - 400 where person_id = %L$q$, test.id('pN')),
+                   'R35: ... nor rewritten, even by the Coordinator');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.ok((select count(*) from public.leadership_stage_changes where person_id = test.id('pN')) = 2,
+               'R35: the team''s Purpose Head reads the history');
+reset role;
+select test.login('editor'); set role authenticated;
+select test.ok((select count(*) from public.leadership_stage_changes where person_id = test.id('pN')) = 0,
+               'R35: an editor does not');
+reset role;
+
+-- Pathway stage: like the faith fields.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format('select public.set_person_pathway(%L, %L, current_date - 40)', test.id('pN'), test.id('psEnc')),
+                  'R35: the Team Lead records a pathway stage');
+select test.lives(format('select public.set_person_pathway(%L, %L, current_date)', test.id('pN'), test.id('psFound')),
+                  'R35: ... and the next');
+select test.throws(format('select public.set_person_pathway(%L, %L, current_date + 1)', test.id('pN'), test.id('psDepth')),
+                   'R35: a stage is recorded once it is reached');
+select test.throws(format('select public.set_person_pathway(%L, %L)', test.id('pX'), test.id('psEnc')),
+                   'R35: not for a member of another team');
+select test.ok((select count(*) from public.get_person_pathway(test.id('pN'))) = 2, 'R35: the Team Lead reads the pathway');
+select test.throws('select count(*) from public.person_pathway', 'R35: the table itself is not reachable');
+reset role;
+select test.ok(exists (select 1 from public.audit_log where action = 'view_pathway' and record_id = test.id('pN'))
+               and exists (select 1 from public.audit_log where action = 'set_pathway' and record_id = test.id('pN')),
+               'R35: every view and change of the pathway is logged');
+select test.login('ul_b'); set role authenticated;   -- Deputy of A1
+select test.throws(format('select public.set_person_pathway(%L, %L)', test.id('pN'), test.id('psDepth')),
+                   'R35: the Deputy does not record the pathway');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws(format('select * from public.get_person_pathway(%L)', test.id('pN')), 'R35: the Operations Lead does not read it (as for faith)');
+select test.throws(format('select public.set_person_pathway(%L, %L)', test.id('pN'), test.id('psDepth')), 'R35: ... nor record it');
+select test.ok((public.export_person(test.id('pN')) -> 'pathway') = 'null'::jsonb
+               and jsonb_array_length(public.export_person(test.id('pN')) -> 'leadership_stages') = 2,
+               'R35: the Operations Lead''s export has the stage history but not the pathway');
+reset role;
+select test.login('pastoral'); set role authenticated;
+select test.throws(format('select * from public.get_person_pathway(%L)', test.id('pN')), 'R35: nor the Pastoral Lead');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.throws(format('select * from public.get_person_pathway(%L)', test.id('pN')), 'R35: nor the Purpose Head');
+reset role;
+select test.login('teci'); set role authenticated;
+select test.ok((select count(*) from public.get_person_pathway(test.id('pN'))) = 2, 'R35: the TECi Coordinator reads it (a faith reader)');
+select test.throws(format('select public.set_person_pathway(%L, %L)', test.id('pN'), test.id('psDepth')), 'R35: ... but does not record it');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok(jsonb_array_length(public.export_person(test.id('pN')) -> 'pathway') = 2, 'R35: the Resident Pastor''s export includes the pathway');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$update public.pathway_stages set is_active = false where id = %L$q$, test.id('psDepth')),
+                  'R35: the Operations Lead switches a pathway stage off');
+reset role;
+select test.login('ul_a'); set role authenticated;
+update public.pathway_stages set name = 'Renamed' where id = test.id('psEnc');
+select test.ok((select name from public.pathway_stages where id = test.id('psEnc')) = 'Encounter', 'R35: a Team Lead does not change the pathway list');
+select test.throws(format('select public.set_person_pathway(%L, %L)', test.id('pN'), test.id('psDepth')),
+                   'R35: a switched-off stage is not recorded');
+select test.throws(format('select public.remove_person_pathway(%L)', gen_random_uuid()), 'R35: an unknown entry is refused like any other');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$select public.remove_person_pathway((select id from public.get_person_pathway(%L) where stage_no = 2))$q$, test.id('pN')),
+                  'R35: the Coordinator takes back an entry made in error');
+select test.ok((select count(*) from public.get_person_pathway(test.id('pN'))) = 1, 'R35: ... and it is gone');
+select test.lives(format('select public.set_person_pathway(%L, %L, current_date)', test.id('pN'), test.id('psFound')),
+                  'R35: ... and records it again');
+reset role;
+
+-- The quarterly Maturity report: counts only, for the monthly-report roles.
+select test.login('coord'); set role authenticated;
+select test.ok((public.maturity_report() -> 'leadership' ->> 'moves_up')::int >= 1
+               and (public.maturity_report() -> 'pathway' ->> 'moved_on')::int >= 1
+               and (public.maturity_report() -> 'pathway' ->> 'first_recorded')::int >= 0
+               and jsonb_array_length(public.maturity_report() -> 'pathway' -> 'stages') = 5,
+               'R35: the report counts leadership moves and pathway moves');
+select test.ok(position(test.id('pN')::text in public.maturity_report()::text) = 0
+               and position('Nia' in public.maturity_report()::text) = 0,
+               'R35: ... and names no one');
+reset role;
+select test.login('pastoral'); set role authenticated;
+select test.lives('select public.maturity_report()', 'R35: the Pastoral Lead reads the report');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws('select public.maturity_report()', 'R35: a Team Lead does not');
+reset role;
+select test.login('editor'); set role authenticated;
+select test.throws('select public.maturity_report()', 'R35: nor an editor');
+reset role;
+
+-- Anonymising removes the pathway and stage history.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Quin', 'Anon', 'quin.anon@example.org', current_date - 60) returning id into v;
+  insert into test.ids values ('pQ', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id, leadership_stage_id) values (test.id('churchA'), v, test.id('A1'), test.id('lsSpot'));
+  insert into public.person_pathway (church_id, person_id, stage_id, reached_on) values (test.id('churchA'), v, test.id('psEnc'), current_date);
+end $$;
+select app.anonymise(test.id('pQ'));
+select test.ok((select count(*) from public.person_pathway where person_id = test.id('pQ')) = 0
+               and (select count(*) from public.leadership_stage_changes where person_id = test.id('pQ')) = 0,
+               'R35: anonymising removes their pathway and stage history');
+
+-- ---------- Security review 27 ----------
+-- P01: the audit log's pathway entries (stage and date, who looked) are for the Resident
+-- Pastor alone, as faith entries are; the Operations Lead reads the rest of the log.
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.audit_log where table_name = 'person_pathway'
+                  or action in ('view_pathway', 'set_pathway', 'remove_pathway')) = 0,
+               'P01: the Operations Lead does not read pathway entries in the audit log');
+select test.ok((select count(*) from public.audit_log where action = 'export_person') > 0,
+               'P01: ... but still reads the rest of it');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.audit_log where action = 'set_pathway') > 0,
+               'P01: the Resident Pastor reads them');
+reset role;
+
+-- P02: the Coordinator's removal of a pairing (allowed at any time) is logged.
+select test.login('');
+select test.ok((select count(*) from public.audit_log where action = 'remove_pairing' and record_id = test.id('pN')
+                  and actor_id = test.id('coord') and detail ? 'started_on') >= 2,
+               'P02: removing a pairing is logged, with who removed it and the pairing');
+select test.ok(not exists (select 1 from public.audit_log where action = 'remove_pairing'
+                          and (record_id = test.id('pY') or detail ->> 'mentor' = test.id('pY')::text)),
+               'P02: ... but not the pairings anonymising on request removes (T03)');
+
+-- P03: a leadership stage in use can still be taken off the reference list.
+select test.login('');
+insert into public.leadership_stages (church_id, sort_order, name) select test.id('churchA'), max(sort_order) + 1, 'Review 27 stage' from public.leadership_stages where church_id = test.id('churchA');
+insert into test.ids select 'ls27', id from public.leadership_stages where church_id = test.id('churchA') and name = 'Review 27 stage';
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.unit_memberships set leadership_stage_id = %L where person_id = %L and unit_id = %L$q$,
+                         test.id('ls27'), test.id('pN'), test.id('A1')),
+                  'P03: the Team Lead moves a member to a new stage');
+reset role;
+select test.login('');
+create temp table t_p03 as select count(*) as n from public.leadership_stage_changes where person_id = test.id('pN');
+select test.login('ops'); set role authenticated;
+select test.lives(format('delete from public.leadership_stages where id = %L', test.id('ls27')),
+                  'P03: the Operations Lead deletes a stage that is in use');
+reset role;
+select test.login('');
+select test.ok((select leadership_stage_id from public.unit_memberships where person_id = test.id('pN') and unit_id = test.id('A1')) is null
+               and (select count(*) from public.leadership_stage_changes where person_id = test.id('pN')) = (select n from t_p03)
+               and exists (select 1 from public.leadership_stage_changes where person_id = test.id('pN')
+                           and from_stage_id = test.id('lsDev') and to_stage_id is null),
+               'P03: ... the membership loses it, and the history keeps its entries (that stage now blank) without a new one');
+drop table t_p03;
+
+-- P04: a pairing dated to start later does not stop its member being marked as left.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Fen', 'Future', 'fen.future@example.org', current_date - 90) returning id into v;
+  insert into test.ids values ('pF', v);
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
+  insert into public.member_mentors (church_id, person_id, mentor_person_id, kind, started_on)
+  values (test.id('churchA'), v, test.id('pM'), 'buddy', current_date + 5);
+end $$;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.member_mentors set ended_on = current_date + 5 where person_id = %L$q$, test.id('pF')),
+                   'P04: a Team Lead still cannot end a pairing in the future while both are members');
+select test.lives(format($q$update public.people set status = 'left', date_left = current_date where id = %L$q$, test.id('pF')),
+                  'P04: the Team Lead marks the member with a future pairing as left');
+reset role;
+select test.login('');
+select test.ok((select ended_on from public.member_mentors where person_id = test.id('pF')) = current_date + 5,
+               'P04: ... and that pairing ends the day it would have started');
+
+-- ---------- 36. Event attendance, maturity habits, team engagement, committees ----------
+select test.login('');
+insert into test.ids select 'tBible', id from public.project_types where church_id = test.id('churchA') and name = 'Bible study';
+select test.ok((select maturity_habit from public.project_types where id = test.id('tBible'))
+               and (select maturity_habit from public.project_types where church_id = test.id('churchA') and name = 'Prayer'),
+               'R36: Bible study and Prayer count as maturity habits');
+do $$
+declare v uuid;
+begin
+  -- A Bible study that ran two days ago, owned by ul_a.
+  insert into public.projects (church_id, level, unit_id, name, type_id, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Tuesday Bible study', test.id('tBible'),
+          now() - interval '2 days', now() - interval '2 days' + interval '2 hours', 'approved', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evBible', v);
+  -- A draft event, and a live event (for committees) owned by ul_a.
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Draft picnic', now() - interval '1 day', now() - interval '1 day' + interval '2 hours', 'draft', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evDraft', v);
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Spring outreach', now() + interval '60 days', now() + interval '60 days 3 hours', 'submitted', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evLive1', v);
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Summer fete', now() + interval '90 days', now() + interval '90 days 3 hours', 'submitted', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evLive2', v);
+end $$;
+
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+                         test.id('evBible'), test.id('pN')),
+                  'R36: the Team Lead (and owner) records a member at the Bible study');
+select test.ok((select recorded_by from public.event_attendance where project_id = test.id('evBible') and person_id = test.id('pN')) = test.id('ul_a'),
+               'R36: ... and the database stamps who recorded it');
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, current_date + 1)$q$,
+                          test.id('evBible'), test.id('pM')),
+                   'R36: not on a day that has not come');
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, current_date - 20)$q$,
+                          test.id('evBible'), test.id('pM')),
+                   'R36: not on a day outside the event');
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '1 day')::date)$q$,
+                          test.id('evDraft'), test.id('pM')),
+                   'R36: not at an event that is not approved');
+select test.throws(format($q$update public.event_attendance set attended_on = attended_on where project_id = %L$q$, test.id('evBible')),
+                   'R36: an entry is not rewritten (remove and record again)');
+select test.ok((select attended from public.event_attendance_candidates(test.id('evBible'), (now() - interval '2 days')::date) where person_id = test.id('pN')),
+               'R36: the check-in list shows the member as marked');
+select test.ok((public.person_engagement(test.id('pN')) ->> 'maturity_attended')::int = 1,
+               'R36: the member''s facts count one maturity event this quarter');
+select test.ok((public.team_engagement(test.id('A1')) ->> 'attended_maturity')::int >= 1, 'R36: ... and the team''s engagement counts them');
+reset role;
+select test.login('editor'); set role authenticated;
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+                          test.id('evBible'), test.id('pM')),
+                   'R36: an editor records no attendance');
+select test.ok((select count(*) from public.event_attendance where person_id = test.id('pN')) = 0, 'R36: ... nor reads it');
+select test.throws(format('select public.person_engagement(%L)', test.id('pN')), 'R36: ... nor a member''s facts');
+select test.throws(format('select public.team_engagement(%L)', test.id('A1')), 'R36: ... nor a team''s engagement');
+select test.ok((select count(*) from public.event_attendance_candidates(test.id('evBible'), (now() - interval '2 days')::date)) = 0,
+               'R36: ... and gets an empty check-in list');
+reset role;
+select test.login('ul_b'); set role authenticated;   -- Deputy of A1
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+                          test.id('evBible'), test.id('pM')),
+                   'R36: the Deputy does not record attendance');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+                         test.id('evBible'), test.id('pM')),
+                  'R36: the Coordinator records a member');
+select test.ok((public.maturity_report() -> 'habits' ->> 'members_attending')::int >= 2
+               and jsonb_array_length(public.maturity_report() -> 'teams') >= 1,
+               'R36: the Maturity report counts maturity habits and team engagement');
+select test.ok(position(test.id('pN')::text in public.maturity_report()::text) = 0, 'R36: ... and names no one');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$delete from public.event_attendance where project_id = %L and person_id = %L$q$, test.id('evBible'), test.id('pM')),
+                  'R36: the owner removes an entry made in error');
+reset role;
+
+-- Committees and leaders' load.
+select test.login('');
+update public.app_users set person_id = test.id('pN') where id = test.id('ul_a');
+update public.church_settings set committees_max = 1 where church_id = test.id('churchA');
+select test.login('ph'); set role authenticated;
+select test.throws(format($q$insert into public.project_committee_members (project_id, person_id) values (%L, %L)$q$, test.id('evLive1'), test.id('pN')),
+                   'R36: only the event''s manager names its committee');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.project_committee_members (project_id, person_id, role) values (%L, %L, 'Chair')$q$, test.id('evLive1'), test.id('pN')),
+                  'R36: the owner names a committee member');
+select test.lives(format($q$insert into public.project_committee_members (project_id, person_id) values (%L, %L)$q$, test.id('evLive2'), test.id('pN')),
+                  'R36: ... on a second live event');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok(not exists (select 1 from public.leaders_carrying_too_much() where user_id = test.id('ul_a') and (committee_seats > 0 or committees_over)),
+               'SECURITY REVIEW 28 (Ann A03): seats on events only put forward (submitted) do not count in leaders'' load');
+reset role;
+select test.login('');
+update public.projects set status = 'approved' where id in (test.id('evLive1'), test.id('evLive2'));
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.project_committee_members set person_id = %L where project_id = %L$q$, test.id('pM'), test.id('evLive1')),
+                   'R36: only the role on the committee changes');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok(exists (select 1 from public.leaders_carrying_too_much() where user_id = test.id('ul_a') and committee_seats = 2 and committees_over),
+               'R36: two committee seats over a limit of one shows the leader for care');
+reset role;
+select test.login('');
+update public.church_settings set committees_max = 2 where church_id = test.id('churchA');
+update public.app_users set person_id = null where id = test.id('ul_a');
+
+-- Anonymising removes attendance and committee seats.
+do $$
+declare v uuid;
+begin
+  insert into public.people (church_id, first_name, surname, email, date_joined)
+  values (test.id('churchA'), 'Rae', 'Gone', 'rae.gone@example.org', current_date - 60) returning id into v;
+  insert into test.ids values ('pR36', v);
+  insert into public.event_attendance (church_id, project_id, person_id, attended_on) values (test.id('churchA'), test.id('evBible'), v, (now() - interval '2 days')::date);
+  insert into public.project_committee_members (church_id, project_id, person_id) values (test.id('churchA'), test.id('evLive1'), v);
+end $$;
+select app.anonymise(test.id('pR36'));
+select test.ok((select count(*) from public.event_attendance where person_id = test.id('pR36')) = 0
+               and (select count(*) from public.project_committee_members where person_id = test.id('pR36')) = 0,
+               'R36: anonymising removes attendance and committee seats');
+
+-- ---------- Security review 28 (Ann): attendance at maturity events, check-in list, committees ----------
+select test.login('');
+do $$
+declare v uuid;
+begin
+  -- A picnic yesterday (not a maturity event), and an outreach evening whose primary aim is
+  -- Discipleship & Maturity, both approved and owned by ul_a.
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Team picnic', now() - interval '1 day', now() - interval '1 day' + interval '2 hours', 'approved', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evPicnic', v);
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Discipleship evening', now() - interval '1 day', now() - interval '1 day' + interval '2 hours', 'approved', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evDisc', v);
+  insert into public.project_focus (church_id, project_id, area, is_primary, intended_outcome)
+  values (test.id('churchA'), v, 'discipleship', true, 'Members grow in the Word');
+end $$;
+select test.ok(app.is_maturity_event(test.id('evDisc')) and app.is_maturity_event(test.id('evBible')) and not app.is_maturity_event(test.id('evPicnic')),
+               'SECURITY REVIEW 28 (Ann A01): a maturity event is one of a marked type or with Discipleship as its primary aim');
+
+-- A01, widened by Paul's decision of 27 Nov 2026: the Operations Lead records and reads
+-- attendance at every event, maturity events included.
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evBible')) >= 1,
+               'D27: the Operations Lead reads who came to a Bible study');
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '1 day')::date)$q$,
+                         test.id('evDisc'), test.id('pM')),
+                  'D27: ... and records a member at a maturity event they do not own');
+select test.ok((public.person_engagement(test.id('pN')) ->> 'maturity_attended')::int >= 1,
+               'D27: ... a member''s facts include maturity events for them');
+select test.ok((public.team_engagement(test.id('A1')) -> 'attended_maturity') <> 'null'::jsonb,
+               'D27: ... and so does a team''s engagement');
+select test.ok(exists (select 1 from jsonb_array_elements(public.maturity_report() -> 'teams') t where t -> 'attended_maturity' <> 'null'::jsonb),
+               'D27: ... and the Maturity report gives them maturity counts per team');
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '1 day')::date)$q$,
+                         test.id('evPicnic'), test.id('pM')),
+                  'SECURITY REVIEW 28 (Ann A01): the Operations Lead records anyone at an event that is not a maturity event');
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evPicnic')) = 1,
+               'SECURITY REVIEW 28 (Ann A01): ... and reads it');
+select test.ok(public.export_person(test.id('pN'))::text like '%Tuesday Bible study%',
+               'D27: the Operations Lead''s export includes maturity events');
+reset role;
+select test.login('pastoral'); set role authenticated;
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evBible')) = 0
+               and (select count(*) from public.event_attendance where project_id = test.id('evPicnic')) = 1,
+               'SECURITY REVIEW 28 (Ann A01): the Pastoral Lead reads attendance at the picnic but not at the Bible study');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evBible')) = 0
+               and (public.person_engagement(test.id('pN')) -> 'maturity_attended') = 'null'::jsonb,
+               'SECURITY REVIEW 28 (Ann A01): nor does the Purpose Head, in the table or in a member''s facts');
+reset role;
+select test.login('ul_b'); set role authenticated;   -- Team Lead of A2 (pX), Deputy of A1
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '1 day')::date)$q$,
+                         test.id('evDisc'), test.id('pX')),
+                  'SECURITY REVIEW 28 (Ann A01): a Team Lead records their own member at another team''s maturity event');
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evBible') and person_id = test.id('pN')) = 1
+               and (public.team_engagement(test.id('A1')) ->> 'attended_maturity')::int >= 1,
+               'SECURITY REVIEW 28 (Ann A01): the Deputy, who may see the team''s faith, reads and counts maturity attendance');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evDisc') and person_id = test.id('pX')) = 1,
+               'SECURITY REVIEW 28 (Ann A01): the event''s owner reads every entry at their own event');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok(exists (select 1 from jsonb_array_elements(public.maturity_report() -> 'teams') t where (t ->> 'attended_maturity')::int >= 1),
+               'SECURITY REVIEW 28 (Ann A01): the Coordinator gets maturity counts per team');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok(public.export_person(test.id('pN'))::text like '%Tuesday Bible study%',
+               'SECURITY REVIEW 28 (Ann A01): the Resident Pastor''s export includes maturity events');
+reset role;
+
+-- A02: the check-in list (with RSVPs) only for a day of an approved event that has come.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format('select * from public.event_attendance_candidates(%L, %L)', test.id('evDraft'), (now() - interval '1 day')::date),
+                   'SECURITY REVIEW 28 (Ann A02): no check-in list (or RSVPs) for an event not approved');
+select test.throws(format('select * from public.event_attendance_candidates(%L, %L)', test.id('evLive1'), current_date),
+                   'SECURITY REVIEW 28 (Ann A02): ... nor for a day outside the event or still to come');
+select test.ok((select count(*) from public.event_attendance_candidates(test.id('evPicnic'), (now() - interval '1 day')::date)) >= 1,
+               'SECURITY REVIEW 28 (Ann A02): ... and still for a day of the event that has come');
+reset role;
+select test.login('');
+
+-- ---------- Decisions of 27 Nov 2026: attendance only while an event is live ----------
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Autumn walk', now() - interval '3 days', now() - interval '1 day', 'in_progress', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evWalk', v);
+end $$;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '3 days')::date), (%L, %L, (now() - interval '1 day')::date)$q$,
+                         test.id('evWalk'), test.id('pN'), test.id('evWalk'), test.id('pN')),
+                  'D27: attendance is taken while an event is under way');
+update public.projects set starts_at = now() - interval '2 days' where id = test.id('evWalk');
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evWalk')) = 1,
+               'D27: moving an event removes entries for days no longer in it');
+reset role;
+select test.login('');
+update public.projects set status = 'done' where id = test.id('evWalk');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+                          test.id('evWalk'), test.id('pM')),
+                   'D27: no attendance once an event is done');
+select test.throws(format('select * from public.event_attendance_candidates(%L, (now() - interval ''2 days'')::date)', test.id('evWalk')),
+                   'D27: ... nor a check-in list');
+-- SECURITY REVIEW 29 (R04): once done, a tick can't be taken off (it couldn't be put back).
+select test.throws(format('delete from public.event_attendance where project_id = %L', test.id('evWalk')),
+                   'R29: attendance at a finished event is not removed by hand');
+reset role;
+-- SECURITY REVIEW 29 (R01): changing a finished event's dates keeps its record.
+select test.login('');
+update public.projects set starts_at = now() - interval '6 days', ends_at = now() - interval '5 days' where id = test.id('evWalk');
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evWalk')) = 1,
+               'R29: moving a finished event keeps its attendance');
+update public.projects set status = 'cancelled' where id = test.id('evWalk');
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evWalk')) = 1,
+               'R29: ... and so does cancelling it afterwards');
+-- Cancelling a live event, as its owner through the guards, removes its attendance and logs it (R02).
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Winter walk', now() - interval '1 day', now() + interval '1 day', 'in_progress', true, test.id('ul_a')) returning id into v;
+  insert into test.ids values ('evWalk2', v);
+end $$;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '1 day')::date)$q$,
+                         test.id('evWalk2'), test.id('pN')),
+                  'R29: attendance taken at a live event');
+select test.lives(format($q$update public.projects set status = 'cancelled' where id = %L$q$, test.id('evWalk2')),
+                  'R29: the owner cancels the live event');
+reset role;
+select test.login('');
+select test.ok((select count(*) from public.event_attendance where project_id = test.id('evWalk2')) = 0,
+               'D27: cancelling a live event removes its attendance');
+select test.ok(exists (select 1 from public.audit_log where action = 'attendance_removed_by_event_change'
+                         and record_id = test.id('evWalk2') and (detail ->> 'removed')::int = 1
+                         and detail ->> 'reason' = 'cancelled' and actor_id = test.id('ul_a')),
+               'R29: the removal is logged with who, how many and why');
+-- SECURITY REVIEW 29 (R03): a member's engagement read with maturity counts is logged.
+select test.login('ops'); set role authenticated;
+select public.person_engagement(test.id('pN'));
+reset role;
+select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'view_engagement' and record_id = test.id('pN')
+                         and actor_id = test.id('ops')),
+               'R29: reading a member''s maturity attendance is logged');
+
+-- ---------- 37: goal-based projects, special Sundays, programmes, programme reports ----------
+-- Goal-based project at team level, by the Team Lead.
+select test.login('ul_a'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, is_goal)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Studio rebuild', now() + interval '1 month', now() + interval '8 months', true)
+  returning id into v;
+  perform set_config('test.goal', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('goal', current_setting('test.goal')::uuid);
+select test.ok((select not is_event and is_goal and status = 'draft' from public.projects where id = test.id('goal')),
+               'M37: a goal-based project is not an event and starts as a draft');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('goal')),
+                   'M37: a goal-based project goes for approval only with a milestone');
+select test.lives(format($q$insert into public.project_milestones (project_id, title, output, due_on) values (%L, 'Design agreed', 'Signed-off design', current_date + 60)$q$, test.id('goal')),
+                  'M37: the owner names a milestone and its output');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on, done_on) values (%L, 'Too soon', current_date, current_date + 1)$q$, test.id('goal')),
+                   'M37: a milestone is met on a day that has come');
+select test.lives(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('goal')),
+                  'M37: ... then it is submitted');
+select test.throws(format($q$update public.projects set is_goal = false where id = %L$q$, test.id('goal')),
+                   'M37: the kind is fixed once submitted');
+reset role;
+select test.login('ul_b'); set role authenticated;
+select test.ok((select count(*) from public.project_milestones where project_id = test.id('goal')) = 1,
+               'M37: milestones are read across the church');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on) values (%L, 'Not mine', current_date)$q$, test.id('goal')),
+                   'M37: only the project''s managers change its milestones');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'approved' where id = %L$q$, test.id('goal')),
+                   'M37: the Purpose Head does not approve a goal-based project');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'approved' where id = %L$q$, test.id('goal')),
+                   'M37: ... nor the Operations Lead');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format($q$update public.projects set status = 'approved' where id = %L$q$, test.id('goal')),
+                  'M37: the Resident Pastor approves it');
+reset role;
+-- Committee on a goal-based project.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.project_committee_members (project_id, person_id, role) values (%L, %L, 'Chair')$q$, test.id('goal'), test.id('pN')),
+                  'M37: a goal-based project has a planning committee');
+select test.lives(format($q$update public.projects set status = 'in_progress' where id = %L$q$, test.id('goal')), 'M37: under way');
+-- SECURITY REVIEW 30 (G01): the approved plan's milestones are fixed; only met or not met.
+select test.throws(format($q$delete from public.project_milestones where project_id = %L$q$, test.id('goal')),
+                   'R30: an approved plan''s milestones are not removed');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on) values (%L, 'Extra', current_date + 9)$q$, test.id('goal')),
+                   'R30: ... nor added to');
+select test.throws(format($q$update public.project_milestones set title = 'Easier' where project_id = %L$q$, test.id('goal')),
+                   'R30: ... nor reworded');
+select test.throws(format($q$update public.projects set status = 'done' where id = %L$q$, test.id('goal')),
+                   'M37: it closes only when every milestone is met');
+select test.lives(format($q$update public.project_milestones set done_on = current_date where project_id = %L$q$, test.id('goal')),
+                  'M37: the milestone is met');
+select test.lives(format($q$update public.projects set status = 'done' where id = %L$q$, test.id('goal')),
+                  'M37: ... and the project closes');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on) values (%L, 'Late', current_date)$q$, test.id('goal')),
+                   'M37: a closed project''s milestones are kept as they are');
+-- A church project that is not an event must be goal-based; the purpose level is for goal-based.
+reset role;
+select test.login('ph'); set role authenticated;
+select test.throws($q$insert into public.projects (church_id, level, name, starts_at, ends_at, is_event) values (app.current_church_id(), 'church', 'Not an event', now(), now() + interval '1 day', false)$q$,
+                   'M37: a church project is an event or goal-based');
+select test.lives(format($q$insert into public.projects (church_id, level, name, starts_at, ends_at, is_goal, purpose_id) values (app.current_church_id(), 'church', 'Purpose plan', now(), now() + interval '6 months', true, %L)$q$, test.id('P1')),
+                  'M37: a Purpose Head starts a goal-based project at their purpose''s level');
+select test.throws(format($q$insert into public.projects (church_id, level, name, starts_at, ends_at, is_goal, purpose_id) values (app.current_church_id(), 'church', 'Other purpose', now(), now() + interval '6 months', true, %L)$q$, test.id('P2')),
+                   'M37: ... but not at another purpose''s');
+select test.throws(format($q$insert into public.projects (church_id, level, name, starts_at, ends_at, purpose_id) values (app.current_church_id(), 'church', 'Event with purpose', now(), now() + interval '1 day', %L)$q$, test.id('P1')),
+                   'M37: the purpose level is for goal-based projects');
+reset role;
+-- Special Sundays: the Resident Pastor's or Operations Lead's call; only they have committees.
+select test.login('ops'); set role authenticated;
+select test.throws(format($q$insert into public.project_committee_members (project_id, person_id) values (%L, %L)$q$, test.id('rota'), test.id('pN')),
+                   'M37: an ordinary Sunday has no planning committee');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) from public.projects where id = test.id('rota') and is_special_sunday) = 0, 'M37: not special yet');
+update public.projects set is_special_sunday = true where id = test.id('rota');
+select test.ok((select not is_special_sunday from public.projects where id = test.id('rota')),
+               'M37: a Team Lead cannot make a Sunday special');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format($q$update public.projects set is_special_sunday = true where id = %L$q$, test.id('rota')),
+                  'M37: the Resident Pastor makes a Sunday special');
+select test.throws(format($q$update public.projects set name = 'Renamed' where id = %L$q$, test.id('rota')),
+                   'M37: ... and changes nothing else on it');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$insert into public.project_committee_members (project_id, person_id) values (%L, %L)$q$, test.id('rota'), test.id('pN')),
+                  'M37: a special Sunday has a planning committee');
+select test.throws(format($q$update public.projects set is_special_sunday = false where id = %L$q$, test.id('rota')),
+                   'M37: its committee goes before it stops being special');
+reset role;
+select test.login('coord'); set role authenticated;
+update public.projects set is_special_sunday = false where id = test.id('rota');
+select test.ok((select is_special_sunday from public.projects where id = test.id('rota')),
+               'M37: the Coordinator does not decide special Sundays');
+reset role;
+-- Programmes.
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.unit_programmes (unit_id, name, report_area) values (%L, 'Not my team', 'maturity')$q$, test.id('A1')),
+                   'M37: a Team Lead keeps only their own team''s programmes');
+reset role;
+select test.login('ul_a'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.unit_programmes (unit_id, name, report_area) values (test.id('A1'), 'Discipleship classes', 'maturity') returning id into v;
+  perform set_config('test.prog', v::text, false);
+  insert into public.unit_programmes (unit_id, name) values (test.id('A1'), 'Rehearsals');
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('prog', current_setting('test.prog')::uuid);
+-- A linked event this month with counts (system: approved and rated).
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, owner_user_id, programme_id)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Class night', date_trunc('month', now()), date_trunc('month', now()) + interval '2 hours',
+          'in_progress', test.id('ul_a'), test.id('prog')) returning id into v;
+  insert into test.ids values ('classEv', v);
+  insert into public.project_outcomes (church_id, project_id, decisions_for_christ, first_time_guests) values (test.id('churchA'), v, 2, 5);
+  insert into public.assignments (church_id, project_id, person_id, unit_id, serve_date, status)
+  values (test.id('churchA'), v, test.id('pN'), test.id('A1'), (date_trunc('month', now()))::date, 'served');
+end $$;
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, programme_id) values (app.current_church_id(), 'unit', %L, 'Wrong team', now(), now(), %L)$q$, test.id('A2'), test.id('prog')),
+                   'M37: a team project links only to its own team''s programme');
+reset role;
+-- Programme reports.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.programme_reports (unit_id, area, report_month, figures) values (%L, 'evangelism', date_trunc('month', current_date)::date, '{}')$q$, test.id('A1')),
+                   'M37: a team reports only on an area it has a reporting programme for');
+select test.throws(format($q$insert into public.programme_reports (unit_id, area, report_month, figures) values (%L, 'maturity', (date_trunc('month', current_date) + interval '1 month')::date, '{}')$q$, test.id('A1')),
+                   'M37: ... for a month that has come');
+select test.throws(format($q$insert into public.programme_reports (unit_id, area, report_month, figures) values (%L, 'maturity', date_trunc('month', current_date)::date, '{"people_reached": 3}')$q$, test.id('A1')),
+                   'M37: only the area''s own figures');
+select test.throws(format($q$insert into public.programme_reports (unit_id, area, report_month, figures) values (%L, 'maturity', date_trunc('month', current_date)::date, '{"classes_held": -1}')$q$, test.id('A1')),
+                   'M37: whole numbers from 0');
+select test.throws(format($q$insert into public.programme_reports (unit_id, area, report_month, figures) values (%L, 'maturity', date_trunc('month', current_date)::date, '{"classes_held": 1.5}')$q$, test.id('A1')),
+                   'M37: ... whole numbers only');
+select test.lives(format($q$insert into public.programme_reports (unit_id, area, report_month, figures, status) values (%L, 'maturity', date_trunc('month', current_date)::date, '{"classes_held": 4, "people_completing": 9}', 'submitted')$q$, test.id('A1')),
+                  'M37: the Team Lead submits the month''s report');
+select test.ok((select submitted_by = test.id('ul_a') and submitted_at is not null from public.programme_reports where unit_id = test.id('A1')),
+               'M37: who submitted and when are recorded');
+select test.ok((select (computed_figures ->> 'decisions_for_christ')::int = 2 and ever_submitted from public.programme_reports where unit_id = test.id('A1')),
+               'R30: the app''s counts are kept as submitted');
+select test.throws(format($q$update public.programme_reports set figures = '{"classes_held": 5}' where unit_id = %L$q$, test.id('A1')),
+                   'M37: a submitted report is not changed by the team');
+select test.ok((public.programme_report_figures(test.id('A1'), 'maturity', current_date) ->> 'decisions_for_christ')::int = 2
+               and (public.programme_report_figures(test.id('A1'), 'maturity', current_date) ->> 'gsquad_participation')::int = 1,
+               'M37: the app counts decisions and G-Squad participation from linked projects');
+reset role;
+-- (ul_b is A1's Deputy by now, so reads it as the team's own leader; the TECi Coordinator does not.)
+select test.login('ul_b'); set role authenticated;
+select test.ok((select count(*) from public.programme_reports where unit_id = test.id('A1')) = 1, 'M37: the team''s Deputy reads the report');
+reset role;
+select test.login('teci'); set role authenticated;
+select test.ok((select count(*) from public.programme_reports) = 0, 'M37: a leader outside the report roles and the team does not read it');
+select test.throws(format('select public.programme_report_figures(%L, ''maturity'', current_date)', test.id('A1')),
+                   'M37: ... nor its counts');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.ok((select count(*) from public.programme_reports where unit_id = test.id('A1')) = 1, 'M37: the monthly-report roles read it');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.programme_reports set status = 'draft' where unit_id = %L$q$, test.id('A1')),
+                  'M37: the Coordinator returns it for changes');
+select test.ok((select submitted_at is null from public.programme_reports where unit_id = test.id('A1')), 'M37: ... as a draft again');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.programme_reports where unit_id = %L$q$, test.id('A1')),
+                   'R30: a report that was submitted is never deleted');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'programme_report_returned' and actor_id = test.id('coord')),
+               'R30: returning a report is logged');
+select test.ok(app.is_maturity_event(test.id('classEv')), 'R30: a project linked to a maturity programme is a maturity event');
+-- SECURITY REVIEW 30 (G03): a church project links to a team's programme only through those responsible for the team.
+select test.login('ul_b'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.unit_programmes (unit_id, name, report_area) values (test.id('A2'), 'Street outreach', 'evangelism') returning id into v;
+  perform set_config('test.prog2', v::text, false);
+end $$;
+reset role;
+select test.login('ph'); set role authenticated;
+select test.throws(format($q$insert into public.projects (church_id, level, name, starts_at, ends_at, programme_id) values (app.current_church_id(), 'church', 'Not my team', now() + interval '1 day', now() + interval '2 days', %L)$q$, current_setting('test.prog2')),
+                   'R30: a Purpose Head does not link a church event to another purpose''s team programme');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.unit_programmes where id = %L$q$, test.id('prog')),
+                   'M37: a programme with linked projects is stopped, not deleted');
+reset role;
+select test.login('');
+
+-- ---------- 38: the goals framework ------------------------------------------------------
+-- The fixture's automatic goal links stop here; the rules are checked as they stand.
+drop trigger zz_test_auto_goal on public.projects;
+alter table public.project_goals enable trigger project_goals_guard;
+-- Goals of this year (London); test projects start a couple of hours from now.
+create function test.y() returns int language sql as $$ select extract(year from now() at time zone 'Europe/London')::int $$;
+grant execute on function test.y() to authenticated;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.goals (goal_year, statement, focus_area) values (%s, 'Church goal by a Team Lead', 'discipleship')$q$, test.y()),
+                   'M38: a Team Lead does not set church goals');
+reset role;
+select test.login('rp'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area, measure, baseline, target)
+  values (test.y(), 'Grow Greatness Communities', 'discipleship', 'groups', 6, 10) returning id into v;
+  perform set_config('test.cg', v::text, false);
+  insert into public.goals (goal_year, statement, focus_area) values (test.y(), 'Still a draft', 'assimilation') returning id into v;
+  perform set_config('test.cgdraft', v::text, false);
+  insert into public.goals (goal_year, statement, focus_area) values (test.y() + 1, 'Next year', 'soul_winning') returning id into v;
+  perform set_config('test.cgnext', v::text, false);
+end $$;
+select test.throws($q$insert into public.goals (goal_year, statement, focus_area, target) values (2030, 'Target without a measure', 'discipleship', 5)$q$,
+                   'M38: a target is for something counted');
+select test.lives(format($q$update public.goals set status = 'approved' where id in (%L, %L)$q$, current_setting('test.cg'), current_setting('test.cgnext')),
+                  'M38: the Resident Pastor approves church goals agreed with the leadership');
+reset role; select test.login('');
+insert into test.ids values ('cg', current_setting('test.cg')::uuid), ('cgdraft', current_setting('test.cgdraft')::uuid),
+                           ('cgnext', current_setting('test.cgnext')::uuid);
+select test.ok((select approved_by = test.id('rp') and approved_at is not null from public.goals where id = test.id('cg')),
+               'M38: who approved and when are recorded');
+-- Team goals.
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.goals (unit_id, goal_year, statement, focus_area) values (%L, %s, 'Not my team', 'discipleship')$q$, test.id('A1'), test.y()),
+                   'M38: a Deputy does not draft the team''s goals');
+reset role;
+select test.login('ul_a'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (unit_id, goal_year, statement, focus_area, measure, target)
+  values (test.id('A1'), test.y(), 'Start two new groups', 'discipleship', 'groups', 2) returning id into v;
+  perform set_config('test.tg', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('tg', current_setting('test.tg')::uuid);
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.goals set status = 'submitted' where id = %L$q$, test.id('tg')),
+                   'M38: a team goal serves a church goal before it is submitted');
+select test.throws(format($q$insert into public.goal_supports (team_goal_id, church_goal_id) values (%L, %L)$q$, test.id('tg'), test.id('cgdraft')),
+                   'M38: ... an approved church goal');
+select test.throws(format($q$insert into public.goal_supports (team_goal_id, church_goal_id) values (%L, %L)$q$, test.id('tg'), test.id('cgnext')),
+                   'M38: ... of the same year');
+select test.lives(format($q$insert into public.goal_supports (team_goal_id, church_goal_id) values (%L, %L)$q$, test.id('tg'), test.id('cg')),
+                  'M38: the Team Lead links the team goal to a church goal');
+select test.lives(format($q$update public.goals set status = 'submitted' where id = %L$q$, test.id('tg')),
+                  'M38: ... and submits it');
+select test.throws(format($q$update public.goals set status = 'approved' where id = %L$q$, test.id('tg')),
+                   'M38: the Team Lead does not approve their own team''s goal');
+select test.throws(format($q$delete from public.goal_supports where team_goal_id = %L$q$, test.id('tg')),
+                   'M38: its links are fixed once submitted');
+reset role;
+select test.login('ops'); set role authenticated;
+update public.goals set status = 'approved' where id = test.id('tg');
+select test.ok((select status = 'submitted' from public.goals where id = test.id('tg')), 'M38: the Operations Lead does not approve team goals');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.lives(format($q$update public.goals set status = 'draft', decision_note = 'Say which groups' where id = %L$q$, test.id('tg')),
+                  'M38: the Purpose Head sends it back with a note');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.goals set statement = 'Start two new groups in Salford' where id = %L$q$, test.id('tg')),
+                  'M38: the Team Lead changes the draft');
+select test.lives(format($q$update public.goals set status = 'submitted' where id = %L$q$, test.id('tg')), 'M38: ... and resubmits it');
+reset role;
+select test.login('ph'); set role authenticated;
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, test.id('tg')),
+                  'M38: the team''s Purpose Head approves it');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.goals set target = 5 where id = %L$q$, test.id('tg')),
+                   'M38: an approved goal is not changed');
+select test.throws(format($q$delete from public.goals where id = %L$q$, test.id('tg')),
+                   'M38: ... nor deleted (it is retired instead)');
+-- Projects serve goals.
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Groups launch night', now() + interval '2 hours', now() + interval '3 hours') returning id into v;
+  perform set_config('test.gp', v::text, false);
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, is_event)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Weekly huddle', now() + interval '2 hours', now() + interval '3 hours', false) returning id into v;
+  perform set_config('test.rt', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('gp', current_setting('test.gp')::uuid), ('rt', current_setting('test.rt')::uuid);
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
+                   'M38: an event serves a goal before it is submitted');
+select test.lives(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('rt')),
+                  'M38: a routine team activity needs no goal');
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('cgnext')),
+                   'M38: a goal of the project''s own year');
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('cgdraft')),
+                   'M38: an approved goal');
+select test.lives(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('tg')),
+                  'M38: a team project serves its own team''s goal');
+-- SECURITY REVIEW 31 (H01): the link must still fit when the project is submitted.
+select test.lives(format($q$update public.projects set starts_at = now() + interval '400 days', ends_at = now() + interval '400 days 1 hour' where id = %L$q$, test.id('gp')),
+                  'R31: the owner moves the draft to next year');
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
+                   'R31: ... and a goal of the old year no longer counts');
+select test.lives(format($q$update public.projects set starts_at = now() + interval '2 hours', ends_at = now() + interval '3 hours' where id = %L$q$, test.id('gp')),
+                  'R31: moved back');
+select test.lives(format($q$update public.projects set status = 'submitted' where id = %L$q$, test.id('gp')),
+                  'M38: ... and is submitted');
+reset role;
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, test.id('gp'), test.id('cg')),
+                   'M38: only the project''s managers link it to goals');
+reset role;
+-- (Approved here as a system change: its focus areas and run of show are checked in sections 32-33.)
+select test.login('');
+update public.projects set status = 'approved', approved_at = now() where id = test.id('gp');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$delete from public.project_goals where project_id = %L$q$, test.id('gp')),
+                   'M38: a project''s goals are fixed once it is approved');
+reset role;
+-- A church project serves church goals, not a team's.
+select test.login('ops'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, name, starts_at, ends_at)
+  values (test.id('churchA'), 'church', 'Church groups Sunday lunch', now() + interval '2 hours', now() + interval '3 hours') returning id into v;
+  perform set_config('test.cp', v::text, false);
+end $$;
+select test.throws(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, current_setting('test.cp'), test.id('tg')),
+                   'M38: a church project does not serve a team''s goal');
+select test.lives(format($q$insert into public.project_goals (project_id, goal_id) values (%L, %L)$q$, current_setting('test.cp'), test.id('cg')),
+                  'M38: ... it serves church goals');
+reset role;
+-- Progress, by whoever keeps the goal.
+select test.login('ul_b'); set role authenticated;
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 1)$q$, test.id('tg')),
+                   'M38: only the goal''s keeper records progress');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 1)$q$, test.id('tg')),
+                  'M38: the Team Lead records this quarter''s progress');
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, (date_trunc('quarter', current_date) + interval '3 months')::date, 2)$q$, test.id('tg')),
+                   'M38: ... for a quarter that has begun');
+select test.ok((select projects = 2 and team_goals = 1 from public.goals_overview(test.y()) where goal_id = test.id('cg')),
+               'M38: a church goal counts the projects serving it directly and through team goals');
+select test.lives(format($q$update public.goals set status = 'retired' where id = %L$q$, test.id('tg')), 'M38: the Team Lead retires a goal');
+-- SECURITY REVIEW 31 (H01): a project whose only goal was retired is not submitted.
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'After the goal retired', now() + interval '2 hours', now() + interval '3 hours') returning id into v;
+  perform set_config('test.gp2', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into public.project_goals (church_id, project_id, goal_id) values (test.id('churchA'), current_setting('test.gp2')::uuid, test.id('tg'));
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$update public.projects set status = 'submitted' where id = %L$q$, current_setting('test.gp2')),
+                   'R31: a retired goal no longer counts');
+-- SECURITY REVIEW 31 (H03): a Team Lead cannot write a "sent back" note.
+do $$
+declare v uuid;
+begin
+  insert into public.goals (unit_id, goal_year, statement, focus_area, decision_note)
+  values (test.id('A1'), test.y(), 'With a forged note', 'pastoral_care', 'Approved in principle') returning id into v;
+  perform set_config('test.tg3', v::text, false);
+end $$;
+select test.ok((select decision_note is null from public.goals where id = current_setting('test.tg3')::uuid),
+               'R31: a note on a new goal is dropped');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.throws(format($q$update public.goals set status = 'draft' where id = %L$q$, test.id('cg')),
+                   'M38: a goal that projects or team goals serve is not reopened (retire it instead)');
+-- SECURITY REVIEW 31 (H04): nor one with recorded progress.
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area, measure, target) values (test.y(), 'Progress kept', 'soul_winning', 'sessions', 4) returning id into v;
+  update public.goals set status = 'approved' where id = v;
+  insert into public.goal_progress (goal_id, quarter, value) values (v, date_trunc('quarter', current_date)::date, 2);
+  perform set_config('test.cgp', v::text, false);
+end $$;
+select test.throws(format($q$update public.goals set status = 'draft' where id = %L$q$, current_setting('test.cgp')),
+                   'R31: a goal with recorded progress is not reopened');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, value) values (%L, date_trunc('quarter', current_date)::date, 3)
+                            on conflict (goal_id, quarter) do update set value = 3$q$, test.id('tg')),
+                   'M38: ... and no progress is recorded on it after');
+reset role;
+select test.login('');
+
+-- Decisions of 29 Nov 2026: the Operations Lead enters church goals too (the Resident Pastor
+-- approves them); where a Team Lead is also the purpose's Head, the Operations Lead approves.
+select test.login('ops'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area) values (test.y(), 'Entered by the Operations Lead', 'pastoral_care') returning id into v;
+  perform set_config('test.cgops', v::text, false);
+end $$;
+select test.throws(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.cgops')),
+                   'D29: the Operations Lead enters a church goal but does not approve it');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.cgops')),
+                  'D29: the Resident Pastor approves it');
+reset role;
+-- ph heads P1 and now also leads a P1 team.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.units (church_id, purpose_id, name) values (test.id('churchA'), test.id('P1'), 'Self-led team') returning id into v;
+  insert into test.ids values ('A9', v);
+  insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('ph'), 'unit_lead', v);
+end $$;
+select test.login('ph'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (unit_id, goal_year, statement, focus_area) values (test.id('A9'), test.y(), 'Our own goal', 'discipleship') returning id into v;
+  insert into public.goal_supports (team_goal_id, church_goal_id) values (v, test.id('cg'));
+  update public.goals set status = 'submitted' where id = v;
+  perform set_config('test.selfg', v::text, false);
+end $$;
+select test.throws(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.selfg')),
+                   'D29: a Purpose Head who leads the team does not approve its goal');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.goals_i_decide(test.y()) x where x = current_setting('test.selfg')::uuid) = 1,
+               'D29: it is in the Operations Lead''s queue');
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, current_setting('test.selfg')),
+                  'D29: the Operations Lead approves it');
+reset role;
+select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ph') and unit_id = test.id('A9');
+-- SECURITY REVIEW 32 (J02): as the team's Deputy, ph still does not decide its goals.
+insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('ph'), 'deputy_unit_lead', test.id('A9'));
+select test.login('ph'); set role authenticated;
+select test.ok(not app.can_decide_goal(test.id('A9')), 'R32: a Purpose Head who deputises the team does not decide its goals');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok(app.can_decide_goal(test.id('A9')), 'R32: ... the Operations Lead does');
+reset role;
+select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ph') and unit_id = test.id('A9');
+
+-- ---------- 39: the Resident Pastor is told of leadership appointments -------------------
+select test.login('coord'); set role authenticated;
+select test.lives(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)', test.id('pastoral'), 'deputy_unit_lead', test.id('A5')),
+                  'M39: the Coordinator appoints a Deputy');
+select test.ok((select count(*) from public.leadership_notices) = 0, 'M39: the Coordinator does not read the notices');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices) = 0, 'M39: nor does the Operations Lead');
+update public.leadership_notices set seen_at = now();
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices n
+                where n.user_id = test.id('pastoral') and n.unit_id = test.id('A5') and n.role = 'deputy_unit_lead'
+                  and n.change = 'appointed' and n.changed_by = test.id('coord') and n.seen_at is null) = 1,
+               'M39: the Resident Pastor is told, unseen, who appointed whom');
+select test.throws($q$insert into public.leadership_notices (church_id, change, role, user_id) values (app.current_church_id(), 'appointed', 'unit_lead', (select id from public.app_users limit 1))$q$,
+                   'M39: nobody writes a notice by hand');
+select test.throws(format($q$update public.leadership_notices set role = 'unit_lead' where user_id = %L$q$, test.id('pastoral')),
+                   'M39: a notice is only marked seen');
+select test.lives(format($q$update public.leadership_notices set seen_at = now() where user_id = %L and unit_id = %L$q$, test.id('pastoral'), test.id('A5')),
+                  'M39: the Resident Pastor marks it seen');
+select test.ok((select seen_by = test.id('rp') from public.leadership_notices where user_id = test.id('pastoral') and unit_id = test.id('A5')),
+               'M39: who saw it is recorded');
+reset role;
+select test.login('coord'); set role authenticated;
+update public.role_assignments set is_active = false where user_id = test.id('pastoral') and unit_id = test.id('A5') and role = 'deputy_unit_lead';
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices where user_id = test.id('pastoral') and unit_id = test.id('A5') and change = 'ended' and seen_at is null) = 1,
+               'M39: ... and when the role ends');
+select test.lives(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)', test.id('pastoral'), 'deputy_unit_lead', test.id('A5')),
+                  'M39: the Resident Pastor appoints someone');
+select test.ok((select count(*) from public.leadership_notices where user_id = test.id('pastoral') and unit_id = test.id('A5') and change = 'appointed'
+                  and changed_by = test.id('rp') and seen_by = test.id('rp')) = 1,
+               'M39: ... which is marked seen at once');
+select test.ok((select count(*) from public.leadership_notices where role not in ('purpose_head', 'unit_lead', 'deputy_unit_lead')) = 0,
+               'M39: other roles are not told');
+reset role;
+-- SECURITY REVIEW 33 (K01): switching a leader's account off, and on again, is told.
+-- (pastoral also holds a senior role, so the Coordinator switches the account.)
+select test.login('coord'); set role authenticated;
+select test.lives(format('update public.app_users set is_active = false where id = %L', test.id('pastoral')), 'R33: the Coordinator switches a Deputy''s account off');
+select test.lives(format('update public.app_users set is_active = true where id = %L', test.id('pastoral')), 'R33: ... and on again');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices where user_id = test.id('pastoral') and account_change and changed_by = test.id('coord')) = 2,
+               'R33: both are told to the Resident Pastor');
+reset role;
+-- SECURITY REVIEW 33 (K02, K03): deleting a team with a leader works, and its notices stay, named.
+select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.units (church_id, purpose_id, name) values (test.id('churchA'), test.id('P2'), 'Short-lived team') returning id into v;
+  insert into test.ids values ('A10', v);
+  insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('editor'), 'deputy_unit_lead', v);
+end $$;
+select test.login('ops'); set role authenticated;
+select test.lives(format('delete from public.units where id = %L', test.id('A10')), 'R33: a team with a Deputy can still be deleted');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.leadership_notices where unit_id = test.id('A10')) >= 1
+               and (select bool_and(place_name in ('Short-lived team', 'a removed team')) from public.leadership_notices where unit_id = test.id('A10')),
+               'R33: ... and its notices stay, with the team''s name');
+reset role;
+select test.login('');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

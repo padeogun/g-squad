@@ -1,8 +1,8 @@
 -- =====================================================================================
 -- G-Squad Planner: made-up sample data for trying every function before go-live.
 --
--- Why this file exists: until the DPIA is signed the database may hold fictional data only
--- (CLAUDE.md), yet most screens are empty without members, Sundays and projects. This fills
+-- Why this file exists: until go-live (CLAUDE.md: privacy notice given, supplier terms filed)
+-- the database may hold fictional data only, yet most screens are empty without members, Sundays and projects. This fills
 -- them with invented people so each role's screens have something to work on.
 --
 -- How it runs: by hand only, from GitHub > Actions > "Sample data" > Run workflow (never by
@@ -26,6 +26,9 @@
 -- =====================================================================================
 
 begin;
+-- Migration 39: sample roles granted or taken back here are not told to the Resident Pastor
+-- (this transaction only; app.tell_resident_pastor checks it).
+select set_config('gsquad.sample_data', 'on', true);
 
 do $$
 declare
@@ -74,9 +77,18 @@ begin
     raise exception 'Run supabase/seed.sql first: the church is missing';
   end if;
   -- SECURITY REVIEW 21 (K03): once the Resident Pastor has switched on sending to members
-  -- (after the DPIA), this is a live church: invented people must never be mixed in again.
+  -- (at go-live), this is a live church: invented people must never be mixed in again.
   if exists (select 1 from public.church_settings where church_id = v_church and newsletter_live) then
     raise exception 'Sending to members is switched on, so this church is live: sample data is not loaded';
+  end if;
+  -- SECURITY REVIEW 29 (R05): go-live is now the checklist, not the newsletter switch, so real
+  -- members may be imported before sending is switched on. More than 10 people who are neither
+  -- sample people nor leaders means a real import has begun: refuse rather than mix them.
+  if (select count(*) from public.people p
+       where p.church_id = v_church
+         and (p.email is null or p.email not like '%@g-squad.example')
+         and not exists (select 1 from public.app_users u where u.person_id = p.id)) > 10 then
+    raise exception 'Real members are in this church, so it is live: sample data is not loaded';
   end if;
   if exists (select 1 from public.people where email like '%@g-squad.example') then
     raise notice 'Sample data is already loaded; nothing changed';
@@ -679,6 +691,194 @@ begin
                      then (array['done','in_progress','not_yet']::public.growth_progress[])[1 + (p.n::int % 3)] end
   from unnest(v_people) with ordinality p(id, n)
   where o.person_id = p.id and o.quarter_start = date_trunc('quarter', current_date)::date;
+
+  -- 22. Settling in, courses and mentors (migration 34). People 29 and 30 joined a month ago:
+  --     29 is well on the way (welcomed, values session, first serve with a buddy, 30-day
+  --     conversation; buddy is their Team Lead, person 26); 30 has only been welcomed and has
+  --     no buddy yet, so My Unit shows what is outstanding. (28 is new too, but taking a
+  --     break.) Courses completed across the team, leadership training for the Team Leads, an
+  --     apprentice beside the Ushers' Team Lead, and one "each one disciples one" pairing.
+  --     All of it hangs off sample people, so removal takes it with them.
+  insert into public.assimilation_steps (church_id, person_id, step, done_on, recorded_by)
+  select v_church, v_people[x.n], x.step::public.assimilation_step, current_date - x.days_ago, v_owner
+  from (values (29, 'welcomed', 28), (29, 'values_session', 21), (29, 'first_serve_with_buddy', 14),
+               (29, 'day_30_conversation', 1), (30, 'welcomed', 27)) as x(n, step, days_ago)
+  on conflict do nothing;
+  insert into public.member_mentors (church_id, person_id, mentor_person_id, kind, started_on, set_by)
+  values (v_church, v_people[29], v_people[26], 'buddy', current_date - 28, v_owner),
+         (v_church, v_people[2], v_people[1], 'apprentice', current_date - 90, v_owner),
+         (v_church, v_people[7], v_people[5], 'discipleship', current_date - 60, v_owner)
+  on conflict do nothing;
+  insert into public.course_completions (church_id, person_id, course_type_id, completed_on, recorded_by)
+  select v_church, v_people[p.n], t.id, current_date - (400 - p.n * 7 - t.sort_order * 3), v_owner
+  from generate_series(1, 27) as p(n)
+  join public.course_types t on t.church_id = v_church and t.is_active
+  where (t.name = 'New converts class' and p.n <= 22)
+     or (t.name = 'Discipleship class' and p.n <= 16)
+     or (t.name = 'Greatness Track Program' and p.n % 3 = 1)
+     or (t.name = 'Leadership training' and p.n in (1, 6, 11, 16, 21, 26))
+  on conflict do nothing;
+  -- One completed this quarter, so the dashboard has a course to count.
+  insert into public.course_completions (church_id, person_id, course_type_id, completed_on, recorded_by)
+  select v_church, v_people[29], t.id, current_date - 3, v_owner
+  from public.course_types t where t.church_id = v_church and t.name = 'Discipleship class'
+  on conflict do nothing;
+
+  -- 23. Leadership stage history, pathway stages (migration 35). The stages set above were
+  --     written down today by the database; date those first entries to when the member
+  --     joined the team. Then person 3 moves up a stage this week and person 11 last quarter,
+  --     so the Maturity report has moves to count. Pathway: most of the sample G-Squad have
+  --     reached Sending, some are still at Depth or Community, two moved on this quarter, and
+  --     the newest member (29) is at Foundation; 30 has none recorded yet. All of it hangs
+  --     off sample people, so removal takes it with them.
+  update public.leadership_stage_changes c set changed_on = m.joined_on
+    from public.unit_memberships m
+   where c.membership_id = m.id and c.from_stage_id is null and m.person_id = any (v_people);
+  update public.unit_memberships m set leadership_stage_id = s.id
+    from public.leadership_stages s
+   where s.church_id = v_church and m.person_id in (v_people[3], v_people[11])
+     and s.sort_order = (select l.sort_order + 1 from public.leadership_stages l where l.id = m.leadership_stage_id);
+  update public.leadership_stage_changes c set changed_on = current_date - 3
+   where c.person_id = v_people[3] and c.from_stage_id is not null;
+  update public.leadership_stage_changes c set changed_on = (date_trunc('quarter', current_date) - interval '20 days')::date
+   where c.person_id = v_people[11] and c.from_stage_id is not null;
+  insert into public.person_pathway (church_id, person_id, stage_id, reached_on, recorded_by)
+  select v_church, v_people[p.n], s.id, current_date - (900 - s.stage_no * 120 - p.n), v_owner
+  from generate_series(1, 27) as p(n)
+  join public.pathway_stages s on s.church_id = v_church
+  where s.stage_no <= case when p.n % 7 = 0 then 3 when p.n % 5 = 0 then 4 else 5 end
+    and s.stage_no >= 2;
+  -- Two moved on this quarter: person 10 reaches Sending, person 14 reaches Depth.
+  insert into public.person_pathway (church_id, person_id, stage_id, reached_on, recorded_by)
+  select v_church, v_people[x.n], s.id, current_date - x.days_ago, v_owner
+  from (values (10, 5, 6), (14, 4, 9), (29, 2, 20)) as x(n, stage_no, days_ago)
+  join public.pathway_stages s on s.church_id = v_church and s.stage_no = x.stage_no;
+
+  -- 24. Event attendance, maturity habits and planning committees (migration 36). The prayer
+  --     breakfast becomes a Prayer event and ten members are checked in. A weekly Bible study
+  --     run by the Ushers team this quarter, with members checked in on three Wednesdays.
+  --     Three members on the carol service's planning committee, two on the fun day's. All of
+  --     it hangs off sample projects and people, so removal takes it with them.
+  update public.projects p set type_id = t.id
+    from public.project_types t
+   where p.church_id = v_church and p.name = 'Prayer breakfast' and p.description like 'Sample data%'
+     and t.church_id = v_church and t.name = 'Prayer';
+  insert into public.event_attendance (church_id, project_id, person_id, attended_on, recorded_by)
+  select v_church, p.id, v_people[n], (p.starts_at at time zone 'Europe/London')::date, v_owner
+  from public.projects p, generate_series(1, 10) n
+  where p.church_id = v_church and p.name = 'Prayer breakfast' and p.description like 'Sample data%';
+  insert into public.projects (church_id, owner_user_id, name, description, level, unit_id, status, starts_at, ends_at, approved_at, type_id)
+  select v_church, v_owner, 'Wednesday Bible study', 'Sample data: a weekly Bible study this quarter', 'unit', v_unit_ids[1], 'approved',
+         (date_trunc('quarter', current_date)::date + time '19:00') at time zone 'Europe/London',
+         ((date_trunc('quarter', current_date) + interval '3 months - 1 day')::date + time '21:00') at time zone 'Europe/London',
+         now() - interval '30 days', t.id
+  from public.project_types t where t.church_id = v_church and t.name = 'Bible study'
+  returning id into v_project;
+  insert into public.event_attendance (church_id, project_id, person_id, attended_on, recorded_by)
+  select v_church, v_project, v_people[n], d, v_owner
+  from generate_series(1, 7) n,
+       (select (current_date - (extract(isodow from current_date)::int + 4) % 7 - 7 * k)::date as d from generate_series(0, 2) k) w
+  where w.d >= date_trunc('quarter', current_date)::date and (n <= 4 or w.d < current_date - 7);
+  insert into public.project_committee_members (church_id, project_id, person_id, role, added_by)
+  select v_church, p.id, v_people[x.n], x.role, v_owner
+  from public.projects p
+  join (values ('Christmas carol service', 1, 'Chair'), ('Christmas carol service', 2, 'Music'), ('Christmas carol service', 11, 'Hospitality'),
+               ('Community fun day', 4, 'Chair'), ('Community fun day', 5, null)) as x(name, n, role) on x.name = p.name
+  where p.church_id = v_church and p.description like 'Sample data%';
+
+  -- 25. Goal-based projects, a special Sunday, team programmes and a programme report
+  --     (migration 37). Programmes and the report sit on the church's own teams, so they are
+  --     marked "(sample)" for removal; the projects are sample projects as above.
+  insert into public.unit_programmes (church_id, unit_id, name, description, report_area)
+  values (v_church, v_unit_ids[6], 'Discipleship classes', 'Classes for new believers (sample)', 'maturity'),
+         (v_church, v_unit_ids[6], 'Team prayer', 'Praying together each week (sample)', null),
+         (v_church, v_unit_ids[4], 'Outdoor evangelism', 'Monthly outreach in the city centre (sample)', 'evangelism'),
+         (v_church, v_unit_ids[5], 'Welcome and onboarding', 'Welcoming visitors and following up within 48 hours (sample)', 'assimilation'),
+         (v_church, v_unit_ids[3], 'Rehearsals', 'Weekly rehearsal (sample)', null),
+         (v_church, v_unit_ids[3], 'Ministering in services', 'Leading worship on Sundays (sample)', null)
+  on conflict (unit_id, name) do nothing;
+  -- This month's linked activities, with counts, so the reports have something to show.
+  insert into public.projects (church_id, owner_user_id, name, description, level, unit_id, status, starts_at, ends_at, approved_at, programme_id)
+  select v_church, v_owner, x.name, 'Sample data: ' || x.what, 'unit', v_unit_ids[x.u], 'in_progress',
+         (date_trunc('month', current_date)::date + 2 + time '10:00') at time zone 'Europe/London',
+         (date_trunc('month', current_date)::date + 2 + time '13:00') at time zone 'Europe/London',
+         now() - interval '20 days', up.id
+  from (values ('New believers class', 'a discipleship class', 6, 'Discipleship classes'),
+               ('City centre outreach', 'an outreach session', 4, 'Outdoor evangelism')) as x(name, what, u, prog)
+  -- SECURITY REVIEW 30 (G07): only the sample programme (its "(sample)" description), never a
+  -- tester's programme of the same name.
+  join public.unit_programmes up on up.unit_id = v_unit_ids[x.u] and up.name = x.prog and up.description like '%(sample)';
+  insert into public.project_outcomes (church_id, project_id, decisions_for_christ, first_time_guests)
+  select v_church, p.id, case p.name when 'New believers class' then 1 else 3 end, case p.name when 'City centre outreach' then 12 end
+  from public.projects p where p.church_id = v_church and p.description like 'Sample data%' and p.programme_id is not null;
+  -- Two goal-based projects: one waiting for the Resident Pastor, one under way at the
+  -- Maturity purpose's level, each with milestones and a planning committee.
+  insert into public.projects (church_id, owner_user_id, name, description, level, status, starts_at, ends_at, is_event, is_goal)
+  values (v_church, v_owner, 'Building fit-out', 'Sample data: a goal-based project with a committee', 'church', 'submitted',
+          (date_trunc('year', current_date) + interval '1 year')::date at time zone 'Europe/London',
+          (date_trunc('year', current_date) + interval '1 year 9 months')::date at time zone 'Europe/London', false, true)
+  returning id into v_project;
+  insert into public.project_milestones (church_id, project_id, title, output, due_on, sort_order)
+  values (v_church, v_project, 'Design agreed', 'Signed-off floor plan', (date_trunc('year', current_date) + interval '1 year 2 months')::date, 1),
+         (v_church, v_project, 'Contractor chosen', 'Signed contract', (date_trunc('year', current_date) + interval '1 year 4 months')::date, 2),
+         (v_church, v_project, 'Space in use', 'First Sunday in the new space', (date_trunc('year', current_date) + interval '1 year 9 months')::date, 3);
+  insert into public.project_committee_members (church_id, project_id, person_id, role, added_by)
+  values (v_church, v_project, v_people[6], 'Chair', v_owner), (v_church, v_project, v_people[7], 'Budget', v_owner);
+  insert into public.projects (church_id, owner_user_id, name, description, level, status, starts_at, ends_at, approved_at, is_event, is_goal, purpose_id)
+  select v_church, v_owner, 'Discipleship pathway rollout', 'Sample data: a goal-based project at the purpose level', 'church', 'in_progress',
+         (current_date - 60) at time zone 'Europe/London', (current_date + 120) at time zone 'Europe/London', now() - interval '55 days',
+         false, true, u.purpose_id
+  from public.units u where u.id = v_unit_ids[6] and u.purpose_id is not null
+  returning id into v_project;
+  if v_project is not null then
+    insert into public.project_milestones (church_id, project_id, title, output, due_on, done_on, sort_order)
+    values (v_church, v_project, 'Stages agreed', 'Five stages in the app', current_date - 30, current_date - 28, 1),
+           (v_church, v_project, 'Every team briefed', 'Team Leads trained', current_date + 45, null, 2);
+  end if;
+  -- The next sample Sunday is special (guest speaker), with a planning committee.
+  update public.projects set is_special_sunday = true
+   where id = (select p.id from public.projects p where p.church_id = v_church and p.is_sunday_service
+                 and p.description like 'Sample data%' and p.starts_at > now() order by p.starts_at limit 1)
+  returning id into v_project;
+  -- (Review 30 G07: only when there is such a Sunday.)
+  insert into public.project_committee_members (church_id, project_id, person_id, role, added_by)
+  select v_church, v_project, v_people[8], 'Guest care', v_owner where v_project is not null;
+  -- Last month's Maturity report, submitted.
+  insert into public.programme_reports (church_id, unit_id, area, report_month, figures, commentary, status, submitted_by, submitted_at, ever_submitted)
+  values (v_church, v_unit_ids[6], 'maturity', (date_trunc('month', current_date) - interval '1 month')::date,
+          '{"classes_held": 4, "people_completing": 7, "decisions_other": 1}', 'Two classes moved online (sample)', 'submitted', v_owner, now(), true)
+  on conflict (unit_id, area, report_month) do nothing;
+
+  -- 26. The goals framework (migration 38): church goals for this year and next, one per focus
+  --     area; team goals for the Maturity and Missions teams serving them; every sample event and
+  --     goal-based project serves its year's church goal for its primary aim (Discipleship if
+  --     none); a quarter's progress. Goals are marked "(sample)" for removal.
+  insert into public.goals (church_id, goal_year, statement, focus_area, measure, baseline, target, status, approved_by, approved_at)
+  select v_church, y.y, x.statement || ' (sample)', x.area::public.focus_area, x.measure, x.baseline, x.target, 'approved', v_owner, now()
+  from (values (extract(year from current_date)::int), (extract(year from current_date)::int + 1)) as y(y)
+  cross join (values ('Grow Greatness Communities from 6 to 10', 'discipleship', 'groups', 6, 10),
+                     ('Every visitor contacted within 48 hours', 'assimilation', 'visitors contacted', null, null),
+                     ('No one goes through a hard time alone', 'pastoral_care', null, null, null),
+                     ('Monthly outreach in every quarter', 'soul_winning', 'outreach sessions', 4, 12)) as x(statement, area, measure, baseline, target);
+  insert into public.goals (church_id, unit_id, goal_year, statement, focus_area, measure, target, status, approved_by, approved_at)
+  values (v_church, v_unit_ids[6], extract(year from current_date)::int, 'Run four new believers classes (sample)', 'discipleship', 'classes', 4, 'approved', v_owner, now()),
+         (v_church, v_unit_ids[4], extract(year from current_date)::int, 'Train ten outreach leaders (sample)', 'soul_winning', 'leaders trained', 10, 'submitted', null, null);
+  insert into public.goal_supports (church_id, team_goal_id, church_goal_id)
+  select v_church, t.id, c.id from public.goals t join public.goals c
+    on c.church_id = v_church and c.unit_id is null and c.goal_year = t.goal_year and c.focus_area = t.focus_area and c.statement like '%(sample)'
+  where t.church_id = v_church and t.unit_id is not null and t.statement like '%(sample)';
+  insert into public.project_goals (church_id, project_id, goal_id)
+  select v_church, p.id, g.id
+  from public.projects p
+  join public.goals g on g.church_id = v_church and g.unit_id is null and g.statement like '%(sample)'
+   and g.goal_year = extract(year from (p.starts_at at time zone 'Europe/London'))::int
+   and g.focus_area = coalesce((select f.area from public.project_focus f where f.project_id = p.id and f.is_primary), 'discipleship')
+  where p.church_id = v_church and p.description like 'Sample data%' and (p.is_goal or (p.is_event and not p.is_sunday_service))
+  on conflict do nothing;
+  insert into public.goal_progress (church_id, goal_id, quarter, value, note, recorded_by)
+  select v_church, g.id, date_trunc('quarter', current_date)::date, 8, 'Two groups launched this quarter (sample)', v_owner
+  from public.goals g where g.church_id = v_church and g.unit_id is null and g.focus_area = 'discipleship'
+   and g.goal_year = extract(year from current_date)::int and g.statement like '%(sample)';
 
   raise notice 'Sample data loaded: % people, % Sundays ahead, 8 Sundays past', array_length(v_people, 1), array_length(v_sundays, 1);
 end $$;

@@ -82,6 +82,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"assimilation_steps": {
+                  Row: {
+                    "church_id": string,"done_on": string,"id": string,"person_id": string,"recorded_at": string,"recorded_by": string | null,"step": Database["public"]['Enums']["assimilation_step"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"done_on"?: string,"id"?: string,"person_id": string,"recorded_at"?: string,"recorded_by"?: string | null,"step": Database["public"]['Enums']["assimilation_step"]
+                  }
+                  Update: {
+                    "church_id"?: string,"done_on"?: string,"id"?: string,"person_id"?: string,"recorded_at"?: string,"recorded_by"?: string | null,"step"?: Database["public"]['Enums']["assimilation_step"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assimilation_steps_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "assimilation_steps_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    }
+                  ]
                 },"audit_log": {
                   Row: {
                     "action": string,"actor_id": string | null,"at": string,"church_id": string | null,"detail": NonNullable<Json>,"id": number,"record_id": string | null,"table_name": string | null
@@ -156,14 +182,14 @@ isOneToOne: false
                   ]
                 },"church_settings": {
                   Row: {
-                    "active_min_serves": number,"active_window_weeks": number,"church_id": string,"grid_finalise_dow": number,"hours_per_slot": number,"inactive_after_weeks": number,"input_reminder_days": number,"labels": NonNullable<Json>,"lead_time_large_weeks": number,"lead_time_medium_weeks": number,"lead_time_small_weeks": number,"leader_roles_max": number,"monthly_report_due_day": number,"new_volunteer_days": number,"newsletter_live": boolean,"newsletter_send_hour": number,"newsletter_test_recipients": (string)[],"newsletter_update_due_day": number,"one_to_one_reminder_days": number,"projects_before_approval": number,"purpose_heads_read_pastoral": boolean,"recognition_retention_months": number,"retention_months": number,"serving_limit_per_month": number,"sundays_off_per_month": number,"unfilled_reminder_weeks": (number)[],"units_before_approval": number,"updated_at": string
+                    "active_min_serves": number,"active_window_weeks": number,"church_id": string,"committees_max": number,"grid_finalise_dow": number,"hours_per_slot": number,"inactive_after_weeks": number,"input_reminder_days": number,"labels": NonNullable<Json>,"lead_time_large_weeks": number,"lead_time_medium_weeks": number,"lead_time_small_weeks": number,"leader_roles_max": number,"monthly_report_due_day": number,"new_volunteer_days": number,"newsletter_live": boolean,"newsletter_send_hour": number,"newsletter_test_recipients": (string)[],"newsletter_update_due_day": number,"one_to_one_reminder_days": number,"projects_before_approval": number,"purpose_heads_read_pastoral": boolean,"recognition_retention_months": number,"retention_months": number,"serving_limit_per_month": number,"sundays_off_per_month": number,"unfilled_reminder_weeks": (number)[],"units_before_approval": number,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id": string,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string
+                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id": string,"committees_max"?: number,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string
                   }
                   Update: {
-                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id"?: string,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string
+                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id"?: string,"committees_max"?: number,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -260,6 +286,58 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"course_completions": {
+                  Row: {
+                    "church_id": string,"completed_on": string,"course_type_id": string,"id": string,"person_id": string,"recorded_at": string,"recorded_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"completed_on": string,"course_type_id": string,"id"?: string,"person_id": string,"recorded_at"?: string,"recorded_by"?: string | null
+                  }
+                  Update: {
+                    "church_id"?: string,"completed_on"?: string,"course_type_id"?: string,"id"?: string,"person_id"?: string,"recorded_at"?: string,"recorded_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "course_completions_church_id_course_type_id_fkey"
+      columns: ["church_id","course_type_id"]
+isOneToOne: false
+      referencedRelation: "course_types"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "course_completions_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "course_completions_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    }
+                  ]
+                },"course_types": {
+                  Row: {
+                    "church_id": string,"created_at": string,"description": string | null,"id": string,"is_active": boolean,"kind": Database["public"]['Enums']["course_kind"],"name": string,"sort_order": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"kind"?: Database["public"]['Enums']["course_kind"],"name": string,"sort_order": number
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"kind"?: Database["public"]['Enums']["course_kind"],"name"?: string,"sort_order"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "course_types_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"email_link_tokens": {
                   Row: {
                     "church_id": string,"expires_at": string,"issue_id": string,"person_id": string,"purpose": Database["public"]['Enums']["link_purpose"],"reaction": Database["public"]['Enums']["reaction_kind"] | null,"target_project": string | null,"token_hash": string,"used_at": string | null
@@ -293,6 +371,44 @@ isOneToOne: false
     },{
       foreignKeyName: "email_link_tokens_church_id_target_project_fkey"
       columns: ["church_id","target_project"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"event_attendance": {
+                  Row: {
+                    "attended_on": string,"church_id": string,"created_at": string,"id": string,"person_id": string,"project_id": string,"recorded_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attended_on": string,"church_id"?: string,"created_at"?: string,"id"?: string,"person_id": string,"project_id": string,"recorded_by"?: string | null
+                  }
+                  Update: {
+                    "attended_on"?: string,"church_id"?: string,"created_at"?: string,"id"?: string,"person_id"?: string,"project_id"?: string,"recorded_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "event_attendance_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "event_attendance_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "event_attendance_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "event_attendance_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["church_id","id"]
@@ -376,6 +492,90 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"goal_progress": {
+                  Row: {
+                    "church_id": string,"goal_id": string,"id": string,"note": string | null,"quarter": string,"recorded_by": string | null,"updated_at": string,"value": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"goal_id": string,"id"?: string,"note"?: string | null,"quarter": string,"recorded_by"?: string | null,"updated_at"?: string,"value": number
+                  }
+                  Update: {
+                    "church_id"?: string,"goal_id"?: string,"id"?: string,"note"?: string | null,"quarter"?: string,"recorded_by"?: string | null,"updated_at"?: string,"value"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goal_progress_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goal_progress_church_id_goal_id_fkey"
+      columns: ["church_id","goal_id"]
+isOneToOne: false
+      referencedRelation: "goals"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"goal_supports": {
+                  Row: {
+                    "church_goal_id": string,"church_id": string,"team_goal_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_goal_id": string,"church_id"?: string,"team_goal_id": string
+                  }
+                  Update: {
+                    "church_goal_id"?: string,"church_id"?: string,"team_goal_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goal_supports_church_id_church_goal_id_fkey"
+      columns: ["church_id","church_goal_id"]
+isOneToOne: false
+      referencedRelation: "goals"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "goal_supports_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goal_supports_church_id_team_goal_id_fkey"
+      columns: ["church_id","team_goal_id"]
+isOneToOne: false
+      referencedRelation: "goals"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"goals": {
+                  Row: {
+                    "approved_at": string | null,"approved_by": string | null,"baseline": number | null,"church_id": string,"created_at": string,"created_by": string | null,"decision_note": string | null,"focus_area": Database["public"]['Enums']["focus_area"],"goal_year": number,"id": string,"measure": string | null,"statement": string,"status": Database["public"]['Enums']["goal_status"],"target": number | null,"unit_id": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approved_at"?: string | null,"approved_by"?: string | null,"baseline"?: number | null,"church_id"?: string,"created_at"?: string,"created_by"?: string | null,"decision_note"?: string | null,"focus_area": Database["public"]['Enums']["focus_area"],"goal_year": number,"id"?: string,"measure"?: string | null,"statement": string,"status"?: Database["public"]['Enums']["goal_status"],"target"?: number | null,"unit_id"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "approved_at"?: string | null,"approved_by"?: string | null,"baseline"?: number | null,"church_id"?: string,"created_at"?: string,"created_by"?: string | null,"decision_note"?: string | null,"focus_area"?: Database["public"]['Enums']["focus_area"],"goal_year"?: number,"id"?: string,"measure"?: string | null,"statement"?: string,"status"?: Database["public"]['Enums']["goal_status"],"target"?: number | null,"unit_id"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "goals_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "goals_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"greatness_communities": {
                   Row: {
                     "church_id": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"type_id": string
@@ -428,6 +628,82 @@ isOneToOne: false
       referencedColumns: ["church_id","person_id"]
     }
                   ]
+                },"leadership_notices": {
+                  Row: {
+                    "account_change": boolean,"change": Database["public"]['Enums']["leadership_change"],"changed_by": string | null,"church_id": string,"created_at": string,"emailed_at": string | null,"id": string,"person_name": string | null,"place_name": string | null,"purpose_id": string | null,"role": Database["public"]['Enums']["app_role"],"seen_at": string | null,"seen_by": string | null,"unit_id": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "account_change"?: boolean,"change": Database["public"]['Enums']["leadership_change"],"changed_by"?: string | null,"church_id": string,"created_at"?: string,"emailed_at"?: string | null,"id"?: string,"person_name"?: string | null,"place_name"?: string | null,"purpose_id"?: string | null,"role": Database["public"]['Enums']["app_role"],"seen_at"?: string | null,"seen_by"?: string | null,"unit_id"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "account_change"?: boolean,"change"?: Database["public"]['Enums']["leadership_change"],"changed_by"?: string | null,"church_id"?: string,"created_at"?: string,"emailed_at"?: string | null,"id"?: string,"person_name"?: string | null,"place_name"?: string | null,"purpose_id"?: string | null,"role"?: Database["public"]['Enums']["app_role"],"seen_at"?: string | null,"seen_by"?: string | null,"unit_id"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "leadership_notices_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"leadership_stage_changes": {
+                  Row: {
+                    "changed_at": string,"changed_by": string | null,"changed_on": string,"church_id": string,"from_stage_id": string | null,"id": string,"membership_id": string,"person_id": string,"to_stage_id": string | null,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "changed_at"?: string,"changed_by"?: string | null,"changed_on"?: string,"church_id"?: string,"from_stage_id"?: string | null,"id"?: string,"membership_id": string,"person_id": string,"to_stage_id"?: string | null,"unit_id": string
+                  }
+                  Update: {
+                    "changed_at"?: string,"changed_by"?: string | null,"changed_on"?: string,"church_id"?: string,"from_stage_id"?: string | null,"id"?: string,"membership_id"?: string,"person_id"?: string,"to_stage_id"?: string | null,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "leadership_stage_changes_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "leadership_stage_changes_church_id_from_stage_id_fkey"
+      columns: ["church_id","from_stage_id"]
+isOneToOne: false
+      referencedRelation: "leadership_stages"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "leadership_stage_changes_church_id_membership_id_fkey"
+      columns: ["church_id","membership_id"]
+isOneToOne: false
+      referencedRelation: "unit_memberships"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "leadership_stage_changes_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "leadership_stage_changes_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "leadership_stage_changes_church_id_to_stage_id_fkey"
+      columns: ["church_id","to_stage_id"]
+isOneToOne: false
+      referencedRelation: "leadership_stages"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "leadership_stage_changes_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"leadership_stages": {
                   Row: {
                     "advance_criteria": string | null,"church_id": string,"created_at": string,"description": string | null,"id": string,"name": string,"sort_order": number
@@ -446,6 +722,44 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "churches"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"member_mentors": {
+                  Row: {
+                    "church_id": string,"created_at": string,"ended_on": string | null,"id": string,"kind": Database["public"]['Enums']["mentor_kind"],"mentor_person_id": string,"person_id": string,"set_by": string | null,"started_on": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"ended_on"?: string | null,"id"?: string,"kind": Database["public"]['Enums']["mentor_kind"],"mentor_person_id": string,"person_id": string,"set_by"?: string | null,"started_on"?: string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"ended_on"?: string | null,"id"?: string,"kind"?: Database["public"]['Enums']["mentor_kind"],"mentor_person_id"?: string,"person_id"?: string,"set_by"?: string | null,"started_on"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "member_mentors_church_id_mentor_person_id_fkey"
+      columns: ["church_id","mentor_person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "member_mentors_church_id_mentor_person_id_fkey"
+      columns: ["church_id","mentor_person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "member_mentors_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "member_mentors_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
     }
                   ]
                 },"monthly_reports": {
@@ -784,6 +1098,26 @@ isOneToOne: false
       referencedColumns: ["church_id","person_id"]
     }
                   ]
+                },"pathway_stages": {
+                  Row: {
+                    "church_id": string,"created_at": string,"description": string | null,"id": string,"is_active": boolean,"marker": string | null,"name": string,"stage_no": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"marker"?: string | null,"name": string,"stage_no": number
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"marker"?: string | null,"name"?: string,"stage_no"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pathway_stages_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"people": {
                   Row: {
                     "anniversary_day": number | null,"anniversary_month": number | null,"anonymised_at": string | null,"area": string | null,"available_hours_month": number | null,"birth_day": number | null,"birth_month": number | null,"celebration_opt_in": boolean,"church_id": string,"consent_at": string | null,"consent_notice_version": string | null,"created_at": string,"created_by": string | null,"date_joined": string,"date_left": string | null,"email": string | null,"first_name": string,"greatness_community_id": string | null,"id": string,"marital_status": Database["public"]['Enums']["marital_status"] | null,"newsletter_subscribed": boolean,"other_emails": (string)[],"other_names": string | null,"phones": (string)[],"preferred_times": (string)[],"status": Database["public"]['Enums']["person_status"],"surname": string,"teci_stage_id": string | null,"teci_verified_at": string | null,"teci_verified_by": string | null,"updated_at": string
@@ -842,6 +1176,108 @@ isOneToOne: false
       referencedColumns: ["church_id","person_id"]
     }
                   ]
+                },"person_pathway": {
+                  Row: {
+                    "church_id": string,"id": string,"person_id": string,"reached_on": string,"recorded_at": string,"recorded_by": string | null,"stage_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"id"?: string,"person_id": string,"reached_on": string,"recorded_at"?: string,"recorded_by"?: string | null,"stage_id": string
+                  }
+                  Update: {
+                    "church_id"?: string,"id"?: string,"person_id"?: string,"reached_on"?: string,"recorded_at"?: string,"recorded_by"?: string | null,"stage_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "person_pathway_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "person_pathway_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "person_pathway_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "person_pathway_church_id_stage_id_fkey"
+      columns: ["church_id","stage_id"]
+isOneToOne: false
+      referencedRelation: "pathway_stages"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"programme_reports": {
+                  Row: {
+                    "area": Database["public"]['Enums']["programme_area"],"church_id": string,"commentary": string | null,"computed_figures": Json | null,"ever_submitted": boolean,"figures": NonNullable<Json>,"id": string,"report_month": string,"status": Database["public"]['Enums']["report_status"],"submitted_at": string | null,"submitted_by": string | null,"unit_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area": Database["public"]['Enums']["programme_area"],"church_id"?: string,"commentary"?: string | null,"computed_figures"?: Json | null,"ever_submitted"?: boolean,"figures"?: NonNullable<Json>,"id"?: string,"report_month": string,"status"?: Database["public"]['Enums']["report_status"],"submitted_at"?: string | null,"submitted_by"?: string | null,"unit_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "area"?: Database["public"]['Enums']["programme_area"],"church_id"?: string,"commentary"?: string | null,"computed_figures"?: Json | null,"ever_submitted"?: boolean,"figures"?: NonNullable<Json>,"id"?: string,"report_month"?: string,"status"?: Database["public"]['Enums']["report_status"],"submitted_at"?: string | null,"submitted_by"?: string | null,"unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "programme_reports_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "programme_reports_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"project_committee_members": {
+                  Row: {
+                    "added_by": string | null,"church_id": string,"created_at": string,"id": string,"person_id": string,"project_id": string,"role": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"church_id"?: string,"created_at"?: string,"id"?: string,"person_id": string,"project_id": string,"role"?: string | null
+                  }
+                  Update: {
+                    "added_by"?: string | null,"church_id"?: string,"created_at"?: string,"id"?: string,"person_id"?: string,"project_id"?: string,"role"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_committee_members_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_committee_members_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "project_committee_members_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "project_committee_members_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"project_focus": {
                   Row: {
                     "area": Database["public"]['Enums']["focus_area"],"church_id": string,"id": string,"intended_outcome": string,"is_primary": boolean,"project_id": string,"target_count": number | null,"updated_at": string,"updated_by": string | null
@@ -882,6 +1318,38 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"project_goals": {
+                  Row: {
+                    "added_by": string | null,"church_id": string,"created_at": string,"goal_id": string,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"church_id"?: string,"created_at"?: string,"goal_id": string,"project_id": string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"church_id"?: string,"created_at"?: string,"goal_id"?: string,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_goals_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_goals_church_id_goal_id_fkey"
+      columns: ["church_id","goal_id"]
+isOneToOne: false
+      referencedRelation: "goals"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "project_goals_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"project_inputs": {
                   Row: {
                     "body": string | null,"church_id": string,"created_at": string,"due_on": string,"id": string,"is_required": boolean,"link_url": string | null,"project_id": string,"received_at": string | null,"requested_by": string | null,"requested_from_user_id": string,"status": Database["public"]['Enums']["input_status"],"title": string,"unit_id": string | null
@@ -914,6 +1382,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"project_milestones": {
+                  Row: {
+                    "church_id": string,"created_at": string,"created_by": string | null,"done_on": string | null,"due_on": string,"id": string,"output": string | null,"project_id": string,"sort_order": number,"title": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"done_on"?: string | null,"due_on": string,"id"?: string,"output"?: string | null,"project_id": string,"sort_order"?: number,"title": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"done_on"?: string | null,"due_on"?: string,"id"?: string,"output"?: string | null,"project_id"?: string,"sort_order"?: number,"title"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_milestones_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "project_milestones_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"project_outcomes": {
                   Row: {
                     "care_followups": number | null,"church_id": string,"connected_to_community": number | null,"decisions_for_christ": number | null,"first_time_guests": number | null,"guests_contacted_48h": number | null,"next_step_signups": number | null,"project_id": string,"updated_at": string,"updated_by": string | null
@@ -936,14 +1430,14 @@ isOneToOne: false
                   ]
                 },"project_types": {
                   Row: {
-                    "church_id": string,"created_at": string,"default_level": Database["public"]['Enums']["project_level"],"id": string,"is_active": boolean,"name": string,"newsletter_tag": string | null
+                    "church_id": string,"created_at": string,"default_level": Database["public"]['Enums']["project_level"],"id": string,"is_active": boolean,"maturity_habit": boolean,"name": string,"newsletter_tag": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"name": string,"newsletter_tag"?: string | null
+                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"maturity_habit"?: boolean,"name": string,"newsletter_tag"?: string | null
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"name"?: string,"newsletter_tag"?: string | null
+                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"maturity_habit"?: boolean,"name"?: string,"newsletter_tag"?: string | null
                   }
                   Relationships: [
                     {
@@ -956,14 +1450,14 @@ isOneToOne: false
                   ]
                 },"projects": {
                   Row: {
-                    "approved_at": string | null,"approved_by": string | null,"church_id": string,"created_at": string,"decision_note": string | null,"description": string | null,"ends_at": string,"id": string,"is_event": boolean,"is_sunday_service": boolean,"level": Database["public"]['Enums']["project_level"],"name": string,"origin": Database["public"]['Enums']["project_origin"],"origin_note": string | null,"owner_user_id": string,"self_approved": boolean,"shortfall_action": Database["public"]['Enums']["shortfall_action"] | null,"shortfall_action_note": string | null,"site_id": string | null,"starts_at": string,"status": Database["public"]['Enums']["project_status"],"type_id": string | null,"unit_id": string | null,"updated_at": string
+                    "approved_at": string | null,"approved_by": string | null,"church_id": string,"created_at": string,"decision_note": string | null,"description": string | null,"ends_at": string,"id": string,"is_event": boolean,"is_goal": boolean,"is_special_sunday": boolean,"is_sunday_service": boolean,"level": Database["public"]['Enums']["project_level"],"name": string,"origin": Database["public"]['Enums']["project_origin"],"origin_note": string | null,"owner_user_id": string,"programme_id": string | null,"purpose_id": string | null,"self_approved": boolean,"shortfall_action": Database["public"]['Enums']["shortfall_action"] | null,"shortfall_action_note": string | null,"site_id": string | null,"starts_at": string,"status": Database["public"]['Enums']["project_status"],"type_id": string | null,"unit_id": string | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_at"?: string | null,"approved_by"?: string | null,"church_id"?: string,"created_at"?: string,"decision_note"?: string | null,"description"?: string | null,"ends_at": string,"id"?: string,"is_event"?: boolean,"is_sunday_service"?: boolean,"level": Database["public"]['Enums']["project_level"],"name": string,"origin"?: Database["public"]['Enums']["project_origin"],"origin_note"?: string | null,"owner_user_id"?: string,"self_approved"?: boolean,"shortfall_action"?: Database["public"]['Enums']["shortfall_action"] | null,"shortfall_action_note"?: string | null,"site_id"?: string | null,"starts_at": string,"status"?: Database["public"]['Enums']["project_status"],"type_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
+                    "approved_at"?: string | null,"approved_by"?: string | null,"church_id"?: string,"created_at"?: string,"decision_note"?: string | null,"description"?: string | null,"ends_at": string,"id"?: string,"is_event"?: boolean,"is_goal"?: boolean,"is_special_sunday"?: boolean,"is_sunday_service"?: boolean,"level": Database["public"]['Enums']["project_level"],"name": string,"origin"?: Database["public"]['Enums']["project_origin"],"origin_note"?: string | null,"owner_user_id"?: string,"programme_id"?: string | null,"purpose_id"?: string | null,"self_approved"?: boolean,"shortfall_action"?: Database["public"]['Enums']["shortfall_action"] | null,"shortfall_action_note"?: string | null,"site_id"?: string | null,"starts_at": string,"status"?: Database["public"]['Enums']["project_status"],"type_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
                   }
                   Update: {
-                    "approved_at"?: string | null,"approved_by"?: string | null,"church_id"?: string,"created_at"?: string,"decision_note"?: string | null,"description"?: string | null,"ends_at"?: string,"id"?: string,"is_event"?: boolean,"is_sunday_service"?: boolean,"level"?: Database["public"]['Enums']["project_level"],"name"?: string,"origin"?: Database["public"]['Enums']["project_origin"],"origin_note"?: string | null,"owner_user_id"?: string,"self_approved"?: boolean,"shortfall_action"?: Database["public"]['Enums']["shortfall_action"] | null,"shortfall_action_note"?: string | null,"site_id"?: string | null,"starts_at"?: string,"status"?: Database["public"]['Enums']["project_status"],"type_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
+                    "approved_at"?: string | null,"approved_by"?: string | null,"church_id"?: string,"created_at"?: string,"decision_note"?: string | null,"description"?: string | null,"ends_at"?: string,"id"?: string,"is_event"?: boolean,"is_goal"?: boolean,"is_special_sunday"?: boolean,"is_sunday_service"?: boolean,"level"?: Database["public"]['Enums']["project_level"],"name"?: string,"origin"?: Database["public"]['Enums']["project_origin"],"origin_note"?: string | null,"owner_user_id"?: string,"programme_id"?: string | null,"purpose_id"?: string | null,"self_approved"?: boolean,"shortfall_action"?: Database["public"]['Enums']["shortfall_action"] | null,"shortfall_action_note"?: string | null,"site_id"?: string | null,"starts_at"?: string,"status"?: Database["public"]['Enums']["project_status"],"type_id"?: string | null,"unit_id"?: string | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -989,6 +1483,18 @@ isOneToOne: false
       columns: ["church_id","unit_id"]
 isOneToOne: false
       referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "projects_programme_fk"
+      columns: ["church_id","programme_id"]
+isOneToOne: false
+      referencedRelation: "unit_programmes"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "projects_purpose_fk"
+      columns: ["church_id","purpose_id"]
+isOneToOne: false
+      referencedRelation: "purposes"
       referencedColumns: ["church_id","id"]
     }
                   ]
@@ -1334,6 +1840,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"unit_programmes": {
+                  Row: {
+                    "church_id": string,"created_at": string,"description": string | null,"id": string,"is_active": boolean,"name": string,"report_area": Database["public"]['Enums']["programme_area"] | null,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name": string,"report_area"?: Database["public"]['Enums']["programme_area"] | null,"unit_id": string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"description"?: string | null,"id"?: string,"is_active"?: boolean,"name"?: string,"report_area"?: Database["public"]['Enums']["programme_area"] | null,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "unit_programmes_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "unit_programmes_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"units": {
                   Row: {
                     "church_id": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"objectives": string | null,"purpose_id": string | null,"regular_monthly_need": number,"scope": string | null,"target_headcount": number | null
@@ -1475,6 +2007,11 @@ isOneToOne: false
 "decide_serving_approval":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string }; Returns: undefined
                            },
+"event_attendance_candidates":
+{ Args: { "p_on": string,"p_project": string }; Returns: {
+              "attended": boolean,"display_name": string,"person_id": string,"rsvp": boolean
+            }[]
+                           },
 "export_person":
 { Args: { "p_person": string }; Returns: Json
                            },
@@ -1526,16 +2063,32 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"get_person_pathway":
+{ Args: { "p_person": string }; Returns: {
+              "id": string,"reached_on": string,"recorded_at": string,"stage_id": string,"stage_name": string,"stage_no": number
+            }[]
+                           },
+"goals_i_decide":
+{ Args: { "p_year": number }; Returns: string[]
+                           },
+"goals_overview":
+{ Args: { "p_year": number }; Returns: {
+              "goal_id": string,"latest_quarter": string,"latest_value": number,"projects": number,"projects_done": number,"team_goals": number
+            }[]
+                           },
 "import_members":
 { Args: { "p_rows": Json,"p_skip_existing"?: boolean }; Returns: Json
                            },
 "leaders_carrying_too_much":
 { Args: Record<PropertyKey, never>; Returns: {
-              "display_name": string,"live_projects": number,"team_roles": number,"user_id": string
+              "committee_seats": number,"committees_over": boolean,"display_name": string,"live_projects": number,"roles_over": boolean,"team_roles": number,"user_id": string
             }[]
                            },
 "log_export":
 { Args: { "p_row_count": number,"p_scope": string }; Returns: undefined
+                           },
+"maturity_report":
+{ Args: { "p_quarter"?: string }; Returns: Json
                            },
 "monthly_report_figures":
 { Args: { "p_month": string }; Returns: {
@@ -1591,11 +2144,20 @@ isOneToOne: false
 "peek_email_link":
 { Args: { "p_token": string }; Returns: Json
                            },
+"person_engagement":
+{ Args: { "p_person": string,"p_quarter"?: string }; Returns: Json
+                           },
+"programme_report_figures":
+{ Args: { "p_area": Database["public"]['Enums']["programme_area"],"p_month": string,"p_unit": string }; Returns: Json
+                           },
 "project_readiness":
 { Args: { "p_project": string }; Returns: Json
                            },
 "redeem_email_link":
 { Args: { "p_token": string }; Returns: string
+                           },
+"remove_person_pathway":
+{ Args: { "p_entry": string }; Returns: undefined
                            },
 "reorder_segments":
 { Args: { "p_grid": string,"p_segments": (string)[] }; Returns: undefined
@@ -1624,11 +2186,17 @@ isOneToOne: false
 "set_person_faith":
 { Args: { "p_holy_spirit_baptism": boolean,"p_holy_spirit_baptism_date": string,"p_person": string,"p_salvation_date": string,"p_speaks_in_tongues": boolean,"p_speaks_in_tongues_date": string,"p_water_baptism": boolean,"p_water_baptism_date": string }; Returns: undefined
                            },
+"set_person_pathway":
+{ Args: { "p_person": string,"p_reached_on"?: string,"p_stage": string }; Returns: string
+                           },
 "start_newsletter_issue":
 { Args: { "p_month": string }; Returns: string
                            },
 "start_run_of_show":
 { Args: { "p_project": string }; Returns: string
+                           },
+"team_engagement":
+{ Args: { "p_quarter"?: string,"p_unit": string }; Returns: Json
                            },
 "unit_dashboard":
 { Args: { "p_unit": string }; Returns: Json
@@ -1648,7 +2216,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "action_status": "open"|"done","app_role": "resident_pastor"|"purpose_head"|"gsquad_coordinator"|"teci_coordinator"|"unit_lead"|"deputy_unit_lead"|"operations_lead"|"pastoral_lead"|"newsletter_editor"|"finance","asset_status": "not_started"|"in_progress"|"done","assignment_status": "planned"|"served"|"no_show"|"cancelled"|"pending_approval","budget_status": "not_needed"|"pending"|"approved"|"rejected","calendar_check": "not_checked"|"confirmed"|"conflict","community_category": "interest"|"location","event_complexity": "low"|"moderate"|"high","event_size": "small"|"medium"|"large","flag_source": "inactive"|"over_limit_two_months"|"new_90_days"|"many_units"|"manual"|"leader_load","flag_status": "open"|"closed","focus_area": "discipleship"|"assimilation"|"pastoral_care"|"soul_winning","funding_kind": "free"|"ticketed"|"ministry_budget","grid_status": "draft"|"finalised"|"approved","growth_progress": "done"|"in_progress"|"not_yet","input_status": "requested"|"received","issue_status": "draft"|"awaiting_coordinator"|"awaiting_pastor"|"approved"|"sent","link_purpose": "rsvp"|"react"|"unsubscribe","marital_status": "single"|"married","membership_status": "pending_approval"|"active"|"ended","newsletter_item_kind": "win"|"notice","person_status": "active"|"paused"|"left","project_level": "unit"|"church","project_origin": "tec"|"network"|"global","project_status": "draft"|"submitted"|"approved"|"in_progress"|"done"|"cancelled","reaction_kind": "heart"|"pray"|"fire"|"clap","report_status": "draft"|"submitted","role_permanence": "operational"|"project","serving_feeling": "thriving"|"doing_well"|"finding_it_hard"|"overstretched","shortfall_action": "move"|"scale_down"|"borrow"|"recruit","support_need": "none"|"training"|"fewer_slots"|"change_of_role"|"pastoral_check_in","venue_kind": "internal"|"external"
+            "action_status": "open"|"done","app_role": "resident_pastor"|"purpose_head"|"gsquad_coordinator"|"teci_coordinator"|"unit_lead"|"deputy_unit_lead"|"operations_lead"|"pastoral_lead"|"newsletter_editor"|"finance","asset_status": "not_started"|"in_progress"|"done","assignment_status": "planned"|"served"|"no_show"|"cancelled"|"pending_approval","assimilation_step": "welcomed"|"values_session"|"first_serve_with_buddy"|"met_other_teams"|"day_30_conversation"|"day_90_conversation","budget_status": "not_needed"|"pending"|"approved"|"rejected","calendar_check": "not_checked"|"confirmed"|"conflict","community_category": "interest"|"location","course_kind": "discipleship"|"leadership","event_complexity": "low"|"moderate"|"high","event_size": "small"|"medium"|"large","flag_source": "inactive"|"over_limit_two_months"|"new_90_days"|"many_units"|"manual"|"leader_load","flag_status": "open"|"closed","focus_area": "discipleship"|"assimilation"|"pastoral_care"|"soul_winning","funding_kind": "free"|"ticketed"|"ministry_budget","goal_status": "draft"|"submitted"|"approved"|"retired","grid_status": "draft"|"finalised"|"approved","growth_progress": "done"|"in_progress"|"not_yet","input_status": "requested"|"received","issue_status": "draft"|"awaiting_coordinator"|"awaiting_pastor"|"approved"|"sent","leadership_change": "appointed"|"ended","link_purpose": "rsvp"|"react"|"unsubscribe","marital_status": "single"|"married","membership_status": "pending_approval"|"active"|"ended","mentor_kind": "buddy"|"apprentice"|"discipleship","newsletter_item_kind": "win"|"notice","person_status": "active"|"paused"|"left","programme_area": "maturity"|"evangelism"|"assimilation","project_level": "unit"|"church","project_origin": "tec"|"network"|"global","project_status": "draft"|"submitted"|"approved"|"in_progress"|"done"|"cancelled","reaction_kind": "heart"|"pray"|"fire"|"clap","report_status": "draft"|"submitted","role_permanence": "operational"|"project","serving_feeling": "thriving"|"doing_well"|"finding_it_hard"|"overstretched","shortfall_action": "move"|"scale_down"|"borrow"|"recruit","support_need": "none"|"training"|"fewer_slots"|"change_of_role"|"pastoral_check_in","venue_kind": "internal"|"external"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -1764,7 +2332,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "action_status": ["open", "done"],"app_role": ["resident_pastor", "purpose_head", "gsquad_coordinator", "teci_coordinator", "unit_lead", "deputy_unit_lead", "operations_lead", "pastoral_lead", "newsletter_editor", "finance"],"asset_status": ["not_started", "in_progress", "done"],"assignment_status": ["planned", "served", "no_show", "cancelled", "pending_approval"],"budget_status": ["not_needed", "pending", "approved", "rejected"],"calendar_check": ["not_checked", "confirmed", "conflict"],"community_category": ["interest", "location"],"event_complexity": ["low", "moderate", "high"],"event_size": ["small", "medium", "large"],"flag_source": ["inactive", "over_limit_two_months", "new_90_days", "many_units", "manual", "leader_load"],"flag_status": ["open", "closed"],"focus_area": ["discipleship", "assimilation", "pastoral_care", "soul_winning"],"funding_kind": ["free", "ticketed", "ministry_budget"],"grid_status": ["draft", "finalised", "approved"],"growth_progress": ["done", "in_progress", "not_yet"],"input_status": ["requested", "received"],"issue_status": ["draft", "awaiting_coordinator", "awaiting_pastor", "approved", "sent"],"link_purpose": ["rsvp", "react", "unsubscribe"],"marital_status": ["single", "married"],"membership_status": ["pending_approval", "active", "ended"],"newsletter_item_kind": ["win", "notice"],"person_status": ["active", "paused", "left"],"project_level": ["unit", "church"],"project_origin": ["tec", "network", "global"],"project_status": ["draft", "submitted", "approved", "in_progress", "done", "cancelled"],"reaction_kind": ["heart", "pray", "fire", "clap"],"report_status": ["draft", "submitted"],"role_permanence": ["operational", "project"],"serving_feeling": ["thriving", "doing_well", "finding_it_hard", "overstretched"],"shortfall_action": ["move", "scale_down", "borrow", "recruit"],"support_need": ["none", "training", "fewer_slots", "change_of_role", "pastoral_check_in"],"venue_kind": ["internal", "external"]
+            "action_status": ["open", "done"],"app_role": ["resident_pastor", "purpose_head", "gsquad_coordinator", "teci_coordinator", "unit_lead", "deputy_unit_lead", "operations_lead", "pastoral_lead", "newsletter_editor", "finance"],"asset_status": ["not_started", "in_progress", "done"],"assignment_status": ["planned", "served", "no_show", "cancelled", "pending_approval"],"assimilation_step": ["welcomed", "values_session", "first_serve_with_buddy", "met_other_teams", "day_30_conversation", "day_90_conversation"],"budget_status": ["not_needed", "pending", "approved", "rejected"],"calendar_check": ["not_checked", "confirmed", "conflict"],"community_category": ["interest", "location"],"course_kind": ["discipleship", "leadership"],"event_complexity": ["low", "moderate", "high"],"event_size": ["small", "medium", "large"],"flag_source": ["inactive", "over_limit_two_months", "new_90_days", "many_units", "manual", "leader_load"],"flag_status": ["open", "closed"],"focus_area": ["discipleship", "assimilation", "pastoral_care", "soul_winning"],"funding_kind": ["free", "ticketed", "ministry_budget"],"goal_status": ["draft", "submitted", "approved", "retired"],"grid_status": ["draft", "finalised", "approved"],"growth_progress": ["done", "in_progress", "not_yet"],"input_status": ["requested", "received"],"issue_status": ["draft", "awaiting_coordinator", "awaiting_pastor", "approved", "sent"],"leadership_change": ["appointed", "ended"],"link_purpose": ["rsvp", "react", "unsubscribe"],"marital_status": ["single", "married"],"membership_status": ["pending_approval", "active", "ended"],"mentor_kind": ["buddy", "apprentice", "discipleship"],"newsletter_item_kind": ["win", "notice"],"person_status": ["active", "paused", "left"],"programme_area": ["maturity", "evangelism", "assimilation"],"project_level": ["unit", "church"],"project_origin": ["tec", "network", "global"],"project_status": ["draft", "submitted", "approved", "in_progress", "done", "cancelled"],"reaction_kind": ["heart", "pray", "fire", "clap"],"report_status": ["draft", "submitted"],"role_permanence": ["operational", "project"],"serving_feeling": ["thriving", "doing_well", "finding_it_hard", "overstretched"],"shortfall_action": ["move", "scale_down", "borrow", "recruit"],"support_need": ["none", "training", "fewer_slots", "change_of_role", "pastoral_check_in"],"venue_kind": ["internal", "external"]
           }
         }
 } as const
