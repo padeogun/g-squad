@@ -2,8 +2,8 @@
 # Sends the sign-in and invitation email templates (supabase/templates) to the Supabase
 # project. Supabase keeps these in its auth settings, not in the repository.
 #
-# Run by hand: Actions > Auth email templates > Run workflow. Run it once after custom SMTP
-# (Resend) is set up, and again whenever a template changes. Supabase refuses template
+# Runs when a template reaches main, or by hand: Actions > Auth email templates > Run
+# workflow. Run it by hand once after custom SMTP (Resend) is set up. Supabase refuses template
 # changes while it uses its built-in sender, and the run then fails without changing anything.
 #
 # 30 Nov 2026 (Paul): the old "Deploy database" workflow is retired. Supabase's GitHub
@@ -17,6 +17,11 @@
 name: Auth email templates
 
 on:
+  # SECURITY REVIEW 35 (W03): a template merged to main is sent at once, so the live emails
+  # never quietly stay old; it can also be run by hand (once Resend is set up).
+  push:
+    branches: [main]
+    paths: ['supabase/templates/**']
   workflow_dispatch:
 
 permissions:

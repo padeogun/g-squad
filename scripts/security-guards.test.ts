@@ -207,6 +207,16 @@ describe('sign-in email templates (L01, L02, L05)', () => {
     expect(comment).not.toContain('{{');
   });
 
+  // SECURITY REVIEW 35 (W04): the protections the old deploy workflow had stay in this one.
+  it('runs only on main, in the protected environment, with read-only rights', () => {
+    expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
+    expect(workflow).toContain('environment: supabase-test');
+    expect(workflow).toMatch(/permissions:\n\s+contents: read/);
+    expect(workflow).toContain('persist-credentials: false');
+    // The token reaches only the one step that sends the templates.
+    expect(workflow.match(/SUPABASE_ACCESS_TOKEN: \$\{\{ secrets\.SUPABASE_ACCESS_TOKEN \}\}/g)).toHaveLength(1);
+  });
+
   it.each(files)('%s is deployed by the workflow and set for the local stack', (file) => {
     expect(workflow).toContain(`--rawfile`);
     expect(workflow).toContain(`supabase/templates/${file}`);

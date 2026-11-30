@@ -1571,3 +1571,22 @@ Independent review of commits `d9a44fd` (database) and `f2a3b1f` (front end) on 
 | D05 | Low | CI ran `npm ci` with install scripts allowed. | `npm ci --ignore-scripts`, as in the deploy workflows. | `ci.yml` |
 
 Separately, "Deploy database" failed on main because the `SUPABASE_ACCESS_TOKEN` secret is invalid: migrations 34–39 are not applied until Paul replaces the token and re-runs it.
+
+## Review 35 — Retiring the Deploy database workflow
+
+**Date:** 30 Nov 2026. **Scope:** branch `retire-deploy-workflow`: Paul's decision to retire `.github/workflows/deploy-database.yml` (failing since mid-November on an expired token). Supabase's GitHub integration applies migrations and deploys the Edge Functions from main. The workflow's sign-in email template step moves unchanged into a new `auth-email-templates.yml`. README, comments and the workflow security tests are updated. **Reviewer:** an independent AI review agent; it diffed the template step against main and ran the guard tests. Fixes are marked `SECURITY REVIEW 35`.
+
+**Checked and found sound:**
+- The template step is identical to main's, with the review 22 checks L01, L04 and L05 intact.
+- The workflow runs on main only, in the `supabase-test` environment, with `contents: read`.
+- The token is given to one step only, `persist-credentials` is false, and no `${{ }}` sits inside a script.
+- `config.toml` has no `[remotes]` block, so the integration cannot push the local auth settings (localhost Site URL) to the live project.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| W01 | Medium | It is unclear whether the integration honours `verify_jwt` from `config.toml`. | Checked on the live project (30 Nov, after the integration's deploy): invite-leader `verify_jwt` true; send-newsletter and email-link false, as configured. | — |
+| W02 | Medium | Migrations 34–39 might not have applied. | Checked: Supabase lists migrations 1–39, applied by the integration. | — |
+| W03 | Low | Templates no longer went live automatically. | The workflow also runs when `supabase/templates/**` changes on main (main only). | `auth-email-templates.yml` |
+| W04 | Low | The guard tests did not check main-only, the environment, read-only rights, `persist-credentials` or a single use of the token. | Tested now. | `security-guards.test.ts` |
+| W05 | Low | Template and `config.toml` comments named the deleted workflow; no log entry. | Updated; this entry. | templates, `config.toml` |
+| W06 | Info | The integration ignores seed files on the live project and is outside the workflows' concurrency group. | Seed already applied; the README says to run `seed.sql` by hand on a new project. Avoid running Sample data straight after a merge. | — |
