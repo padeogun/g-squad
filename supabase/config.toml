@@ -233,7 +233,7 @@ max_frequency = "1s"
 # SECURITY REVIEW 22 (L03): 8, not 6. The code in the sign-in email can be tried by anyone with
 # the public key, limited only per IP address (token_verifications above), and a stranger can
 # have a fresh code sent to any leader. 8 digits make guessing 100 times harder. The live
-# project gets the same value from the "Deploy database" workflow.
+# project gets the same value from the "Auth email templates" workflow.
 otp_length = 8
 # Number of seconds before the email OTP expires (defaults to 1 hour).
 otp_expiry = 3600
@@ -249,7 +249,7 @@ otp_expiry = 3600
 # sender_name = "Admin"
 
 # G-Squad: links that survive email scanners (see src/lib/email-sign-in.ts). These lines
-# apply to a local stack; the live project gets the same files from the "Deploy database"
+# apply to a local stack; the live project gets the same files from the "Auth email templates"
 # workflow (Supabase does not read config.toml for hosted projects).
 [auth.email.template.invite]
 subject = "Invitation to the G-Squad Planner"

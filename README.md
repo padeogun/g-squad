@@ -42,14 +42,14 @@ npm run dev                         # http://localhost:5173
 1. Branch from `main`, make the change, open a pull request.
 2. CI runs; Netlify posts a preview link on the pull request.
 3. A TEC developer reviews the code; the Operations Lead checks the preview.
-4. Merge. Netlify publishes the app; new migrations go to Supabase through the **Deploy database** workflow.
+4. Merge. Netlify publishes the app; Supabase's GitHub integration applies new migrations and deploys the Edge Functions. If a sign-in email template changed, run **Auth email templates** (Actions) afterwards.
 
 Database changes are **always new migration files** in `supabase/migrations/`, never edits in the Supabase dashboard, so every environment matches the history.
 
 ## First-time set-up (once)
 
 1. **Supabase:** Authentication > Sign In / Providers > Email: turn **off** "Allow new users to sign up" (the app is invite-only). Set the Site URL to the Netlify address and add it under Redirect URLs.
-2. **GitHub:** Settings > Environments > create `supabase-test` with secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and variable `SUPABASE_PROJECT_REF`. Then Actions > Deploy database > Run workflow, ticking "include seed".
+2. **GitHub:** Settings > Environments > create `supabase-test` with secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and variable `SUPABASE_PROJECT_REF` (used by the Sample data and Auth email templates workflows). Connect the repository to the project with Supabase's GitHub integration, which applies migrations and Edge Functions from `main`; run `supabase/seed.sql` once in the SQL editor.
 3. **Netlify:** import this repository; set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
 4. **Branch protection:** require the CI checks and one review before merging to `main`.
 5. **First Operations Lead:** invite them in Supabase Auth, then add their `app_users` and `role_assignments` rows (see [docs/database.md](docs/database.md)). They invite everyone else.

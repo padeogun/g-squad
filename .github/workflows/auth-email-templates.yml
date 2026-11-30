@@ -1,98 +1,50 @@
 # -------------------------------------------------------------------------------------
-# Applies new migrations to the Supabase project when they reach main.
-# Uses the Supabase CLI (`supabase db push`), which applies only migrations the project
-# hasn't had yet and records each one, so it is safe to run repeatedly.
+# Sends the sign-in and invitation email templates (supabase/templates) to the Supabase
+# project. Supabase keeps these in its auth settings, not in the repository.
 #
-# Needs, under Settings > Environments > "supabase-test" (create it; add yourself as a
-# required reviewer if you want to approve each run):
+# Runs when a template reaches main, or by hand: Actions > Auth email templates > Run
+# workflow. Run it by hand once after custom SMTP (Resend) is set up. Supabase refuses template
+# changes while it uses its built-in sender, and the run then fails without changing anything.
+#
+# 30 Nov 2026 (Paul): the old "Deploy database" workflow is retired. Supabase's GitHub
+# integration applies new migrations and deploys the Edge Functions when a change reaches
+# main, so this workflow now does only the one job the integration does not: the templates.
+#
+# Needs, under Settings > Environments > "supabase-test" (main branch only, SECURITY_LOG J02):
 #   secrets   SUPABASE_ACCESS_TOKEN  personal access token (supabase.com > Account > Access Tokens)
-#             SUPABASE_DB_PASSWORD   the project's database password
 #   variables SUPABASE_PROJECT_REF   zcysodfxcpjzinjxvayx
-#   Deployment branches and tags: "Selected branches and tags", main only (SECURITY_LOG J02).
-#
-# The seed (TEC's reference lists) is applied only when run by hand with "include seed"
-# ticked: Actions > Deploy database > Run workflow.
 # -------------------------------------------------------------------------------------
-name: Deploy database
+name: Auth email templates
 
 on:
+  # SECURITY REVIEW 35 (W03): a template merged to main is sent at once, so the live emails
+  # never quietly stay old; it can also be run by hand (once Resend is set up).
   push:
     branches: [main]
-    # Database migrations and Edge Functions (slice 1 added supabase/functions).
-    paths: ['supabase/migrations/**', 'supabase/functions/**', 'supabase/templates/**']
+    paths: ['supabase/templates/**']
   workflow_dispatch:
-    inputs:
-      include_seed:
-        description: Also run supabase/seed.sql (first set-up only)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-# Never run two deploys at once against the same database.
 concurrency:
   group: deploy-database
   cancel-in-progress: false
 
 jobs:
-  push:
-    # SECURITY REVIEW FIX J02: "Run workflow" lets anyone with write access pick any branch,
-    # which would push unreviewed migrations straight to the database. Only main may deploy.
-    # (Also restrict the supabase-test environment to the main branch: see SECURITY_LOG.md.)
+  templates:
+    # SECURITY REVIEW FIX J02: only main may change the live project.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     environment: supabase-test
-    # SECURITY REVIEW FIX J03: the secrets are no longer job-wide. Each one is given only to the
-    # Supabase CLI steps that need it, so checkout, setup-node and npm ci never see them.
+    # SECURITY REVIEW FIX J03: the token is given only to the step that needs it.
     env:
       SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-      # SECURITY REVIEW FIX J03: the CLI now comes from package-lock.json (exact version and
-      # integrity hash, kept current by Dependabot) instead of the third-party action
-      # supabase/setup-cli@v1, a movable tag that ran with the database secrets in scope.
-      # --ignore-scripts: no dependency install script runs in this job.
-      - run: npm ci --ignore-scripts
-      - name: Link the project
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: npx --no-install supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
-      - name: Show what will be applied
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: npx --no-install supabase migration list --password "$SUPABASE_DB_PASSWORD"
-      - name: Apply migrations
-        if: ${{ !inputs.include_seed }}
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: npx --no-install supabase db push --password "$SUPABASE_DB_PASSWORD"
-      - name: Apply migrations and seed
-        if: ${{ inputs.include_seed }}
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: npx --no-install supabase db push --include-seed --password "$SUPABASE_DB_PASSWORD"
-      # Edge Functions (slice 1): deployed after the migrations they rely on. Uses the access
-      # token only; the function reads the project's own secret key from its runtime settings.
-      # Settings such as verify_jwt come from supabase/config.toml.
-      - name: Deploy Edge Functions
-        env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-        run: |
-          npx --no-install supabase functions deploy invite-leader --project-ref "$SUPABASE_PROJECT_REF"
-          # Slice 6: The Greatness Brief (settings from supabase/config.toml).
-          npx --no-install supabase functions deploy send-newsletter --project-ref "$SUPABASE_PROJECT_REF"
-          npx --no-install supabase functions deploy email-link --project-ref "$SUPABASE_PROJECT_REF"
       # Sign-in and invitation emails (supabase/templates). Supabase reads these from the
       # project's auth settings, not from the repository, so they are sent with the Management
       # API. Only the settings listed in the jq below are changed; nothing else is touched.
