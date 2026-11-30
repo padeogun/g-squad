@@ -170,7 +170,7 @@ describe('sample data workflow input (K01)', () => {
   // Allowed: an environment variable (NAME: ${{ ... }}) or a step condition (if: ${{ ... }}).
   // Anything else, such as a ${{ }} on any line of a run: script, is refused.
   it('never pastes a ${{ }} value into a script in the database workflows', () => {
-    for (const name of ['sample-data.yml', 'deploy-database.yml']) {
+    for (const name of ['sample-data.yml', 'auth-email-templates.yml']) {
       const lines = readFileSync(join(root, '.github/workflows', name), 'utf8').split('\n');
       const offenders = lines.filter(
         (line) => line.includes('${{') && !/^\s*([A-Z][A-Z0-9_]*|if): \$\{\{[^}]*\}\}\s*$/.test(line),
@@ -187,7 +187,7 @@ describe('sample data workflow input (K01)', () => {
 describe('sign-in email templates (L01, L02, L05)', () => {
   const dir = join(root, 'supabase/templates');
   const files = readdirSync(dir).filter((f) => f.endsWith('.html'));
-  const workflow = readFileSync(join(root, '.github/workflows/deploy-database.yml'), 'utf8');
+  const workflow = readFileSync(join(root, '.github/workflows/auth-email-templates.yml'), 'utf8');
   const config = readFileSync(join(root, 'supabase/config.toml'), 'utf8');
 
   it('covers the invite, magic link and confirm signup emails', () => {

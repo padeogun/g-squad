@@ -9,7 +9,7 @@
 #   remove  runs supabase/sample-data-remove.sql (before go-live, slice 7). It also takes
 #           back the roles the load gave.
 #
-# Same protections as "Deploy database": main branch only, the supabase-test environment,
+# Same protections as "Auth email templates": main branch only, the supabase-test environment,
 # and the access token given only to the steps that need it.
 #
 # SECURITY REVIEW 21 (K02): this workflow can give leader roles (optionally the Resident
