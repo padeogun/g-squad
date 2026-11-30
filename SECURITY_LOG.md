@@ -1557,3 +1557,17 @@ Independent review of commits `d9a44fd` (database) and `f2a3b1f` (front end) on 
 | K05 | Info | A change with no signed-in leader (secret key, SQL editor, scheduled job) showed no "by …"; archiving a team writes no notice. | Shown as "by the system". Archiving is left as it is (the roles stay until removed). | `notices.ts` |
 
 **Checks:** 1256 of 1256 database checks pass; sample data writes no notices on load or removal; `npm run check` passes (244 unit tests, build).
+
+## Review 34 — Dependency updates and the CI fix after merging #34
+
+**Date:** 30 Nov 2026. **Scope:** PR #35 (Edge Functions pinned to `@supabase/supabase-js` 2.119.2; Dependabot holds the Supabase CLI at v2), the merged PR #30 (ten minor and patch updates), and the open Dependabot PRs #26 (jsdom 31, dev only) and #25 (Supabase CLI 3). **Reviewer:** an independent AI review agent; it read the diffs and lockfiles and ran `npm audit` (production and full) on main, the jsdom branch and the CLI branch: 0 vulnerabilities on each. Every package resolves from registry.npmjs.org with an integrity hash; no new install scripts.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| D01 | Low | #30 added six optional dev-only packages (Vite 8's WebAssembly fallback), two in beta. | Expected; noted. | `package-lock.json` |
+| D02 | Info | #26 (jsdom 31) is dev only; Node 22 fits. | Merge after #35 (checks pass locally). | — |
+| D03 | Medium | The Edge Functions' `npm:` pin is the only thing keeping their builds repeatable, and Dependabot can't update it, so it will drift from `package.json` again (it is what broke CI on main). | CI now fails when the Edge Functions' supabase-js version differs from `package-lock.json`. | `ci.yml` |
+| D04 | High if merged | #25 (CLI 3) would point `db push` and `migration list` at a local database and stop `functions deploy` and `db query` for confirmation, so deploys would fail. | Close #25; Dependabot now skips CLI major versions; when upgrading, add `--remote` and `--yes` to each command, never `SUPABASE_YES` for the whole job. | `dependabot.yml` |
+| D05 | Low | CI ran `npm ci` with install scripts allowed. | `npm ci --ignore-scripts`, as in the deploy workflows. | `ci.yml` |
+
+Separately, "Deploy database" failed on main because the `SUPABASE_ACCESS_TOKEN` secret is invalid: migrations 34–39 are not applied until Paul replaces the token and re-runs it.

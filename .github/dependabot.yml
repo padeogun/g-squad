@@ -20,6 +20,11 @@ updates:
         update-types: ['version-update:semver-major']
       - dependency-name: '@types/node'
         update-types: ['version-update:semver-major']
+      # supabase (CLI) 3 targets the local stack by default and asks before changing a hosted
+      # project: deploy-database.yml and sample-data.yml need --remote and --yes first, or
+      # db push and functions deploy would not reach Supabase. Upgrade deliberately (30 Nov 2026).
+      - dependency-name: supabase
+        update-types: ['version-update:semver-major']
     groups:
       # Batch minor and patch updates into one pull request to keep review light.
       minor-and-patch:

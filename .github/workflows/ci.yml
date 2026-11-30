@@ -33,11 +33,19 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      # SECURITY REVIEW 34 (D05): no install scripts, as in the deploy workflows.
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm test
       # Slice 6: type-check the Edge Functions with Deno (the runtime Supabase uses).
       # --no-lock: no lock file is written into the repository.
+      # SECURITY REVIEW 34 (D03): Dependabot cannot update npm: imports inside the Edge Functions,
+      # so fail when their supabase-js pin drifts from the version in package-lock.json.
+      - name: Edge Functions use the locked supabase-js
+        run: |
+          locked=$(node -p "require('./package-lock.json').packages['node_modules/@supabase/supabase-js'].version")
+          bad=$(grep -L "npm:@supabase/supabase-js@${locked}'" supabase/functions/*/index.ts || true)
+          if [ -n "$bad" ]; then echo "::error::Pin supabase-js to ${locked} in: $bad"; exit 1; fi
       - name: Type-check Edge Functions
         run: npx -y deno@2.5.6 check --no-lock supabase/functions/*/index.ts
       - name: Build
@@ -77,7 +85,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      # SECURITY REVIEW 34 (D05): no install scripts, as in the deploy workflows.
+      - run: npm ci --ignore-scripts
       - name: Migrations, seed and access checks
         run: scripts/db-test.sh
       - name: Database types are up to date
