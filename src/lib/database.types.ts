@@ -1897,7 +1897,7 @@ isOneToOne: false
           Views: {
             "v_engagement": {
                   Row: {
-                    "church_id": string | null,"engagement": string | null,"last_served": string | null,"person_id": string | null
+                    "church_id": string,"engagement": string | null,"last_served": string | null,"person_id": string
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1911,7 +1911,7 @@ isOneToOne: false
                   ]
                 },"v_project_inputs": {
                   Row: {
-                    "body": string | null,"church_id": string | null,"created_at": string | null,"display_status": string | null,"due_on": string | null,"id": string | null,"is_required": boolean | null,"link_url": string | null,"project_id": string | null,"received_at": string | null,"requested_by": string | null,"requested_from_user_id": string | null,"status": Database["public"]['Enums']["input_status"] | null,"title": string | null,"unit_id": string | null
+                    "body": string | null,"church_id": string,"created_at": string,"display_status": string | null,"due_on": string,"id": string,"is_required": boolean,"link_url": string | null,"project_id": string,"received_at": string | null,"requested_by": string | null,"requested_from_user_id": string,"status": Database["public"]['Enums']["input_status"],"title": string,"unit_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
@@ -1943,7 +1943,7 @@ isOneToOne: false
                   ]
                 },"v_service_segments": {
                   Row: {
-                    "church_id": string | null,"duration_minutes": number | null,"ends_at": string | null,"grid_id": string | null,"id": string | null,"led_by_person_id": string | null,"led_by_text": string | null,"led_by_unit_id": string | null,"position": number | null,"starts_at": string | null,"sub_points": (string)[] | null,"title": string | null
+                    "church_id": string,"duration_minutes": number,"ends_at": string | null,"grid_id": string,"id": string,"led_by_person_id": string | null,"led_by_text": string | null,"led_by_unit_id": string | null,"position": number,"starts_at": string,"sub_points": (string)[],"title": string
                   }
                   ComputedFields: never
                   Insert: {
