@@ -5628,6 +5628,67 @@ select test.ok((select count(*) from public.leadership_notices where unit_id = t
 reset role;
 select test.login('');
 
+-- ---------- 40. invitations not yet accepted (migration 40) -----------------------------
+-- Everyone has accepted except editor (church A) and b_ops (church B).
+update auth.users set email_confirmed_at = now(), last_sign_in_at = now()
+where id not in (test.id('editor'), test.id('b_ops'));
+update auth.users set invited_at = now() - interval '2 hours' where id in (test.id('editor'), test.id('b_ops'));
+select test.login('ops'); set role authenticated;
+select test.ok((select array_agg(user_id) from public.pending_invitations()) = array[test.id('editor')],
+               'R40: the Operations Lead sees only their own church''s unaccepted invitation');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.pending_invitations()) = 1, 'R40: ... and so does the Resident Pastor');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) from public.pending_invitations()) = 0, 'R40: a Team Lead (not an inviter) gets no rows');
+reset role;
+select test.login('teci'); set role authenticated;
+select test.ok((select count(*) from public.pending_invitations()) = 0, 'R40: nor does the TECi Coordinator');
+reset role;
+select test.login(''); set role anon;
+select test.throws('select * from public.pending_invitations()', 'R40: the public key cannot call it');
+reset role;
+-- Once the leader signs in, they are no longer listed.
+update auth.users set email_confirmed_at = now(), last_sign_in_at = now() where id = test.id('editor');
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) from public.pending_invitations()) = 0, 'R40: an accepted invitation drops off the list');
+reset role;
+select test.login('');
+
+-- SECURITY REVIEW 37 X01/X02: every invitation email is claimed from one hourly budget per
+-- church; a resend only for a switched-on, unaccepted leader of the caller's own church, at
+-- most once a minute. editor is pending again for these checks.
+update auth.users set email_confirmed_at = null, last_sign_in_at = null where id = test.id('editor');
+select test.login('ops'); set role authenticated;
+select test.ok(public.claim_invitation_email(test.id('editor'), 20) = 'ok', 'X01: a resend to a pending leader of the own church is claimed');
+select test.ok(public.claim_invitation_email(test.id('editor'), 20) = 'too_soon', 'X02: a second resend within the minute is refused');
+select test.ok(public.claim_invitation_email(test.id('b_ops'), 20) = 'not_pending', 'X01: a pending leader of another church is refused');
+select test.ok(public.claim_invitation_email(test.id('rp'), 20) = 'not_pending', 'X01: a leader who has accepted is refused');
+select test.ok(public.claim_invitation_email(null, 2) = 'ok', 'X01: a new invitation counts against the same budget');
+select test.ok(public.claim_invitation_email(null, 2) = 'church_limit', 'X01: ... and the hourly limit counts resends and new invitations together');
+select test.ok((select count(*) from public.audit_log where action = 'invitation_email') = 2
+               and (select bool_and(detail - 'kind' = '{}'::jsonb) from public.audit_log where action = 'invitation_email'),
+               'X01: each claim is an audit row holding nothing but its kind');
+select test.throws($$insert into public.audit_log (action) values ('invitation_email')$$, 'X01: claims cannot be written straight into the audit log');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.ok(public.claim_invitation_email(null, 1) = 'ok', 'X01: another church has its own budget');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok(public.claim_invitation_email(null, 20) = 'not_allowed', 'X01: a Team Lead cannot claim invitation emails');
+reset role;
+select test.login(''); set role anon;
+select test.throws($$select public.claim_invitation_email(null, 20)$$, 'X01: the public key cannot call it');
+reset role;
+select test.login('');
+update public.app_users set is_active = false where id = test.id('editor');
+select test.login('coord'); set role authenticated;
+select test.ok(public.claim_invitation_email(test.id('editor'), 200) = 'not_pending', 'X01: a switched-off leader is not invited again');
+reset role;
+select test.login('');
+update public.app_users set is_active = true where id = test.id('editor');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

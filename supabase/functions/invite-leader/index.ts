@@ -3,27 +3,34 @@
 //
 // Invites a leader by email and gives them their G-Squad roles in one step.
 //   POST { email, display_name, roles: [{ role, unit_id?, purpose_id? }] }
+//   POST { resend_user_id }   (migration 40: a fresh link for a leader who hasn't accepted)
 //   Authorization: Bearer <the signed-in inviter's access token>
 //
 // Why a server function: sending a Supabase Auth invite needs the secret (service-role) key,
 // which must never reach the browser. The secret key is used for EXACTLY these things here:
 // sending the invite, and deleting that brand-new auth user again if the next step fails
 // (after checking, with one read of app_users, that no other request has given it an account).
+// In resend mode it reads that one leader's sign-in state and email, and re-sends the invite.
 // The leader's account row and roles are inserted with the CALLER's token, so the database's
 // row-level security and role-grant guard decide what is allowed, exactly as in the app.
 // -------------------------------------------------------------------------------------
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 import {
   bodyTooLarge,
+  canResend,
   checkGrants,
+  claimRefusal,
   corsHeaders,
   defaultOrigins,
   invitesPerHour,
   isFreshUser,
+  isResend,
   MAX_BODY_BYTES,
   parseOrigins,
+  resendTooSoon,
   safeDbMessage,
   validateInvite,
+  validateResend,
   type AppRole,
 } from './logic.ts';
 
@@ -70,6 +77,8 @@ Deno.serve(async (req) => {
   } catch {
     return json(400, { error: 'Body must be JSON' }, cors);
   }
+  // Resend mode is handled on its own path; it never creates an account or gives a role.
+  if (isResend(body)) return resend(body, authHeader, origin, cors);
   const parsed = validateInvite(body);
   if (!parsed.ok) return json(400, { error: parsed.errors.join('. ') }, cors);
   const invite = parsed.value;
@@ -102,6 +111,13 @@ Deno.serve(async (req) => {
     .gte('created_at', since);
   if (countError) return json(500, { error: 'Could not check recent invitations' }, cors);
   if ((recent ?? 0) >= PER_HOUR) return json(429, { error: 'Too many invitations this hour. Try again later' }, cors);
+  // SECURITY REVIEW 37 X01: the count above sees new accounts only. Inviting an address that
+  // is still pending makes Supabase send it a fresh link without making an account (K01 then
+  // stops with 409), and resends make none either, so every email is also claimed from the
+  // church's hourly budget, which counts them all. Claimed before sending, as the caller.
+  const { data: claim, error: claimError } = await asCaller.rpc('claim_invitation_email', { p_user: null, p_limit: PER_HOUR });
+  const claimRefused = claimError ? { status: 500, error: 'Could not check recent invitations' } : claimRefusal(claim);
+  if (claimRefused) return json(claimRefused.status, { error: claimRefused.error }, cors);
 
   // Secret-key client: used only for the invite and its rollback below.
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
@@ -167,3 +183,87 @@ Deno.serve(async (req) => {
 
   return json(200, { id: newId }, cors);
 });
+
+// -------------------------------------------------------------------------------------
+// Resend mode (migration 40). Checks, in order, before any email is sent:
+//   1. the caller is signed in and may invite (Operations Lead, Coordinator, Resident Pastor);
+//   2. the database lists the leader as not yet accepted, in the caller's own church
+//      (public.pending_invitations, run AS THE CALLER, so the database decides);
+//   3. Supabase Auth agrees the address never accepted, and it wasn't invited in the last minute;
+//   4. (SECURITY REVIEW 37 X01) the email is claimed from the church's hourly invitation budget.
+// The email address comes from Supabase Auth, never from the request. Nothing is ever deleted.
+// -------------------------------------------------------------------------------------
+async function resend(body: unknown, authHeader: string, origin: string, cors: Record<string, string>): Promise<Response> {
+  const parsed = validateResend(body);
+  if (!parsed.ok) return json(400, { error: parsed.error }, cors);
+  const userId = parsed.userId;
+
+  const asCaller = createClient(SUPABASE_URL, ANON_KEY, {
+    global: { headers: { Authorization: authHeader } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: userData, error: userError } = await asCaller.auth.getUser();
+  if (userError || !userData.user) return json(401, { error: 'Sign in first' }, cors);
+
+  // 1. The caller's own active roles (RLS lets everyone read their own).
+  const { data: myRoles, error: rolesError } = await asCaller
+    .from('role_assignments')
+    .select('role')
+    .eq('user_id', userData.user.id)
+    .eq('is_active', true);
+  if (rolesError) return json(500, { error: 'Could not check your roles' }, cors);
+  if (!canResend((myRoles ?? []).map((r) => r.role as AppRole))) {
+    return json(403, { error: 'Only the Operations Lead, the G-Squad Coordinator or the Resident Pastor can resend invitations' }, cors);
+  }
+
+  // 2. The database's own list: own church, inviters only, not yet accepted.
+  const { data: pending, error: pendingError } = await asCaller.rpc('pending_invitations');
+  if (pendingError) return json(500, { error: 'Could not check the invitation' }, cors);
+  if (!(pending ?? []).some((p: { user_id: string }) => p.user_id === userId)) {
+    return json(409, { error: 'This leader has already accepted, or is not one of your church\'s leaders' }, cors);
+  }
+
+  // A switched-off account is not invited again (switch it on first).
+  const { data: account, error: accountError } = await asCaller.from('app_users').select('is_active').eq('id', userId).maybeSingle();
+  if (accountError || !account) return json(500, { error: 'Could not check the account' }, cors);
+  if (!account.is_active) return json(409, { error: 'Switch this account on before resending the invitation' }, cors);
+
+  // 3. Secret-key client: used only to read this one sign-in and resend its invitation.
+  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: found, error: findError } = await admin.auth.admin.getUserById(userId);
+  if (findError || !found.user?.email) return json(500, { error: 'Could not find this sign-in' }, cors);
+  const target = found.user;
+  if (target.email_confirmed_at || target.last_sign_in_at) {
+    return json(409, { error: 'This leader has already accepted. They sign in with their email address' }, cors);
+  }
+  if (resendTooSoon(target.invited_at, Date.now())) {
+    return json(429, { error: 'An invitation was sent less than a minute ago. Wait a minute and try again' }, cors);
+  }
+  // SECURITY REVIEW 37 X01/X02: claim this email from the church's hourly budget (shared with
+  // new invitations), last, so refused requests spend nothing. The database checks again,
+  // one request at a time, that the leader is ours, switched on and pending, and that no
+  // resend went to them in the last minute (two clicks at once can't both pass).
+  const { data: claim, error: claimError } = await asCaller.rpc('claim_invitation_email', { p_user: userId, p_limit: PER_HOUR });
+  const claimRefused = claimError ? { status: 500, error: 'Could not check recent invitations' } : claimRefusal(claim);
+  if (claimRefused) return json(claimRefused.status, { error: claimRefused.error }, cors);
+
+  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(target.email!, {
+    redirectTo: origin + '/',
+  });
+  if (inviteError || !invited.user) {
+    if (inviteError?.status === 422 || /already/i.test(inviteError?.message ?? '')) {
+      return json(409, { error: 'This leader has already accepted. They sign in with their email address' }, cors);
+    }
+    if (inviteError?.status === 429) return json(429, { error: 'Too many emails sent. Try again later' }, cors);
+    console.error('resend failed', inviteError?.status); // no email address in logs
+    return json(502, { error: 'The invitation email could not be sent' }, cors);
+  }
+  // Supabase must have re-sent to the SAME account. If not, say so; never delete anything.
+  if (invited.user.id !== userId) {
+    console.error('resend returned a different user');
+    return json(500, { error: 'The invitation could not be resent' }, cors);
+  }
+  return json(200, { resent: true }, cors);
+}

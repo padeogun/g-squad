@@ -55,9 +55,35 @@ export function Leaders() {
     },
   });
 
+  // Migration 40: leaders who haven't accepted their invitation (inviters only; the database
+  // returns no rows to anyone else, so the query is simply skipped for them).
+  const canInvite = hasRole(me.data, ...INVITERS);
+  const pending = useQuery({
+    queryKey: ['pending_invitations'],
+    enabled: canInvite,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('pending_invitations');
+      if (error) throw error;
+      return new Map(data.map((p) => [p.user_id, p.invited_at]));
+    },
+  });
+
+  // Sends a fresh invitation link (invite-leader, resend mode). The function finds the email
+  // address itself and refuses anyone who has already accepted.
+  const resend = useMutation({
+    mutationFn: async (userId: string) => {
+      const { error } = await supabase.functions.invoke('invite-leader', { body: { resend_user_id: userId } });
+      if (error) {
+        const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
+        throw new Error(body?.error ?? 'The invitation could not be resent');
+      }
+      return userId;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['pending_invitations'] }),
+  });
+
   const unitMap = byId(units.data);
   const purposeMap = byId(purposes.data);
-  const canInvite = hasRole(me.data, ...INVITERS);
   const offer = grantableRoles(me.data);
 
   // Teams that already have a Team Lead (offered no second one).
@@ -93,7 +119,7 @@ export function Leaders() {
     return m;
   }, [roles.data]);
 
-  const actionError = removeRole.error ?? setActive.error;
+  const actionError = removeRole.error ?? setActive.error ?? resend.error;
 
   return (
     <>
@@ -106,6 +132,12 @@ export function Leaders() {
       ) : (
         <Notice tone="info" title="View only">
           The Operations Lead, the G-Squad Coordinator or the Resident Pastor invite leaders.
+        </Notice>
+      )}
+
+      {resend.isSuccess && (
+        <Notice tone="ok" title="Invitation sent again">
+          The new link works for one hour. Ask them to open it soon after it arrives.
         </Notice>
       )}
 
@@ -160,7 +192,14 @@ export function Leaders() {
                     ))}
                   </div>
                 ),
-                status: l.is_active ? <Chip tone="ok">Active</Chip> : <Chip tone="neutral">Switched off</Chip>,
+                status: !l.is_active ? (
+                  <Chip tone="neutral">Switched off</Chip>
+                ) : pending.data?.has(l.id) ? (
+                  // Never accepted: the link may have expired, so they can't sign in yet.
+                  <Chip tone="warn">Invited, not accepted</Chip>
+                ) : (
+                  <Chip tone="ok">Active</Chip>
+                ),
                 actions:
                   canInvite && !isMe ? (
                     <div className="tec-row" style={{ padding: 0 }}>
@@ -172,6 +211,17 @@ export function Leaders() {
                         )}
                         ledTeams={ledTeams}
                       />
+                      {l.is_active && pending.data?.has(l.id) && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          icon="mail"
+                          disabled={resend.isPending}
+                          onClick={() => resend.mutate(l.id)}
+                        >
+                          {resend.isPending && resend.variables === l.id ? 'Sending…' : 'Resend invitation'}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="quiet"
@@ -284,6 +334,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
       setEmail('');
       setName('');
       qc.invalidateQueries({ queryKey: ['leaders'] });
+      qc.invalidateQueries({ queryKey: ['pending_invitations'] });
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
     },
   });
@@ -319,7 +370,9 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
           that role, then use Add role.
         </p>
         {invite.isError && <Notice tone="danger" title="Not sent">{friendlyError(invite.error)}</Notice>}
-        {invite.isSuccess && <Notice tone="ok" title="Invitation sent">They'll appear below as soon as they accept.</Notice>}
+        {invite.isSuccess && <Notice tone="ok" title="Invitation sent">
+            The link works for one hour. They show below as "Invited, not accepted" until they open it.
+          </Notice>}
         <div>
           <Button type="submit" variant="primary" icon="mail" disabled={!ready || invite.isPending}>
             {invite.isPending ? 'Sending…' : 'Send invitation'}

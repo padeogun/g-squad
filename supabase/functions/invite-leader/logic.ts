@@ -205,3 +205,60 @@ export function corsHeaders(origin: string | null, allowed: string[]): Record<st
   if (origin && allowed.includes(origin)) headers['Access-Control-Allow-Origin'] = origin;
   return headers;
 }
+
+// -------------------------------------------------------------------------------------
+// Resend mode (migration 40, request of 1 Dec 2026): POST { resend_user_id }.
+// An invitation link works for one hour; after that the leader cannot sign in (Supabase
+// treats an address that never accepted as a new sign-up, and sign-ups are off). Resending
+// sends a fresh link to the SAME account. It grants nothing and changes no roles, so any
+// leader who may invite may resend, but only to a leader of their own church who has not
+// accepted yet. The address always comes from Supabase Auth, never from the request.
+// -------------------------------------------------------------------------------------
+
+// Is this body a resend request? (Any body carrying the key is treated as one.)
+export function isResend(body: unknown): boolean {
+  return typeof body === 'object' && body !== null && 'resend_user_id' in body;
+}
+
+// Checks the resend body: exactly one valid user id and nothing else.
+export function validateResend(body: unknown): { ok: true; userId: string } | { ok: false; error: string } {
+  if (typeof body !== 'object' || body === null) return { ok: false, error: 'Body must be a JSON object' };
+  const b = body as Record<string, unknown>;
+  if (Object.keys(b).length !== 1) return { ok: false, error: 'A resend takes only resend_user_id' };
+  const id = typeof b.resend_user_id === 'string' ? b.resend_user_id.trim() : '';
+  if (!UUID.test(id)) return { ok: false, error: 'Leader id is not valid' };
+  return { ok: true, userId: id.toLowerCase() };
+}
+
+// One resend per leader per minute, so a double click (or a loop) can't flood their inbox.
+// Supabase's own hourly email limit still applies on top.
+export const RESEND_GAP_MS = 60_000;
+export function resendTooSoon(invitedAt: string | null | undefined, nowMs: number): boolean {
+  const t = Date.parse(invitedAt ?? '');
+  return Number.isFinite(t) && nowMs - t < RESEND_GAP_MS;
+}
+
+// SECURITY REVIEW 37 X01: what public.claim_invitation_email's answer means for the caller.
+// Every invitation email, new or resent, is claimed from the church's hourly budget first;
+// anything but 'ok' (including an answer we don't know) means no email is sent.
+export function claimRefusal(answer: unknown): { status: number; error: string } | null {
+  switch (answer) {
+    case 'ok':
+      return null;
+    case 'not_allowed':
+      return { status: 403, error: 'Only the Operations Lead, the G-Squad Coordinator or the Resident Pastor can send invitations' };
+    case 'not_pending':
+      return { status: 409, error: 'This leader has already accepted, or is not one of your church\'s leaders' };
+    case 'too_soon':
+      return { status: 429, error: 'An invitation was sent less than a minute ago. Wait a minute and try again' };
+    case 'church_limit':
+      return { status: 429, error: 'Too many invitations this hour. Try again later' };
+    default:
+      return { status: 500, error: 'Could not check recent invitations' };
+  }
+}
+
+// May a caller with these roles resend at all? Same people who may invite.
+export function canResend(callerRoles: AppRole[]): boolean {
+  return INVITER_ROLES.some((r) => callerRoles.includes(r));
+}
