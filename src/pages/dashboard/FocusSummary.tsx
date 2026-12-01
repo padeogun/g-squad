@@ -134,11 +134,11 @@ function AreaCard({ c }: { c: FocusCardModel }) {
           </div>
         ))}
       </div>
-      {/* 6. Counted rows, one line each, on a fixed rhythm */}
+      {/* 6. Counted rows on a 40px rhythm (one line at normal size) */}
       <dl className="app-focus-rows">
         {c.rows.map((r) => (
           <div key={r.label}>
-            <dt title={r.label}>{r.label}</dt>
+            <dt>{r.label}</dt>
             <dd className={r.muted ? 'is-muted' : undefined}>{r.value}</dd>
           </div>
         ))}

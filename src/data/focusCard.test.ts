@@ -70,7 +70,7 @@ describe('buildFocusCards', () => {
   });
 
   it('mutes zeros and not other counts', () => {
-    expect(cards[2].rows.find((r) => r.label === 'Birthdays and anniversaries')).toEqual({ label: 'Birthdays and anniversaries', value: '1', muted: false });
+    expect(cards[2].rows.find((r) => r.label === 'Opted in to celebrations')).toEqual({ label: 'Opted in to celebrations', value: '1', muted: false });
     expect(cards[3].rows.every((r) => r.muted)).toBe(true);
   });
 

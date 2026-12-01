@@ -102,8 +102,8 @@ function areaMeasures(area: FocusArea, s: FocusSummary): { measures: FocusMeasur
       add(ofTotal('Members with a one-to-one', g.one_to_ones, g.members, 'No members yet'));
       rows.push(
         count('Check-ins open', g.open_checkins),
-        count('Birthdays and anniversaries', g.celebrations_opted_in),
-        count('Prayer and care follow-ups', o.care_followups),
+        count('Opted in to celebrations', g.celebrations_opted_in),
+        count('Care and prayer at events', o.care_followups),
       );
       break;
     case 'soul_winning':
