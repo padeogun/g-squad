@@ -5,6 +5,7 @@
 // -------------------------------------------------------------------------------------
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
+import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 
 interface AuthState {
@@ -19,6 +20,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     // Read the session already stored in this browser, if any.
@@ -28,12 +30,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     // Follow sign-in, sign-out and token refresh from here on.
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      // SECURITY REVIEW 36 Q03: drop every cached result when the session ends (sign-out here,
+      // in another tab, or expiry), so the next person on this browser never sees the last
+      // leader's names, roles or lists, even for a moment. Some lists are not keyed by user.
+      if (event === 'SIGNED_OUT') queryClient.clear();
       setSession(next);
       setLoading(false);
     });
     return () => sub.subscription.unsubscribe();
-  }, []);
+  }, [queryClient]);
 
   const value = useMemo<AuthState>(
     () => ({
