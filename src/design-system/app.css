@@ -261,9 +261,38 @@
 .app-focus-help dl { margin: var(--space-2) 0 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .app-focus-help dt { font-weight: 600; }
 .app-focus-help dd { margin: 0; }
-.app-focus-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-4); }
-.app-focus-area { border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); min-width: 0; }
-.app-focus-area h4 { margin: 0 0 var(--space-2); }
+/* Four focus areas cards (design of 1 Dec 2026). Each card spans seven rows of the parent grid
+   and takes them as a subgrid, so headers, headlines, counts, bars, rows and footers line up
+   across cards. Progress slots and count rows share a 40px minimum so row N matches row N; they may grow
+   (never clip) under zoom or large text, where readability beats alignment (review 38, F01). */
+.app-focus-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-5) var(--space-5); align-items: stretch; }
+.app-focus-card { display: grid; grid-row: span 7; grid-template-rows: subgrid; row-gap: var(--space-4); padding: var(--space-6); background: var(--surface-raised); border: 1px solid var(--line); border-radius: var(--radius-lg); min-width: 0; }
+.app-focus-card-head { display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.app-focus-card-head h4 { margin: 0; font: 700 18px/24px var(--font-display); color: var(--ink); }
+.app-focus-icon { flex: none; width: var(--control-height); height: var(--control-height); border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; color: var(--on-lime); }
+.app-focus-discipleship .app-focus-icon { background: var(--data-1); color: var(--on-navy); }
+.app-focus-assimilation .app-focus-icon { background: var(--data-2); }
+.app-focus-pastoral_care .app-focus-icon { background: var(--data-3); }
+.app-focus-soul_winning .app-focus-icon { background: var(--data-4); }
+.app-focus-eyebrow { display: block; font: 700 11px/16px var(--font-display); letter-spacing: 0.14em; text-transform: uppercase; color: var(--link); }
+.app-focus-short { margin: 0; font-size: 13px; line-height: 18px; color: var(--ink-muted); }
+.app-focus-hero { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-3); padding-bottom: var(--space-4); border-bottom: 1px solid var(--line); }
+.app-focus-hero > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.app-focus-big { font: 700 34px/38px var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); }
+.app-focus-big-label { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-muted); }
+.app-focus-pair { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.app-focus-pair > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-tint); }
+.app-focus-pair dd { margin: 0; font: 700 20px/24px var(--font-display); font-variant-numeric: tabular-nums; color: var(--ink); }
+.app-focus-pair dt { font-size: 12px; line-height: 16px; color: var(--ink-muted); }
+.app-focus-measures { display: flex; flex-direction: column; gap: var(--space-2); }
+.app-focus-group { height: 16px; font: 500 12px/16px var(--font-sans); letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-muted); }
+.app-focus-measure { min-height: 40px; display: flex; flex-direction: column; justify-content: center; }
+.app-focus-rows { margin: 0; display: flex; flex-direction: column; align-self: start; }
+.app-focus-rows > div { box-sizing: border-box; min-height: 40px; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); border-top: 1px solid var(--line); }
+.app-focus-rows dt { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.app-focus-rows dd { flex: none; margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
+.app-focus-rows dd.is-muted { color: var(--ink-muted); }
+.app-focus-source { align-self: end; margin: 0; padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: 12px; line-height: 16px; color: var(--ink-muted); }
 .app-focus-counts { margin: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .app-focus-counts > div { display: flex; justify-content: space-between; gap: var(--space-3); font-size: 14px; line-height: 20px; }
 .app-focus-counts dt { color: var(--ink-muted); min-width: 0; }

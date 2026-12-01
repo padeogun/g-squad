@@ -4,26 +4,30 @@
 // they achieved it, members growing in it (one-to-ones), teams that talked it through, and what
 // the app already knows about the G-Squad in that area. No names. Read by the roles that read
 // the monthly report (it carries baptism counts, as that report does); the database checks.
+//
+// Design (1 Dec 2026, TEC Design System): one card per area, each with an icon tile, the
+// headline "events aiming at it" with a worded rating chip, two shared counts, the area's own
+// measures ("x of y" as lime progress bars) and a line saying where the numbers come from.
+// Cards share seven rows through CSS subgrid (app.css .app-focus-card) so every section lines
+// up across cards; the row content and short labels come from data/focusCard.ts.
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import {
-  FOCUS_AREAS,
   previousQuarter,
   quarterName,
   quarterOf,
-  ratingSpread,
   SUMMARY_READERS,
   useFocusSummary,
   type FocusArea,
-  type FocusSummary,
 } from '../../data/focus';
+import { buildFocusCards, type FocusCardModel } from '../../data/focusCard';
 
-const { Card, Notice, Segmented } = TEC;
+const { Card, Chip, Notice, Progress, Segmented } = TEC;
 
 export function FocusSummaryCard() {
   const me = useMe();
@@ -45,90 +49,102 @@ export function FocusSummaryCard() {
       {summary.error && <Notice tone="danger">{friendlyError(summary.error)}</Notice>}
       {summary.isPending && <p style={{ margin: 0 }}>Loading…</p>}
       {summary.data && (
-        <div className="app-focus-grid">
-          {FOCUS_AREAS.map((a) => (
-            <Area key={a.key} name={a.name} area={a.key} s={summary.data} />
+        <div className="app-focus-cards">
+          {buildFocusCards(summary.data).map((c) => (
+            <AreaCard key={c.key} c={c} />
           ))}
         </div>
       )}
+      <p className="type-caption" style={{ margin: 0 }}>
+        Ratings come from each event&rsquo;s closing review on a 0&ndash;4 scale (Not achieved, A little, Partly, Mostly, Fully). Soul winning is
+        counted, never named.
+      </p>
     </Card>
   );
 }
 
-// What the G-Squad already shows in each area, besides events (all counts).
-function markers(area: FocusArea, s: FocusSummary): Array<[string, string | number]> {
-  const g = s.gsquad;
-  const o = s.outcomes;
-  switch (area) {
-    case 'discipleship':
-      return [
-        ['Signed up for a next step at events', o.next_step_signups],
-        ['Members in TECi', `${g.in_teci} of ${g.members}`],
-        ['Water baptisms', g.water_baptisms],
-        ['Holy Spirit baptisms', g.spirit_baptisms],
-        ['Discipleship courses completed', g.discipleship_courses],
-        ['Members discipling one another', g.discipling],
-        ['Leadership training completed', g.leadership_courses],
-        ['Apprentices beside a leader', g.apprentices],
-      ];
-    case 'assimilation':
-      return [
-        ['Guests contacted within 48 hours', `${o.guests_contacted_48h} of ${o.first_time_guests}`],
-        ['Guests connected to a community', o.connected_to_community],
-        ['Members in a Greatness Community', `${g.in_community} of ${g.members}`],
-        ['New members with a buddy', `${g.new_with_buddy} of ${g.new_members}`],
-        ['30-day and 90-day conversations held', `${g.day_30_held} and ${g.day_90_held}`],
-        ['Values in Action recognitions', g.recognitions],
-      ];
-    case 'pastoral_care':
-      return [
-        ['Members with a one-to-one', `${g.one_to_ones} of ${g.members}`],
-        ['Check-ins open', g.open_checkins],
-        ['Celebrating birthdays and anniversaries', g.celebrations_opted_in],
-        ['Prayer or care follow-ups at events', o.care_followups],
-      ];
-    case 'soul_winning':
-      return [
-        ['First-time guests at events', o.first_time_guests],
-        ['Decisions for Christ', o.decisions_for_christ],
-      ];
-  }
-}
+// Each area's icon: 2px stroke on a 24px grid like the TEC Icon set, which has no
+// subject icons for these areas. Decorative: the card title names the area.
+const AREA_ICON: Record<FocusArea, ReactNode> = {
+  discipleship: (
+    <>
+      <path d="M12 21v-8" />
+      <path d="M12 13c0-4 3-6 7-6 0 4-3 6-7 6z" />
+      <path d="M12 11c0-3-2-5-7-5 0 3 2 5 7 5z" />
+    </>
+  ),
+  assimilation: (
+    <>
+      <path d="M3 11l9-7 9 7" />
+      <path d="M5 10v10h14V10" />
+      <path d="M10 20v-5h4v5" />
+    </>
+  ),
+  pastoral_care: <path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" />,
+  soul_winning: <path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 1 1 2 2 3 2 0-2-1-4 0-6z" />,
+};
 
-function Area({ name, area, s }: { name: string; area: FocusArea; s: FocusSummary }) {
-  const a = s.areas.find((x) => x.area === area);
-  if (!a) return null;
-  const spread = ratingSpread(a.rating_counts);
+// One focus area. The seven direct children are the seven shared rows; keep them in this
+// order and keep the count of them at seven, or the cards stop lining up.
+function AreaCard({ c }: { c: FocusCardModel }) {
+  const headingId = `focus-${c.key}`;
   return (
-    <section className="app-focus-area" aria-label={name}>
-      <h4>{name}</h4>
-      <dl className="app-focus-counts">
+    <section className={`app-focus-card app-focus-${c.key}`} aria-labelledby={headingId}>
+      {/* 1. Icon tile, eyebrow and title */}
+      <div className="app-focus-card-head">
+        <span className="app-focus-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            {AREA_ICON[c.key]}
+          </svg>
+        </span>
         <div>
-          <dt>Events aiming at it</dt>
-          <dd>
-            {a.events_aimed}
-            {a.events_primary > 0 && <span className="type-caption"> ({a.events_primary} primary)</span>}
-          </dd>
+          <span className="app-focus-eyebrow">Focus area {c.number}</span>
+          <h4 id={headingId}>{c.name}</h4>
         </div>
+      </div>
+      {/* 2. TEC's one-line description */}
+      <p className="app-focus-short">{c.short}</p>
+      {/* 3. Headline: events aiming at it, and how far they achieved it (in words) */}
+      <div className="app-focus-hero">
         <div>
-          <dt>Rated mostly or fully</dt>
-          <dd>{spread.rated === 0 ? 'None rated yet' : `${spread.mostlyOrMore} of ${spread.rated}`}</dd>
+          <span className="app-focus-big">{c.eventsAimed}</span>
+          <span className="app-focus-big-label">
+            Events aiming at it{c.eventsPrimary > 0 && ` (${c.eventsPrimary} primary)`}
+          </span>
         </div>
+        <Chip tone={c.rated.tone}>{c.rated.text}</Chip>
+      </div>
+      {/* 4. Two counts every area shares */}
+      <dl className="app-focus-pair">
         <div>
+          <dd>{c.growing}</dd>
           <dt>Members growing in it</dt>
-          <dd>{a.members_growing}</dd>
         </div>
         <div>
+          <dd>{c.teams}</dd>
           <dt>Teams that talked it through</dt>
-          <dd>{a.teams_talked}</dd>
         </div>
-        {markers(area, s).map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
+      </dl>
+      {/* 5. Group title and "x of y" progress bars, each in a fixed-height slot */}
+      <div className="app-focus-measures">
+        <span className="app-focus-group">{c.groupTitle}</span>
+        {c.measures.map((m) => (
+          <div key={m.label} className="app-focus-measure">
+            <Progress label={m.label} value={m.value} max={m.max} />
+          </div>
+        ))}
+      </div>
+      {/* 6. Counted rows on a 40px rhythm (one line at normal size) */}
+      <dl className="app-focus-rows">
+        {c.rows.map((r) => (
+          <div key={r.label}>
+            <dt>{r.label}</dt>
+            <dd className={r.muted ? 'is-muted' : undefined}>{r.value}</dd>
           </div>
         ))}
       </dl>
+      {/* 7. Where the numbers come from */}
+      <p className="app-focus-source">{c.source}</p>
     </section>
   );
 }
