@@ -1590,3 +1590,23 @@ Separately, "Deploy database" failed on main because the `SUPABASE_ACCESS_TOKEN`
 | W04 | Low | The guard tests did not check main-only, the environment, read-only rights, `persist-credentials` or a single use of the token. | Tested now. | `security-guards.test.ts` |
 | W05 | Low | Template and `config.toml` comments named the deleted workflow; no log entry. | Updated; this entry. | templates, `config.toml` |
 | W06 | Info | The integration ignores seed files on the live project and is outside the workflows' concurrency group. | Seed already applied; the README says to run `seed.sql` by hand on a new project. Avoid running Sample data straight after a merge. | — |
+
+## Security review 36 — My profile and signed-in roles (1 Dec 2026)
+
+**Date:** 1 Dec 2026. **Scope:** uncommitted changes on `profile-who-and-role` against main: the top bar shows the signed-in leader's name and a role summary, linking to a new read-only `/profile` page (sign-in email and active roles with team or purpose names). Files: `src/data/profile.ts`, `profile.test.ts`, `src/pages/Profile.tsx`, `AppShell.tsx`, `router.tsx`, `app.css`. No database changes. **Reviewer:** an independent AI review agent that did not write the change; it read the diff, the queries and the RLS they rely on. Fixes are marked `SECURITY REVIEW 36` with the finding number. Nothing was run against Supabase.
+
+**Checked and found sound:**
+- Data comes only from existing queries: `useMe` (own `app_users` row and own active `role_assignments`, RLS `roles_read` limits to `user_id = auth.uid()` unless the reader manages roles, and the query filters on the own id anyway) and the church-wide `units` and `purposes` names. The email is the session's own, from Supabase Auth. No other leader's data is shown.
+- The roles shown match what the database honours: the same `is_active` filter as `app.has_role`, and a switched-off account reads no rows (`app.current_church_id()` is null), so it gets the "No G-Squad account" screen, not a list of dead roles. Display only; every decision stays with RLS.
+- All values are rendered as React text; no `dangerouslySetInnerHTML`, no ids shown when a name is missing.
+- `onNavClick` widened from `HTMLDivElement` to `HTMLElement`: type only. The new link's `href` is the fixed `/profile`; the handler still refuses other origins and modified clicks and navigates to the pathname only, so there is no open redirect.
+- No secrets or keys added. CSS uses tokens only (`--ink`, `--ink-muted`, `--space-*`, `--control-height`); no raw colour values.
+- The top bar is hidden in print (`.app-topbar` in the print rule), so name and roles never appear on printed rotas or reports. The link is a plain `<a>`, keeps the browser's focus ring, and adds an underline on `:focus-visible`; its height is at least `--control-height` for touch.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| Q01 | Low | **"No role yet" could be shown to a leader who has roles:** while the account was loading the top bar said "No role yet", and if the load failed My profile said the account had no active role. | The top bar shows the summary only once the account has loaded; My profile shows "Roles not loaded" with the error instead. | `AppShell.tsx`, `Profile.tsx` |
+| Q02 | Info | A team or purpose role shows without its name until units and purposes load (e.g. "Purpose Head" for a moment, which could read as church-wide). | Accepted: brief, and the name follows; never an id. | — |
+| Q03 | Info | Pre-existing: sign-out does not clear the query cache, and the reference lists (`['ref', …]`) are not keyed by user, so a second person signing in on the same browser could briefly see the first church's team names. The new top bar reads these lists on every page. | Fixed in the same change: `AuthProvider` clears the whole query cache on the `SIGNED_OUT` event (sign-out, another tab, or expiry). | `AuthProvider.tsx` |
+
+**Checks:** `npm run check` passes (lint, 248 unit tests, build). No database change, so `npm run db:test` was not needed for this slice.

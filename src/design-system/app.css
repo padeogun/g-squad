@@ -14,6 +14,16 @@
 /* Top bar inside the content: page title on the left, the signed-in user on the right. */
 .app-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
 .app-user { display: flex; align-items: center; gap: var(--space-3); color: var(--ink-muted); }
+/* Signed-in name over the role summary; links to My profile (1 Dec 2026). */
+.app-user-link { display: flex; flex-direction: column; align-items: flex-end; min-height: var(--control-height); justify-content: center; color: inherit; text-decoration: none; }
+.app-user-link:hover .app-user-name, .app-user-link:focus-visible .app-user-name { text-decoration: underline; }
+.app-user-name { font-weight: 600; color: var(--ink); }
+/* My profile: label/value pairs and one line per role. */
+.app-profile { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: 0; }
+.app-profile dt { color: var(--ink-muted); }
+.app-profile dd { margin: 0; overflow-wrap: anywhere; }
+.app-profile-roles { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-2); }
+.app-profile-roles li { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 
 /* Phones: a navy bar with a Menu button; the sidebar opens full width beneath it. */
 @media (max-width: 860px) {

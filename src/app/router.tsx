@@ -11,6 +11,7 @@ import { Home } from '../pages/Home';
 import { ComingSoon } from '../pages/ComingSoon';
 import { NotFound } from '../pages/NotFound';
 import { Leaders } from '../pages/admin/Leaders';
+import { Profile } from '../pages/Profile';
 import { ReferenceForms } from '../pages/admin/ReferenceForms';
 import { ReferenceForm } from '../pages/admin/ReferenceForm';
 import { Members } from '../pages/people/Members';
@@ -51,6 +52,7 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: <Home /> },
+          { path: '/profile', element: <Profile /> },
           { path: '/admin/leaders', element: <Leaders /> },
           { path: '/admin', element: <ReferenceForms /> },
           { path: '/members', element: <Members /> },

@@ -9,6 +9,8 @@ import { TEC, tecMark } from '../design-system';
 import { useAuth } from '../auth/AuthProvider';
 import { useMe } from '../auth/useMe';
 import { navFor } from './navigation';
+import { byId, usePurposes, useUnits } from '../data/reference';
+import { roleLines, roleSummary } from '../data/profile';
 
 const { SideNav, Button, Notice, Card } = TEC;
 
@@ -23,6 +25,11 @@ export function AppShell() {
     label: g.label,
     items: g.items.map((i) => ({ label: i.label, href: i.path, current: i.path === location.pathname })),
   }));
+
+  // The signed-in leader's roles in plain words, most senior first, for the top bar.
+  const units = useUnits();
+  const purposes = usePurposes();
+  const myRoles = roleLines(me.data?.roles, byId(units.data), byId(purposes.data));
 
   // Phones: the sidebar is folded away behind a Menu button (always shown on desktop).
   const [menuOpen, setMenuOpen] = useState(false);
@@ -49,7 +56,7 @@ export function AppShell() {
 
   // Route same-origin link clicks through the router; leave modified clicks
   // (new tab, new window) and external links to the browser.
-  function onNavClick(e: MouseEvent<HTMLDivElement>) {
+  function onNavClick(e: MouseEvent<HTMLElement>) {
     const link = (e.target as HTMLElement).closest('a');
     if (!link || e.defaultPrevented || e.button !== 0) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -87,7 +94,13 @@ export function AppShell() {
           <div className="app-topbar">
             <span />
             <div className="app-user">
-              <span className="type-caption">{me.data?.displayName ?? session?.user.email}</span>
+              {/* Who is signed in, and as what (request of 1 Dec 2026). Links to My profile. */}
+              <a className="app-user-link" href="/profile" onClick={onNavClick}>
+                <span className="app-user-name">{me.data?.displayName ?? session?.user.email}</span>
+                {/* SECURITY REVIEW 36 Q01: only once the account has loaded, so a slow or failed
+                    load never claims "No role yet" for a leader who has roles. */}
+                <span className="type-caption">{me.data ? roleSummary(myRoles) : ''}</span>
+              </a>
               <Button variant="quiet" size="sm" onClick={() => void signOut()}>
                 Sign out
               </Button>
