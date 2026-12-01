@@ -26,6 +26,11 @@ create table if not exists auth.users (
   id    uuid primary key,
   email text
 );
+-- Invitation state, as on Supabase (migration 40 reads these). Test users are created
+-- unconfirmed; tests confirm the ones they need.
+alter table auth.users add column if not exists invited_at timestamptz;
+alter table auth.users add column if not exists email_confirmed_at timestamptz;
+alter table auth.users add column if not exists last_sign_in_at timestamptz;
 
 -- Same logic as Supabase's auth.uid(): the "sub" claim of the request's JWT.
 create or replace function auth.uid() returns uuid

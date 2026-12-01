@@ -3,6 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   bodyTooLarge,
+  canResend,
+  claimRefusal,
+  isResend,
+  resendTooSoon,
+  RESEND_GAP_MS,
+  validateResend,
   checkGrants,
   corsHeaders,
   defaultOrigins,
@@ -146,5 +152,51 @@ describe('security review 6', () => {
     expect(invitesPerHour('0')).toBe(20);
     expect(invitesPerHour('100000')).toBe(20);
     expect(invitesPerHour('2.5')).toBe(20);
+  });
+});
+
+// Resend mode (migration 40): a fresh link for a leader who hasn't accepted.
+
+describe('resend mode', () => {
+  const id = '3b3a3423-9e86-493e-a984-7959ac4f552b';
+
+  it('is chosen only by a body carrying resend_user_id', () => {
+    expect(isResend({ resend_user_id: id })).toBe(true);
+    expect(isResend({ email: 'a@b.co', display_name: 'A', roles: [] })).toBe(false);
+    expect(isResend(null)).toBe(false);
+  });
+
+  it('takes exactly one valid id and nothing else', () => {
+    expect(validateResend({ resend_user_id: id.toUpperCase() })).toEqual({ ok: true, userId: id });
+    expect(validateResend({ resend_user_id: 'not-an-id' }).ok).toBe(false);
+    // An email in the request is refused: the address always comes from Supabase Auth.
+    expect(validateResend({ resend_user_id: id, email: 'someone@else.org' }).ok).toBe(false);
+  });
+
+  it('allows one resend a minute per leader', () => {
+    const now = Date.parse('2026-12-01T19:00:00Z');
+    expect(resendTooSoon(new Date(now - 10_000).toISOString(), now)).toBe(true);
+    expect(resendTooSoon(new Date(now - RESEND_GAP_MS).toISOString(), now)).toBe(false);
+    expect(resendTooSoon(null, now)).toBe(false);
+  });
+
+  it('is open to the same people who may invite', () => {
+    expect(canResend(['operations_lead'])).toBe(true);
+    expect(canResend(['resident_pastor'])).toBe(true);
+    expect(canResend(['unit_lead', 'purpose_head'])).toBe(false);
+  });
+});
+
+// SECURITY REVIEW 37 X01: only 'ok' from claim_invitation_email lets an email go.
+describe('security review 37', () => {
+  it('sends only when the church budget says ok', () => {
+    expect(claimRefusal('ok')).toBeNull();
+    expect(claimRefusal('church_limit')?.status).toBe(429);
+    expect(claimRefusal('too_soon')?.status).toBe(429);
+    expect(claimRefusal('not_pending')?.status).toBe(409);
+    expect(claimRefusal('not_allowed')?.status).toBe(403);
+    // Anything unexpected (null, an unknown word) refuses too.
+    expect(claimRefusal(null)?.status).toBe(500);
+    expect(claimRefusal('OK')?.status).toBe(500);
   });
 });

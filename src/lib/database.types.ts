@@ -1998,6 +1998,9 @@ isOneToOne: false
 "church_dashboard":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"claim_invitation_email":
+{ Args: { "p_limit": number,"p_user": string }; Returns: string
+                           },
 "create_member":
 { Args: { "p_church_role"?: string,"p_faith"?: Json,"p_is_team_leader"?: boolean,"p_leadership_stage"?: string,"p_person": Json,"p_unit": string }; Returns: string
                            },
@@ -2143,6 +2146,11 @@ isOneToOne: false
                            },
 "peek_email_link":
 { Args: { "p_token": string }; Returns: Json
+                           },
+"pending_invitations":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "invited_at": string,"user_id": string
+            }[]
                            },
 "person_engagement":
 { Args: { "p_person": string,"p_quarter"?: string }; Returns: Json
