@@ -10,8 +10,12 @@
 //                  count in leaders' load with their own limit (flag, never block).
 // The database decides who may do what; these cards only offer it.
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { TEC } from '../../design-system';
+import { useActions } from '../../data/projects';
+import { useMilestones } from '../../data/programmes';
+import { dueLabel, tasksFor, whatsappText, type CommitteeTask } from '../../data/committeeTasks';
 import { friendlyError } from '../../data/errors';
 import type { Project as ProjectRow } from '../../data/projects';
 import { usePeopleNames } from '../../data/people';
@@ -106,6 +110,29 @@ export function CommitteeCard({ p, canManage }: { p: ProjectRow; canManage: bool
     return x ? `${x.first_name} ${x.surname}` : 'A G-Squad member';
   };
   const taken = new Set((seats.data ?? []).map((s) => s.person_id));
+  // Migration 43: each member's tasks (action points and milestones given to them), for the
+  // project's managers to copy into WhatsApp or print. Members never sign in.
+  const actions = useActions(p.id);
+  const milestones = useMilestones(p.id);
+  const [today] = useState(todayIso);
+  const [copied, setCopied] = useState('');
+  const [copyText, setCopyText] = useState<{ id: string; text: string } | null>(null);
+  // SECURITY REVIEW 43 E05: `at` keys the sheet, so each Print opens the dialog again even where
+  // the browser never sends afterprint (the sheet would otherwise stay mounted and not reprint).
+  const [printing, setPrinting] = useState<{ name: string; tasks: CommitteeTask[]; at: number } | null>(null);
+  const tasksOf = (personId: string) => tasksFor(personId, actions.data ?? [], milestones.data ?? []);
+  async function copyFor(personId: string) {
+    const text = whatsappText(p.name, nameOf(personId), tasksOf(personId), today);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyText(null);
+      setCopied(personId);
+    } catch {
+      // No clipboard (older browser or blocked): show the text to select and copy by hand.
+      setCopied('');
+      setCopyText({ id: personId, text });
+    }
+  }
   if (!canManage && (seats.data ?? []).length === 0) return null;
   return (
     <Card title="Planning committee">
@@ -120,7 +147,18 @@ export function CommitteeCard({ p, canManage }: { p: ProjectRow; canManage: bool
               <span>
                 {nameOf(s.person_id)}
                 {s.role ? <span className="type-caption"> · {s.role}</span> : null}
+                <span className="type-caption"> · {openTasks(tasksOf(s.person_id))}</span>
               </span>
+              {canManage && (
+                <span className="tec-row app-actions app-no-print">
+                  <Button size="sm" variant="secondary" onClick={() => void copyFor(s.person_id)}>
+                    {copied === s.person_id ? 'Copied' : 'Copy for WhatsApp'}
+                  </Button>
+                  <Button size="sm" variant="quiet" onClick={() => setPrinting({ name: nameOf(s.person_id), tasks: tasksOf(s.person_id), at: Date.now() })}>
+                    Print
+                  </Button>
+                </span>
+              )}
               {canManage && open && (
                 <Button
                   size="sm"
@@ -136,6 +174,13 @@ export function CommitteeCard({ p, canManage }: { p: ProjectRow; canManage: bool
           ))}
         </ul>
       )}
+      {copyText && (
+        <label className="tec-field" htmlFor="committee-copy">
+          <span>Select this message and copy it</span>
+          <textarea id="committee-copy" className="tec-input app-textarea" rows={6} readOnly value={copyText.text} onFocus={(e) => e.target.select()} />
+        </label>
+      )}
+      {printing && <PrintSheet key={printing.at} project={p.name} member={printing.name} tasks={printing.tasks} today={today} onDone={() => setPrinting(null)} />}
       {canManage && open && (
         <div className="app-form">
           <div className="tec-fields">
@@ -180,5 +225,70 @@ export function CommitteeCard({ p, canManage }: { p: ProjectRow; canManage: bool
       )}
       {(add.error || remove.error) && <Notice tone="danger">{friendlyError(add.error ?? remove.error)}</Notice>}
     </Card>
+  );
+}
+
+// "2 open tasks" / "No tasks".
+function openTasks(tasks: CommitteeTask[]): string {
+  const n = tasks.filter((t) => !t.done).length;
+  if (tasks.length === 0) return 'No tasks';
+  return n === 1 ? '1 open task' : `${n} open tasks`;
+}
+
+// Migration 43: one member's task list on its own printed page. Rendered outside the app, and
+// the app is hidden while printing (body.app-printing-sheet), so only this sheet prints.
+function PrintSheet({ project, member, tasks, today, onDone }: { project: string; member: string; tasks: CommitteeTask[]; today: string; onDone: () => void }) {
+  // Print once when the sheet opens. onDone is read through a ref so a re-render of the card
+  // (e.g. a background refresh) never opens the print dialog again.
+  const onDoneRef = useRef(onDone);
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
+  useEffect(() => {
+    document.body.classList.add('app-printing-sheet');
+    const done = () => {
+      document.body.classList.remove('app-printing-sheet');
+      onDoneRef.current();
+    };
+    window.addEventListener('afterprint', done, { once: true });
+    const t = window.setTimeout(() => window.print(), 50);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('afterprint', done);
+      document.body.classList.remove('app-printing-sheet');
+    };
+  }, []);
+  return createPortal(
+    <div className="app-print-sheet type-body">
+      {/* Type comes from the design system's classes (no raw sizes). */}
+      <h1 className="type-heading">{project}</h1>
+      <p>Tasks for {member} · printed {dueLabel(today)}</p>
+      {tasks.length === 0 ? (
+        <p>No tasks.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Done</th>
+              <th scope="col">Task</th>
+              <th scope="col">Due</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tasks.map((t, i) => (
+              <tr key={i}>
+                <td>{t.done ? '✓' : '☐'}</td>
+                <td>
+                  {t.title}
+                  {t.kind === 'milestone' ? ' (milestone)' : ''}
+                </td>
+                <td>{t.due_on ? `${dueLabel(t.due_on)}${!t.done && t.due_on < today ? ', overdue' : ''}` : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>,
+    document.body,
   );
 }

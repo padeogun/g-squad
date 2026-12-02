@@ -5873,6 +5873,104 @@ update public.church_settings set newsletter_send_hour = 9;
 reset role;
 select test.login('');
 
+-- ---------- 43. tasks for committee members (2 Dec 2026) -------------------------------
+-- A draft event and a draft goal-based project of team A1, owned by its Team Lead (ul_a).
+-- pX (team A2, led by ul_b) and pN sit on both committees; pM sits on neither.
+select test.login('ul_a'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Committee test event', now() + interval '2 months', now() + interval '2 months 3 hours')
+  returning id into v;
+  perform set_config('test.ev43', v::text, false);
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, is_goal)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'Committee test plan', now() + interval '1 month', now() + interval '6 months', true)
+  returning id into v;
+  perform set_config('test.gp43', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('ev43', current_setting('test.ev43')::uuid), ('gp43', current_setting('test.gp43')::uuid);
+-- Seated by a system change: ul_a may only seat people they can read, and pX is in A2.
+insert into public.project_committee_members (church_id, project_id, person_id) values
+  (test.id('churchA'), test.id('ev43'), test.id('pX')), (test.id('churchA'), test.id('gp43'), test.id('pX')),
+  (test.id('churchA'), test.id('ev43'), test.id('pN'));
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.event_plan_actions (project_id, section_no, description, person_id) values (%L, 2, 'Book the hall', %L)$q$,
+                         test.id('ev43'), test.id('pX')),
+                  'M43: an action point is given to a committee member');
+select test.throws(format($q$insert into public.event_plan_actions (project_id, section_no, description, person_id) values (%L, 2, 'Not on it', %L)$q$,
+                          test.id('ev43'), test.id('pM')),
+                   'M43: ... but only to a member of that project''s committee');
+select test.throws(format($q$insert into public.event_plan_actions (project_id, section_no, description, owner_user_id, person_id) values (%L, 2, 'Both', %L, %L)$q$,
+                          test.id('ev43'), test.id('ul_a'), test.id('pX')),
+                   'M43: ... never to a leader and a member at once');
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, person_id) values (%L, 'Quotes in', current_date + 30, %L)$q$,
+                         test.id('gp43'), test.id('pX')),
+                  'M43: a milestone is given to a committee member');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on, person_id) values (%L, 'Not on it', current_date + 30, %L)$q$,
+                          test.id('gp43'), test.id('pM')),
+                   'M43: ... but only to a member of that project''s committee');
+reset role;
+-- The member's Team Lead (ul_b leads A2) ticks for them, and changes nothing else.
+select test.login('ul_b'); set role authenticated;
+select test.lives(format($q$update public.event_plan_actions set status = 'done' where project_id = %L and person_id = %L$q$, test.id('ev43'), test.id('pX')),
+                  'M43: the member''s Team Lead marks their action point done');
+select test.ok((select status = 'done' from public.event_plan_actions where project_id = test.id('ev43') and person_id = test.id('pX')),
+               'M43: ... and it is done');
+select test.throws(format($q$update public.event_plan_actions set description = 'Changed' where project_id = %L and person_id = %L$q$, test.id('ev43'), test.id('pX')),
+                   'M43: ... but cannot reword it');
+select test.lives(format($q$update public.project_milestones set done_on = current_date where project_id = %L and person_id = %L$q$, test.id('gp43'), test.id('pX')),
+                  'M43: the member''s Team Lead marks their milestone met');
+select test.throws(format($q$update public.project_milestones set title = 'Easier' where project_id = %L and person_id = %L$q$, test.id('gp43'), test.id('pX')),
+                   'M43: ... but cannot reword it');
+reset role;
+-- Someone with no link to the member changes nothing (row-level security hides the row).
+select test.login('teci'); set role authenticated;
+update public.event_plan_actions set status = 'open' where project_id = test.id('ev43') and person_id = test.id('pX');
+update public.project_milestones set done_on = null where project_id = test.id('gp43') and person_id = test.id('pX');
+reset role; select test.login('');
+select test.ok((select status = 'done' from public.event_plan_actions where project_id = test.id('ev43') and person_id = test.id('pX'))
+               and (select done_on is not null from public.project_milestones where project_id = test.id('gp43') and person_id = test.id('pX')),
+               'M43: a leader with no link to the member cannot tick their tasks');
+-- Who does the work may change after approval; the plan may not.
+update public.projects set status = 'approved' where id = test.id('gp43');
+insert into public.project_committee_members (project_id, person_id, church_id) values (test.id('gp43'), test.id('pN'), test.id('churchA'));
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.project_milestones set person_id = %L where project_id = %L$q$, test.id('pN'), test.id('gp43')),
+                  'M43: an approved plan''s milestone can go to another committee member');
+select test.throws(format($q$update public.project_milestones set title = 'Changed' where project_id = %L$q$, test.id('gp43')),
+                   'M43: ... while the plan itself stays fixed');
+-- Leaving the committee clears the member's tasks on that project.
+select test.lives(format($q$delete from public.project_committee_members where project_id = %L and person_id = %L$q$, test.id('gp43'), test.id('pN')),
+                  'M43: a member leaves the committee of an approved plan');
+select test.lives(format($q$delete from public.project_committee_members where project_id = %L and person_id = %L$q$, test.id('ev43'), test.id('pX')),
+                  'M43: ... and of the event');
+reset role; select test.login('');
+select test.ok((select person_id is null from public.project_milestones where project_id = test.id('gp43'))
+               and (select person_id is null from public.event_plan_actions where project_id = test.id('ev43') and description = 'Book the hall'),
+               'M43: their tasks on those projects are no longer assigned');
+-- A closed plan: its member is anonymised, and the assignment still clears (anonymising works).
+-- (pX is still on the plan's committee.)
+update public.project_milestones set person_id = test.id('pX') where project_id = test.id('gp43');
+update public.projects set status = 'done' where id = test.id('gp43');
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$delete from public.project_committee_members where project_id = %L and person_id = %L$q$, test.id('gp43'), test.id('pX')),
+                  'M43: a seat on a closed plan can still be cleared (e.g. when anonymising)');
+reset role; select test.login('');
+select test.ok((select person_id is null from public.project_milestones where project_id = test.id('gp43')),
+               'M43: ... and the closed plan''s milestone is no longer assigned');
+-- SECURITY REVIEW 43 E02: a member's subject-access export lists the tasks given to them.
+insert into public.event_plan_actions (church_id, project_id, section_no, description, person_id)
+values (test.id('churchA'), test.id('ev43'), 3, 'Print the programmes', test.id('pN'));
+select test.login('ops'); set role authenticated;
+select test.ok((select public.export_person(test.id('pN')) -> 'committee_tasks' @> '[{"task": "Print the programmes", "status": "open"}]'::jsonb),
+               'SR43 E02: export_person includes the tasks given to the member');
+reset role; select test.login('');
+-- SECURITY REVIEW 43 E03: the clearing test is for the guards only, not for signed-in callers.
+select test.ok(not has_function_privilege('authenticated', 'app.committee_assignment_cleared(uuid, uuid, uuid, jsonb, jsonb)', 'execute'),
+               'SR43 E03: a signed-in caller cannot call app.committee_assignment_cleared');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

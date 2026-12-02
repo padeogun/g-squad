@@ -12,6 +12,8 @@ import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useLeaders } from '../../data/reference';
 import { usePeopleNames } from '../../data/people';
+import { useCommittee } from '../../data/attendance';
+import { useLedPeople } from '../../data/committeeTasks';
 import { shortDate, todayIso } from '../../data/sundays';
 import {
   budgetButtons,
@@ -338,8 +340,14 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
 function ActionPoints({ section, projectId, canManage, items }: { section: number; projectId: string; canManage: boolean; items: PlanAction[] }) {
   const me = useMe();
   const leaders = useLeaders();
+  // Migration 43: an action point can also go to a member of this project's committee
+  // (members never sign in; their Team Lead or the project's managers tick it for them).
+  const committee = useCommittee(projectId);
+  const people = usePeopleNames();
+  const mayTickFor = useLedPeople();
   const refresh = useRefreshProject(projectId);
   const [today] = useState(todayIso);
+  // owner: '' (no one), 'u:<leader id>' or 'p:<committee member id>'.
   const [v, setV] = useState({ description: '', owner: '', due: '' });
   const add = useMutation({
     mutationFn: async () => {
@@ -347,7 +355,8 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
         project_id: projectId,
         section_no: section,
         description: v.description.trim(),
-        owner_user_id: v.owner || null,
+        owner_user_id: v.owner.startsWith('u:') ? v.owner.slice(2) : null,
+        person_id: v.owner.startsWith('p:') ? v.owner.slice(2) : null,
         due_on: v.due || null,
       });
       if (error) throw error;
@@ -368,6 +377,11 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
     onSuccess: refresh,
   });
   const leaderName = (id: string | null) => (id ? byId(leaders.data).get(id)?.display_name ?? 'A leader' : 'No one yet');
+  const memberName = (id: string) => {
+    const x = people.data?.find((n) => n.id === id);
+    return x ? `${x.first_name} ${x.surname}` : 'A G-Squad member';
+  };
+  const whoName = (a: PlanAction) => (a.person_id ? `${memberName(a.person_id)} (committee)` : leaderName(a.owner_user_id));
 
   if (!canManage && items.length === 0) return null;
   return (
@@ -377,7 +391,7 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
       {items.length > 0 && (
         <ul className="app-candidates">
           {items.map((a) => {
-            const mayTick = canManage || a.owner_user_id === me.data?.id;
+            const mayTick = canManage || a.owner_user_id === me.data?.id || mayTickFor(a.person_id);
             const late = a.status === 'open' && a.due_on && a.due_on < today;
             return (
               <li key={a.id}>
@@ -385,7 +399,7 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
                   {a.status === 'done' ? <s>{a.description}</s> : a.description}
                   <span className="type-caption">
                     {' '}
-                    · {leaderName(a.owner_user_id)}
+                    · {whoName(a)}
                     {a.due_on ? `, due ${shortDate(a.due_on)}` : ''}
                   </span>
                   {late && <Chip tone="danger">Overdue</Chip>}
@@ -427,7 +441,11 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
             label="Who"
             value={v.owner}
             onChange={(e) => setV({ ...v, owner: e.target.value })}
-            options={[{ value: '', label: 'No one yet' }, ...(leaders.data ?? []).filter((l) => l.is_active).map((l) => ({ value: l.id, label: l.display_name }))]}
+            options={[
+              { value: '', label: 'No one yet' },
+              ...(leaders.data ?? []).filter((l) => l.is_active).map((l) => ({ value: `u:${l.id}`, label: l.display_name })),
+              ...(committee.data ?? []).map((c) => ({ value: `p:${c.person_id}`, label: `${memberName(c.person_id)} (committee)` })),
+            ]}
           />
           <TextField id={`act-due-${section}`} label="Due" type="date" value={v.due} onChange={(e) => setV({ ...v, due: e.target.value })} />
           <div>
