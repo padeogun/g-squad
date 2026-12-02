@@ -74,7 +74,7 @@ export function AuthConfirm() {
               </p>
             </div>
           ) : (
-            <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
               <p style={{ margin: 0 }}>
                 {invited
                   ? 'Welcome. Press the button to accept your invitation and sign in.'

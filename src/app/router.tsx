@@ -25,6 +25,7 @@ import { Capacity } from '../pages/dashboard/Capacity';
 import { MaturityReport } from '../pages/dashboard/MaturityReport';
 import { ProgrammeReports } from '../pages/dashboard/ProgrammeReports';
 import { YearPlan } from '../pages/projects/YearPlan';
+import { Calendar } from '../pages/projects/Calendar';
 import { Goals } from '../pages/dashboard/Goals';
 import { Teci } from '../pages/people/Teci';
 import { ImportMembers } from '../pages/people/ImportMembers';
@@ -70,6 +71,7 @@ export const router = createBrowserRouter([
           { path: '/maturity', element: <MaturityReport /> },
           { path: '/programme-reports', element: <ProgrammeReports /> },
           { path: '/year-plan', element: <YearPlan /> },
+          { path: '/calendar', element: <Calendar /> },
           { path: '/goals', element: <Goals /> },
           { path: '/teci', element: <Teci /> },
           { path: '/projects', element: <Projects /> },
