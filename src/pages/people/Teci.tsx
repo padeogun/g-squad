@@ -14,6 +14,7 @@ import { byId, useTeciStages } from '../../data/reference';
 import { teciOrder, useAddGraduate, useTeciPeople, useVerifyTeci, type TeciPerson } from '../../data/teci';
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, DataTable, StatTile, Chip, SelectField, TextField, Button } = TEC;
 
@@ -55,7 +56,7 @@ export function Teci() {
     )
     .sort(teciOrder);
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   if (!allowed)
     return (
       <>
@@ -94,7 +95,7 @@ export function Teci() {
           <SelectField id="teci-show" label="Show" className="app-inline-select" value={show} onChange={(e) => setShow(e.target.value)} options={SHOW} />
         }
       >
-        {people.isPending && <p>Loading…</p>}
+        {people.isPending && <LoadingState />}
         {people.error && <Notice tone="danger">{friendlyError(people.error)}</Notice>}
         {people.data && shown.length === 0 && <p>No one to show.</p>}
         {shown.length > 0 && (

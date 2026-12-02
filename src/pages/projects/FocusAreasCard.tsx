@@ -32,6 +32,7 @@ import {
   type ProjectFocus,
   type ProjectOutcomes,
 } from '../../data/focus';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Chip, Notice, SelectField, TextField, Checkbox } = TEC;
 
@@ -63,7 +64,7 @@ export function FocusAreasCard({ p, canManage }: { p: Project; canManage: boolea
         </dl>
       </details>
       {aims.error && <Notice tone="danger">{friendlyError(aims.error)}</Notice>}
-      {aims.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+      {aims.isPending && <LoadingState />}
 
       {aims.data && (
         <>

@@ -15,6 +15,7 @@ import { byId, useChurchRoles, useLeaders, useUnits } from '../../data/reference
 import { useDemand, shortDate, todayIso } from '../../data/sundays';
 import { useSettings } from '../../data/newsletter';
 import { isoToLondon, safeHttpsUrl, SHORTFALL_ACTIONS, useInputs, useRefreshProject, weeklyDates, type Input, type Project, type Readiness } from '../../data/projects';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -145,7 +146,7 @@ export function DemandCard({ p, canManage, shortfall }: { p: Project; canManage:
       <p className="type-caption" style={{ margin: 0 }}>
         Each team's Team Lead names people for these places on their Rota page. Hours count towards each person's monthly limit.
       </p>
-      {demand.isPending && <p>Loading…</p>}
+      {demand.isPending && <LoadingState />}
       {demand.error && <Notice tone="danger">{friendlyError(demand.error)}</Notice>}
       {demand.data && rows.length === 0 && <p style={{ margin: 0 }}>No volunteers requested yet.</p>}
       {rows.length > 0 && (
@@ -282,7 +283,7 @@ export function InputsCard({ projectId, canManage, myId }: { projectId: string; 
   return (
     <Card title="Inputs">
       <span id="inputs" />
-      {inputs.isPending && <p>Loading…</p>}
+      {inputs.isPending && <LoadingState />}
       {inputs.error && <Notice tone="danger">{friendlyError(inputs.error)}</Notice>}
       {inputs.data && list.length === 0 && <p style={{ margin: 0 }}>No inputs requested.</p>}
       {list.length > 0 && (

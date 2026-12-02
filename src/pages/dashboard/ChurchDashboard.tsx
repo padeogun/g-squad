@@ -18,6 +18,7 @@ import { ShortfallsCard } from './Shortfalls';
 import { FairShareCard, ServingRulesCard } from './FairShare';
 import { ServingApprovalsCard } from './ServingApprovals';
 import { FocusSummaryCard } from './FocusSummary';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, StatTile, DataTable, Chip } = TEC;
 
@@ -33,7 +34,7 @@ export function ChurchDashboard() {
   const inputs = useOutstandingInputs(allowed);
 
   if (!allowed) return null; // the Home page shows the welcome instead
-  if (dash.isPending) return <p>Loading…</p>;
+  if (dash.isPending) return <LoadingState />;
   if (dash.error) return <Notice tone="danger">{friendlyError(dash.error)}</Notice>;
   const d = dash.data;
   const gaps = shortfalls(capacity.data ?? []);
@@ -59,10 +60,14 @@ export function ChurchDashboard() {
         />
       </div>
 
+      {/* Visual zone labels (review of 1 Dec 2026): group urgent items above overview metrics. */}
+      <h2 className="type-caption" style={{ margin: 0, color: 'var(--ink-muted)' }}>Needs attention</h2>
       {/* Migration 39: appointments and endings of leaders, for the Resident Pastor only. */}
       <AppointmentsCard />
       {/* Migration 32: what waits for the G-Squad Coordinator (others see it read-only). */}
       <ServingApprovalsCard />
+
+      <h2 className="type-caption" style={{ margin: 0, color: 'var(--ink-muted)' }}>Overview</h2>
       {/* Migration 33: the four focus areas this quarter (counts only). */}
       <FocusSummaryCard />
 
@@ -114,7 +119,7 @@ export function ChurchDashboard() {
               // Null = not this leader's to see (R01); say so rather than show a 0.
               oto:
                 u.one_to_ones_quarter === null ? (
-                  <span className="type-caption">Not shown to your role</span>
+                  <span className="type-caption">Not visible to your role</span>
                 ) : (
                   `${u.one_to_ones_quarter} of ${u.headcount}`
                 ),
@@ -125,7 +130,7 @@ export function ChurchDashboard() {
 
       <div className="app-card-grid">
         <Card title="Outstanding project inputs">
-          {inputs.isPending && <p>Loading…</p>}
+          {inputs.isPending && <LoadingState />}
           {inputs.error && <Notice tone="danger">{friendlyError(inputs.error)}</Notice>}
           {inputs.data && inputs.data.length === 0 && <p>Nothing outstanding.</p>}
           {inputs.data && inputs.data.length > 0 && (
@@ -144,7 +149,7 @@ export function ChurchDashboard() {
         </Card>
         {seesCapacity && (
           <Card title={`${year + 1} shortfalls`} action={<Link to="/capacity">Capacity calendar</Link>}>
-            {capacity.isPending && <p>Loading…</p>}
+            {capacity.isPending && <LoadingState />}
             {capacity.error && <Notice tone="danger">{friendlyError(capacity.error)}</Notice>}
             {capacity.data && gaps.size === 0 && <p>No unit is short in any month of {year + 1} on current plans.</p>}
             {gaps.size > 0 && (

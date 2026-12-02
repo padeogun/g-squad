@@ -12,6 +12,7 @@ import { friendlyError } from '../../data/errors';
 import { finaliseDeadline, longDate, nextSunday, shortDate, todayIso, useSundays, type Grid } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { GridStatus } from './GridStatus';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, Notice, DataTable } = TEC;
 
@@ -52,7 +53,7 @@ export function Sundays() {
       </SectionHeading>
       {canBuild && <SetUpSunday existing={(sundays.data ?? []).map((g) => g.service_date)} />}
       <Card title={`Coming Sundays (${coming.length})`}>
-        {sundays.isPending && <p>Loading…</p>}
+        {sundays.isPending && <LoadingState />}
         {sundays.error && <Notice tone="danger">{friendlyError(sundays.error)}</Notice>}
         {sundays.data && coming.length === 0 && <p>No Sundays set up yet.</p>}
         {coming.length > 0 && table(coming)}

@@ -10,6 +10,7 @@ import { friendlyError } from '../../data/errors';
 import { STATUS_LABEL, useShortfalls } from '../../data/projects';
 import { CAPACITY_ROLES } from '../../data/dashboards';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Notice, Chip } = TEC;
 
@@ -24,7 +25,7 @@ export function ShortfallsCard({ unitId = null, enabled = true }: { unitId?: str
   const seesCalendar = hasRole(me.data, ...CAPACITY_ROLES);
   return (
     <Card title="Volunteer shortfalls" action={seesCalendar ? <Link to="/capacity">Capacity calendar</Link> : undefined}>
-      {list.isPending && <p>Loading…</p>}
+      {list.isPending && <LoadingState />}
       {list.error && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
       {list.data && list.data.length === 0 && (
         <p style={{ margin: 0 }}>{unitId ? 'No coming project is short of volunteers from this team.' : 'No coming project is short of volunteers.'}</p>

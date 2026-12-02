@@ -26,6 +26,7 @@ import {
   type FocusArea,
 } from '../../data/focus';
 import { buildFocusCards, type FocusCardModel } from '../../data/focusCard';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Chip, Notice, Progress, Segmented } = TEC;
 
@@ -47,7 +48,7 @@ export function FocusSummaryCard() {
       </p>
       <Segmented label="Quarter" options={labels} value={q === thisQ ? labels[0] : labels[1]} onChange={(x) => setQ(x === labels[0] ? thisQ : lastQ)} />
       {summary.error && <Notice tone="danger">{friendlyError(summary.error)}</Notice>}
-      {summary.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+      {summary.isPending && <LoadingState />}
       {summary.data && (
         <div className="app-focus-cards">
           {buildFocusCards(summary.data).map((c) => (

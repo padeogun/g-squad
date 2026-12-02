@@ -44,6 +44,7 @@ import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { NotFound } from '../NotFound';
 import { engagementFacts, usePersonEngagement } from '../../data/attendance';
 import { FOCUS_AREAS, focusName, GROWTH_PROGRESS, previousQuarter, type FocusArea, type GrowthProgress } from '../../data/focus';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox } = TEC;
 
@@ -51,7 +52,7 @@ export function OneToOneForm() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const existing = useOneToOne(id);
-  if (id && existing.isPending) return <p>Loading…</p>;
+  if (id && existing.isPending) return <LoadingState />;
   if (id && existing.error) return <Notice tone="danger">{friendlyError(existing.error)}</Notice>;
   if (id && !existing.data) return <NotFound />;
   const unitId = existing.data?.unit_id ?? params.get('unit') ?? '';

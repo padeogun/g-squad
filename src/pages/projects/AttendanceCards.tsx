@@ -25,6 +25,7 @@ import {
   useMarkAttendance,
   useRemoveCommitteeMember,
 } from '../../data/attendance';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Chip, Checkbox, Notice, SelectField, TextField } = TEC;
 
@@ -66,7 +67,7 @@ export function AttendanceCard({ p, maturity }: { p: ProjectRow; maturity: boole
         <TextField id="attendance-filter" label="Find a member" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       {list.error && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
-      {list.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+      {list.isPending && <LoadingState />}
       {rows.length > 0 && (
         <ul className="app-attendance">
           {rows.map((c) => (

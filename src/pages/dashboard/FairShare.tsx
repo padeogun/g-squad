@@ -18,6 +18,7 @@ import { friendlyError } from '../../data/errors';
 import { bandWidth, HOUR_BANDS, LEADER_CARE_ROLES, SERVING_RULES, servingRulesPatch, useFairShare, useLeadersCarryingTooMuch, type ServingRules } from '../../data/dashboards';
 import { useSettings } from '../../data/newsletter';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Notice, StatTile, Button, TextField } = TEC;
 
@@ -33,7 +34,7 @@ export function FairShareCard({ month }: { month: string }) {
       <p className="type-caption" style={{ margin: 0 }}>
         Counts only. All serving counts: Sundays, events, outreach and team activities.
       </p>
-      {fair.isPending && <p>Loading…</p>}
+      {fair.isPending && <LoadingState />}
       {fair.error && <Notice tone="danger">{friendlyError(fair.error)}</Notice>}
       {f && (
         <>

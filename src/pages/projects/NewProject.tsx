@@ -24,6 +24,7 @@ import { useProgrammes } from '../../data/programmes';
 import { londonToIso, PROJECT_CREATORS, useProjectTypes, useSites } from '../../data/projects';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { todayIso } from '../../data/sundays';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -121,7 +122,7 @@ export function NewProject() {
 
   const hint = (k: string, fallback?: string) => (errors[k] ? `– ${errors[k]}` : fallback);
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   if (!hasRole(me.data, ...PROJECT_CREATORS))
     return (
       <>

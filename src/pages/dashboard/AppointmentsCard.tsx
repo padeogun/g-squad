@@ -14,6 +14,7 @@ import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, usePurposes, useUnits } from '../../data/reference';
 import { hasRole, useMe } from '../../auth/useMe';
 import { noticeText } from '../../data/notices';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Notice, Chip } = TEC;
 
@@ -60,7 +61,7 @@ export function AppointmentsCard() {
         Purpose Heads, Team Leads and Deputies appointed or stepping down. They take effect at once; tick each one when you have seen it.
       </p>
       {notices.error && <Notice tone="danger">{friendlyError(notices.error)}</Notice>}
-      {notices.isPending && <p>Loading…</p>}
+      {notices.isPending && <LoadingState />}
       {!notices.isPending && list.length === 0 && <p style={{ margin: 0 }}>Nothing new.</p>}
       {list.length > 0 && (
         <ul className="app-checks">

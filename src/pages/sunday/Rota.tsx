@@ -20,6 +20,7 @@ import { shortDate, todayIso } from '../../data/sundays';
 import { needsSundayOff, buildEvents, buildRota, fitsLimit, monthBounds, placeHours, useCandidates, useMonthSundays, useUnitAssignments, useUnitDemand, useUnitEventDemand, type RotaSlot } from '../../data/rota';
 import { useSettings } from '../../data/newsletter';
 import { hasRole, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip } = TEC;
 
@@ -47,7 +48,7 @@ export function Rota() {
   const unitId = chosen || choices[0]?.id || '';
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
 
-  if (me.isPending || units.isPending) return <p>Loading…</p>;
+  if (me.isPending || units.isPending) return <LoadingState />;
   return (
     <>
       <SectionHeading eyebrow="Sundays and events" title="Rota" rule>
@@ -130,7 +131,7 @@ function MonthRota({ unitId, month, isOps, canEdit }: { unitId: string; month: s
     onSuccess: () => qc.invalidateQueries({ queryKey: ['assignments', unitId] }),
   });
 
-  if (sundays.isPending) return <p>Loading…</p>;
+  if (sundays.isPending) return <LoadingState />;
   // SECURITY REVIEW FIX Q12: a failed load is shown as a failure. Before, it looked like
   // "no Sundays" or like open slots, inviting a leader to book people who were already booked.
   const loadError = sundays.error ?? demand.error ?? assignments.error ?? events.error;
@@ -318,7 +319,7 @@ function AssignPanel({
         {/* Security review 23 note: the church's own overlap setting (1 to 10), not always two. */}
         {!isSunday && ` Someone already serving on ${overlapLimit} event${overlapLimit === 1 ? '' : 's'} at the same time as this one waits for the G-Squad Coordinator's approval.`}
       </p>
-      {candidates.isPending && <p>Loading…</p>}
+      {candidates.isPending && <LoadingState />}
       {candidates.error && <Notice tone="danger">{friendlyError(candidates.error)}</Notice>}
       {candidates.data && list.length === 0 && <p>No active members in this unit.</p>}
       <ul className="app-candidates">
@@ -422,7 +423,7 @@ function EventsCard({
   const open = groups.reduce((n, g) => n + g.slots.filter((s) => !s.assignment).length, 0);
   return (
     <Card title={groups.length === 0 ? 'Events and team activities' : open ? `Events and team activities · ${open} open` : 'Events and team activities · all filled'}>
-      {loading && <p>Loading…</p>}
+      {loading && <LoadingState />}
       {!loading && groups.length === 0 && (
         <p style={{ margin: 0 }}>
           No approved events or team activities ask this team for people this month. Places are requested under Volunteers needed

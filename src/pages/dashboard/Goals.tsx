@@ -36,6 +36,7 @@ import {
   type Goal,
 } from '../../data/goals';
 import type { Database } from '../../lib/database.types';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip } = TEC;
 type FocusArea = Database['public']['Enums']['focus_area'];
@@ -90,7 +91,7 @@ export function Goals() {
         </label>
       </div>
       {err && <Notice tone="danger">{friendlyError(err)}</Notice>}
-      {goals.isPending && <p>Loading…</p>}
+      {goals.isPending && <LoadingState />}
 
       {waiting.length > 0 && (
         <Card title={`Team goals waiting for you (${waiting.length})`}>
@@ -170,6 +171,7 @@ function GoalRow({
   const qc = useQueryClient();
   const [note, setNote] = useState('');
   const [value, setValue] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['goals'] });
     qc.invalidateQueries({ queryKey: ['goals-overview'] });
@@ -241,9 +243,12 @@ function GoalRow({
         {isChurch && canDecide && g.status === 'draft' && (
           // SECURITY REVIEW 32 (J01): approve only the words shown; if the Operations Lead changed the
           // draft since this page loaded, the update matches no row and the Pastor is told.
-          <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'approved', seen: g.updated_at })}>
-            Approve (agreed with the leadership)
-          </Button>
+          <span style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', alignItems: 'flex-start' }}>
+            <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'approved', seen: g.updated_at })}>
+              Approve
+            </Button>
+            <span className="type-caption">Agreed with the leadership</span>
+          </span>
         )}
         {!isChurch && canKeep && g.status === 'draft' && (
           <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'submitted' })}>
@@ -272,15 +277,20 @@ function GoalRow({
           </Button>
         )}
         {canKeep && g.status === 'draft' && (
-          <Button
-            variant="quiet"
-            disabled={del.isPending}
-            onClick={() => {
-              if (window.confirm('Delete this draft goal?')) del.mutate();
-            }}
-          >
-            Delete
-          </Button>
+          confirmDelete ? (
+            <>
+              <Button variant="quiet" disabled={del.isPending} onClick={() => { del.mutate(); setConfirmDelete(false); }}>
+                Confirm delete
+              </Button>
+              <Button variant="quiet" onClick={() => setConfirmDelete(false)}>
+                Cancel
+              </Button>
+            </>
+          ) : (
+            <Button variant="quiet" disabled={del.isPending} onClick={() => setConfirmDelete(true)}>
+              Delete
+            </Button>
+          )
         )}
         {canRecord && g.measure && (
           <>
@@ -291,6 +301,7 @@ function GoalRow({
           </>
         )}
       </div>
+      {confirmDelete && <Notice tone="warn">Delete this draft goal? This cannot be undone.</Notice>}
       {failed && <Notice tone="danger">{friendlyError(failed)}</Notice>}
     </>
   );

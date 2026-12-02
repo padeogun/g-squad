@@ -11,6 +11,7 @@ import { friendlyError } from '../../data/errors';
 import { longDate, useProjectRunOfShow, useStartRunOfShow } from '../../data/sundays';
 import type { Project } from '../../data/projects';
 import { GridStatus } from '../sunday/GridStatus';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Notice } = TEC;
 
@@ -22,7 +23,7 @@ export function RunOfShowCard({ p, canManage }: { p: Project; canManage: boolean
 
   return (
     <Card title="Run of show">
-      {grid.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+      {grid.isPending && <LoadingState />}
       {grid.error && <Notice tone="danger">{friendlyError(grid.error)}</Notice>}
       {grid.data && (
         <div className="tec-row" style={{ padding: 0 }}>

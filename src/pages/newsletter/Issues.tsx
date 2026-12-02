@@ -27,6 +27,7 @@ import {
   useSettings,
 } from '../../data/newsletter';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, DataTable, Chip, SelectField, Checkbox } = TEC;
 
@@ -50,7 +51,7 @@ export function Issues() {
     onSuccess: (id) => nav(`/newsletter/${id}`),
   });
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   if (!canRead)
     return (
       <>
@@ -84,7 +85,7 @@ export function Issues() {
       )}
 
       <Card title="Issues">
-        {issues.isPending && <p>Loading…</p>}
+        {issues.isPending && <LoadingState />}
         {issues.error && <Notice tone="danger">{friendlyError(issues.error)}</Notice>}
         {issues.data && issues.data.length === 0 && <p style={{ margin: 0 }}>No issues yet.</p>}
         {issues.data && issues.data.length > 0 && (

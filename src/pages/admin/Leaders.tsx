@@ -26,6 +26,7 @@ import {
   useMe,
   type AppRole,
 } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
 
@@ -148,7 +149,7 @@ export function Leaders() {
       )}
 
       <Card title={`Leaders (${leaders.data?.length ?? 0})`}>
-        {(leaders.isPending || roles.isPending) && <p>Loading…</p>}
+        {(leaders.isPending || roles.isPending) && <LoadingState />}
         {(leaders.error || roles.error) && <Notice tone="danger">{friendlyError(leaders.error ?? roles.error)}</Notice>}
         {leaders.data && (
           <DataTable

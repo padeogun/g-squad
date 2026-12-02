@@ -25,6 +25,7 @@ import { TeamConversation } from './TeamConversation';
 import { SettlingInCard } from './SettlingInCard';
 import { TeamEngagementCard } from './TeamEngagementCard';
 import { ProgrammesCard } from './ProgrammesCard';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, SelectField, Notice, DataTable, StatTile, Chip } = TEC;
 
@@ -39,7 +40,7 @@ export function MyUnit() {
   // Only the Team Lead changes the team; the Deputy's view is read-only.
   const canEdit = ledUnitIds(me.data).includes(unitId);
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   if (myUnits.length === 0)
     return (
       <>
@@ -193,7 +194,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
           ) : undefined
         }
       >
-        {(people.isPending || memberships.isPending) && <p>Loading…</p>}
+        {(people.isPending || memberships.isPending) && <LoadingState />}
         {(people.error || memberships.error) && <Notice tone="danger">{friendlyError(people.error ?? memberships.error)}</Notice>}
         {memberships.data && team.length === 0 && <p>No one in this unit yet.</p>}
         {team.length > 0 && (

@@ -13,6 +13,7 @@ import { hasRole, useMe } from '../../auth/useMe';
 import { previousQuarter, quarterName, quarterOf } from '../../data/focus';
 import { mentorKind } from '../../data/growth';
 import { MATURITY_READERS, share, useMaturityReport, type MaturityReport as Report } from '../../data/maturity';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, SelectField } = TEC;
 
@@ -27,7 +28,7 @@ export function MaturityReport() {
   const report = useMaturityReport(q, allowed);
   const before = useMaturityReport(previousQuarter(q), allowed);
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   return (
     <>
       <SectionHeading eyebrow="Maturity" title="Quarterly Maturity report" rule>
@@ -53,7 +54,7 @@ export function MaturityReport() {
             </Button>
           </div>
           {report.error && <Notice tone="danger">{friendlyError(report.error)}</Notice>}
-          {report.isPending && <p>Loading…</p>}
+          {report.isPending && <LoadingState />}
           {report.data && <Body r={report.data} prev={before.data} />}
         </>
       )}

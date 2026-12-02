@@ -9,6 +9,7 @@ import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useUnits } from '../../data/reference';
 import { fullName, useMemberships, usePeople } from '../../data/people';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, TextField, Chip, Notice, DataTable, StatTile } = TEC;
 
@@ -85,7 +86,7 @@ export function Members() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        {people.isPending && <p>Loading…</p>}
+        {people.isPending && <LoadingState />}
         {people.error && <Notice tone="danger">{friendlyError(people.error)}</Notice>}
         {people.data && shown.length === 0 && <p>{q ? 'No one matches that search.' : 'No members yet.'}</p>}
         {shown.length > 0 && (

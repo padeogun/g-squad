@@ -13,6 +13,7 @@ import { friendlyError } from '../../data/errors';
 import { formById, toRow, validate, type FieldDef, type FormDef, type LookupName } from '../../data/forms';
 import { hasRole, useMe } from '../../auth/useMe';
 import { NotFound } from '../NotFound';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip, DataTable } = TEC;
 
@@ -115,7 +116,7 @@ function FormScreen({ def }: { def: FormDef }) {
           ) : undefined
         }
       >
-        {rows.isPending && <p>Loading…</p>}
+        {rows.isPending && <LoadingState />}
         {rows.error && <Notice tone="danger">{friendlyError(rows.error)}</Notice>}
         {rows.data && rows.data.length === 0 && <p>Nothing here yet.</p>}
         {rows.data && rows.data.length > 0 && (

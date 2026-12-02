@@ -9,6 +9,7 @@ import { useMe } from '../auth/useMe';
 import { byId, usePurposes, useUnits } from '../data/reference';
 import { roleLines } from '../data/profile';
 import { friendlyError } from '../data/errors';
+import { LoadingState } from '../components/LoadingState';
 
 const { SectionHeading, Card, Chip, Notice } = TEC;
 
@@ -33,7 +34,7 @@ export function Profile() {
       </Card>
       <Card title="Your roles">
         {me.isLoading ? (
-          <p className="type-caption">Loading…</p>
+          <LoadingState />
         ) : me.isError ? (
           // SECURITY REVIEW 36 Q01: a failed load is not "no role"; say so rather than mislead.
           <Notice tone="danger" title="Roles not loaded">

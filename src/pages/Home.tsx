@@ -6,13 +6,14 @@ import { supabase } from '../lib/supabase';
 import { hasRole, useMe } from '../auth/useMe';
 import { DASHBOARD_ROLES } from '../data/dashboards';
 import { ChurchDashboard } from './dashboard/ChurchDashboard';
+import { LoadingState } from '../components/LoadingState';
 
 const { SectionHeading, Card, Notice, ValuesStrip } = TEC;
 
 export function Home() {
   const me = useMe();
   // Wait for the roles, so a leader doesn't see the welcome page flash first.
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   // The dashboard roles see the Church Dashboard as their home page.
   if (hasRole(me.data, ...DASHBOARD_ROLES)) return <ChurchDashboard />;
   return <Welcome />;
