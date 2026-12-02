@@ -365,6 +365,8 @@ function MemberFormInner({ person }: { person?: Person }) {
             <TextField id="m-first" label="First name" hint={hint('first_name')} required maxLength={100} value={v.first_name} onChange={(e) => set('first_name', e.target.value)} />
             <TextField id="m-other" label="Other names" hint="(optional)" maxLength={200} value={v.other_names} onChange={(e) => set('other_names', e.target.value)} />
             <TextField id="m-surname" label="Surname" hint={hint('surname')} required maxLength={100} value={v.surname} onChange={(e) => set('surname', e.target.value)} />
+            {/* Section divider: name group → contact details group. */}
+            <div className="app-section-divider"><span>Contact details</span></div>
             <TextField id="m-email" label="Main email" hint={hint('email', '(optional; used for the newsletter)')} type="email" maxLength={254} value={v.email} onChange={(e) => set('email', e.target.value)} />
             <TextField id="m-email2" label="Email 2" hint={hint('email2', '(optional)')} type="email" maxLength={254} value={v.email2} onChange={(e) => set('email2', e.target.value)} />
             <TextField id="m-email3" label="Email 3" hint={hint('email3', '(optional)')} type="email" maxLength={254} value={v.email3} onChange={(e) => set('email3', e.target.value)} />
@@ -372,6 +374,8 @@ function MemberFormInner({ person }: { person?: Person }) {
             <TextField id="m-phone2" label="Phone 2" hint={hint('phone2', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone2} onChange={(e) => set('phone2', e.target.value)} />
             <TextField id="m-phone3" label="Phone 3" hint={hint('phone3', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone3} onChange={(e) => set('phone3', e.target.value)} />
             <TextField id="m-area" label="Area" hint="Town or postcode district only, e.g. M6" maxLength={100} value={v.area} onChange={(e) => set('area', e.target.value)} />
+            {/* Section divider: contact details group → birthday and dates group. */}
+            <div className="app-section-divider"><span>Birthday &amp; dates</span></div>
             <SelectField id="m-bday" label="Birthday: day" hint={hint('birth_day', '(no year)')} options={dayOptions} value={v.birth_day} onChange={(e) => set('birth_day', e.target.value)} />
             <SelectField id="m-bmonth" label="Birthday: month" options={monthOptions} value={v.birth_month} onChange={(e) => set('birth_month', e.target.value)} />
             <SelectField

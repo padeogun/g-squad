@@ -1736,6 +1736,24 @@ Nothing above Info. No database change; `npm run db:test` requires a local Postg
 
 Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
 
+## Security review 44 — Modern UI patterns: form section dividers, styled collapsibles, table hover (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** UI-only design improvements across four files: (1) CSS utility classes appended to `app.css`: `.app-section-divider` (in-card field grouping), `.app-focus-counts` row-separator override, `.app-details-panel` (styled collapsible), `.app-empty` / `.app-empty-title` / `.app-empty-body` (empty state), and `.tec-table tbody tr:hover` tint; (2) two section dividers added inside the "About them" `<fieldset>` in `MemberForm.tsx`; (3) `ProgrammeReports.tsx`: raw `<select>` replaced by `SelectField` and `<details>` given `className="app-details-panel"`; (4) `SelectField` added to the `ProgrammeReports` TEC destructure. No database changes. No new queries, hooks, or Supabase access.
+
+**Checked and found sound:**
+- **CSS utilities (`app.css`).** `.app-section-divider`, `.app-details-panel`, `.app-empty-*`, and the `.app-focus-counts` row-separator override are presentational only. They carry no data, add no access, and read no Supabase columns. The `.tec-table tbody tr:hover` tint is a hover background — no events, no data exposure.
+- **Section dividers (`MemberForm.tsx`).** Two `<div class="app-section-divider">` elements placed inside the "About them" `<fieldset>`. Both are styled `<div>` nodes with static text ("Contact details", "Birthday &amp; dates"); no logic, no access, no field value changes. The fieldset's `disabled={ro}` read-only guard still covers every field in the same block; the divider elements are not interactive. No faith fields, pastoral notes, or sensitive columns are accessed.
+- **`SelectField` replacement (`ProgrammeReports.tsx`).** The raw `<label><select>` is replaced by the TEC `SelectField` component for visual consistency with every other select in the app. The `value` and `onChange` props are identical; the behaviour is unchanged. The `options` array maps `months.map((m) => ({ value: m, label: monthLabel(m) }))` — the same values the original `<option>` elements held. No new data access.
+- **`<details className="app-details-panel">` (`ProgrammeReports.tsx`).** Only a CSS class is added to the existing `<details>` element in the compact team-report variant. The element's children, the data it renders, and the conditions that show it are unchanged. The class changes only how the browser draws the disclosure triangle and summary row.
+
+| ID | Severity | Finding | Status |
+|----|----------|---------|--------|
+| I01 | Info | **`.tec-table tbody tr:hover` applies to all `.tec-table` elements**, including those inside `DataTable` (which manages its own hover). The hover tint is a background colour and cannot reveal data or override RLS. If DataTable's internal hover differs visually, the CSS specificity tie is broken by source order (this rule is last). | Accepted — visual only; both colours are `--surface-tint`. |
+| I02 | Info | **Section dividers increase visual prominence of the "About them" card.** No data-access change; the fieldset's disabled state and all field validation remain. | Accepted. |
+| I03 | Info | **`SelectField` for the month picker aligns with the rest of the form.** The component renders an accessible `<label>` + `<select>` pair; the DOM is equivalent to what was there before. | Accepted — no behaviour change. |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
 ## Security review 41 — Design pattern improvements: animated bars, chip filters, rhythm chart (2 Dec 2026)
 
 **Date:** 2 Dec 2026. **Scope:** five visual improvements derived from church-health.netlify.app pattern analysis: (1) CSS utility classes for animated horizontal bar charts, rhythm chart, callout blocks and numbered steps added to `app.css`; (2) status filter on Leaders list converted from `SelectField` to toggle chip buttons; (3) `StageBars` in `MaturityReport.tsx` converted from a table to animated `.app-hbar` rows; (4) goal progress bars in `Goals.tsx` converted from `.app-bar` to labelled `.app-hbar-row`; (5) day-of-week rhythm chart added to `ChurchDashboard.tsx`. Files: `src/design-system/app.css`, `src/pages/admin/Leaders.tsx`, `src/pages/dashboard/MaturityReport.tsx`, `src/pages/dashboard/Goals.tsx`, `src/pages/dashboard/ChurchDashboard.tsx`. No database changes.

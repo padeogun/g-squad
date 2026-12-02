@@ -448,3 +448,91 @@
   .app-hbar-fill { width: var(--w, 100%); }
   .app-rhythm-bar { height: var(--h, 30px); }
 }
+
+/* ---------- Modern form, table and report patterns (2 Dec 2026) ---------- */
+
+/* In-card section heading: spans the full fieldset grid to group related fields visually.
+   Needs to be a direct child of a tec-fields (CSS grid) element so grid-column works.
+   Usage: <div class="app-section-divider"><span>Contact details</span></div> */
+.app-section-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.app-section-divider > span {
+  font: 700 11px/16px var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--link);
+  white-space: nowrap;
+}
+/* Thin rule extends to fill the row beside the label. */
+.app-section-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Enhance app-focus-counts: row separators replace the flat gap, making each pair scannable.
+   Source-order overrides win over the matching declarations from the original block. */
+.app-focus-counts { gap: 0; }
+.app-focus-counts > div {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.app-focus-counts > div:last-child { border-bottom: 0; }
+
+/* Styled collapsible panel for compact report and accordion views.
+   Usage: <details class="app-details-panel"><summary>…</summary>…</details>
+   Each team report inside a card uses this for the compact accordion. */
+.app-details-panel { border-top: 1px solid var(--line); }
+.app-details-panel:first-of-type { border-top: 0; }
+.app-details-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: var(--space-2) 0;
+  cursor: pointer;
+  font: 600 14px/20px var(--font-sans);
+  color: var(--ink);
+  list-style: none;
+}
+.app-details-panel > summary::-webkit-details-marker { display: none; }
+/* Chevron triangle indicator on the right. */
+.app-details-panel > summary::after {
+  content: '▸';
+  font-size: 11px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+.app-details-panel[open] > summary { color: var(--link); }
+.app-details-panel[open] > summary::after { content: '▾'; color: var(--link); }
+.app-details-panel > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.app-details-panel > :not(summary) { padding-bottom: var(--space-4); }
+
+/* Empty state: centred placeholder inside a card or list when there are no rows.
+   Usage: <div class="app-empty"><p class="app-empty-title">…</p><p class="app-empty-body">…</p></div> */
+.app-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+}
+.app-empty-title { margin: 0; font: 700 16px/22px var(--font-display); color: var(--ink); }
+.app-empty-body { margin: 0; font-size: 14px; color: var(--ink-muted); }
+
+/* Row hover tint on hand-written tec-table uses outside DataTable (which manages its own hover). */
+.tec-table tbody tr:hover td,
+.tec-table tbody tr:hover th { background: var(--surface-tint); }
