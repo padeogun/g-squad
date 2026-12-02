@@ -4,7 +4,7 @@
 // public.church_dashboard() (counts), the capacity calendar (shortfalls) and the outstanding
 // project inputs list. Leaders without a dashboard role see the welcome page instead.
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
@@ -18,9 +18,38 @@ import { ShortfallsCard } from './Shortfalls';
 import { FairShareCard, ServingRulesCard } from './FairShare';
 import { ServingApprovalsCard } from './ServingApprovals';
 import { FocusSummaryCard } from './FocusSummary';
+import { useQuery } from '@tanstack/react-query';
+import { supabase } from '../../lib/supabase';
 import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, StatTile, DataTable, Chip } = TEC;
+
+// Day-of-week labels in ISO week order (Monday-first).
+const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+// Rhythm chart: 7 animated bars proportional to the max count — no raw totals of people shown.
+function EventRhythm({ counts }: { counts: readonly number[] }) {
+  const max = Math.max(...counts, 1);
+  return (
+    <div>
+      <div className="app-rhythm" aria-hidden="true">
+        {counts.map((n, i) => (
+          <div key={DOW_LABELS[i]} className="app-rhythm-col">
+            <div
+              className="app-rhythm-bar"
+              // 60px is the drawable height within the 72px .app-rhythm container.
+              style={{ '--h': `${Math.round((n / max) * 60)}px` } as unknown as CSSProperties}
+            />
+            <span className="app-rhythm-lbl">{DOW_LABELS[i]}</span>
+          </div>
+        ))}
+      </div>
+      <p className="type-caption" style={{ margin: 'var(--space-2) 0 0' }}>
+        Projects and events by start day of the week. Counts only — no personal details.
+      </p>
+    </div>
+  );
+}
 
 export function ChurchDashboard() {
   const me = useMe();
@@ -32,6 +61,28 @@ export function ChurchDashboard() {
   const [year] = useState(() => new Date().getFullYear());
   const capacity = useCapacity(year + 1, seesCapacity);
   const inputs = useOutstandingInputs(allowed);
+  // DOW distribution of project/event start dates (counts only; RLS on `projects` applies).
+  const projectsByDow = useQuery({
+    queryKey: ['projects_by_dow'],
+    enabled: allowed,
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('projects')
+        .select('starts_at')
+        .not('starts_at', 'is', null);
+      if (error) throw error;
+      // Convert JS getDay (Sun=0…Sat=6) to ISO week order (Mon=0…Sun=6).
+      const counts = Array<number>(7).fill(0);
+      for (const p of data ?? []) {
+        if (!p.starts_at) continue;
+        const js = new Date(p.starts_at + 'T12:00:00').getDay();
+        const iso = js === 0 ? 6 : js - 1;
+        counts[iso] += 1;
+      }
+      return counts;
+    },
+  });
 
   if (!allowed) return null; // the Home page shows the welcome instead
   if (dash.isPending) return <LoadingState />;
@@ -74,6 +125,13 @@ export function ChurchDashboard() {
       <Card title="Engagement mix">
         <EngagementBar mix={d.engagement} />
       </Card>
+
+      {/* Rhythm chart: collapses if no projects have a start date yet. */}
+      {projectsByDow.data && projectsByDow.data.some((n) => n > 0) && (
+        <Card title="Project start days">
+          <EventRhythm counts={projectsByDow.data} />
+        </Card>
+      )}
 
       {/* Steps 3 to 5 (migration 30): fair share, rest and leaders' load. */}
       <FairShareCard month={d.as_of.slice(0, 7) + '-01'} />

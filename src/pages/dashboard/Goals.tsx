@@ -14,7 +14,7 @@
 // The database decides every rule (app.goal_guard and friends); this page only offers what the
 // signed-in leader may do.
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -229,12 +229,16 @@ function GoalRow({
         <p className="type-caption" style={{ margin: 0 }}>
           {g.measure}: {g.baseline ?? '—'} → {g.target ?? '—'}
           {latestValue !== null && latestValue !== undefined ? ` · latest ${latestValue}` : ''}
-          {pct !== null ? ` · ${pct}% of the way` : ''}
         </p>
       )}
       {pct !== null && (
-        <div className="app-bar" role="img" aria-label={`${pct}% of the way to the target`}>
-          <span style={{ width: `${pct}%` }} />
+        // .app-hbar-row: label | animated bar | % value — replaces the thin .app-bar.
+        <div className="app-hbar-row" style={{ marginTop: 'var(--space-1)' }} role="img" aria-label={`${pct}% of the way to the target`}>
+          <span className="app-hbar-label">{g.measure ?? 'Progress'}</span>
+          <div className="app-hbar-track" aria-hidden="true">
+            <div className="app-hbar-fill" style={{ '--w': `${pct}%` } as unknown as CSSProperties} />
+          </div>
+          <span className="app-hbar-val">{pct}%</span>
         </div>
       )}
       {g.status === 'draft' && g.decision_note && <Notice tone="warn">Sent back: {g.decision_note}</Notice>}

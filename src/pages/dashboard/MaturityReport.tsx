@@ -5,14 +5,14 @@
 // and one-to-ones, maturity habits and team engagement (migration 36). Any of the last four quarters; printable for the leadership meeting.
 // Read by the roles that read the monthly report (the database checks in maturity_report).
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { previousQuarter, quarterName, quarterOf } from '../../data/focus';
 import { mentorKind } from '../../data/growth';
-import { MATURITY_READERS, share, useMaturityReport, type MaturityReport as Report } from '../../data/maturity';
+import { MATURITY_READERS, useMaturityReport, type MaturityReport as Report } from '../../data/maturity';
 import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, SelectField } = TEC;
@@ -81,36 +81,32 @@ function Row({ label, value, prev }: { label: string; value: number | string; pr
   );
 }
 
-// One bar per stage: how many members are at it now, as a share of those with a stage.
+// One animated bar per stage: label | bar | count.
+// Uses .app-hbar instead of a table so bars animate on mount (grow keyframe in app.css).
+// Counts only — same data as the old table, never member names.
 function StageBars({ rows, total, caption }: { rows: Array<{ stage: string; members: number }>; total: number; caption: string }) {
-  // The caption sits above as plain text (the design system styles <caption> as a heading).
   return (
     <>
       <p className="type-caption" style={{ margin: 0 }}>
         {caption}
       </p>
-      <table className="tec-table app-maturity-bars" aria-label={caption}>
-        <thead>
-          <tr>
-            <th scope="col">Stage</th>
-            <th scope="col">Members</th>
-            <th scope="col">Share</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.stage}>
-              <td>{r.stage}</td>
-              <td>{r.members}</td>
-              <td>
-                <span className="app-maturity-bar" aria-hidden="true">
-                  <span style={{ width: `${share(r.members, total)}%` }} />
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="app-hbar" role="img" aria-label={caption}>
+        {rows.map((r) => {
+          const pct = total > 0 ? Math.round((r.members / total) * 100) : 0;
+          return (
+            <div key={r.stage} className="app-hbar-row">
+              <span className="app-hbar-label">{r.stage}</span>
+              <div className="app-hbar-track" aria-hidden="true">
+                <div
+                  className="app-hbar-fill"
+                  style={{ '--w': `${pct}%` } as unknown as CSSProperties}
+                />
+              </div>
+              <span className="app-hbar-val">{r.members}</span>
+            </div>
+          );
+        })}
+      </div>
     </>
   );
 }
