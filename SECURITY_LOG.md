@@ -1850,3 +1850,23 @@ Nothing above Info. No database change.
 | O07 | Info | The reference form cannot switch a section off (`hasActive: false`) though the database allows it; no screen offers more than the database allows, so not changed. | — | `forms.ts` |
 
 **Checks:** `scripts/db-test.sh` (local Postgres): **1349 of 1349 checks pass** (1329 with the change as written; 20 added for O01, O02 and the sound parts above; with the O01 revoke removed, 12 of them fail). `npm run check` passes (lint, 275 unit tests, build). No function signature changed, so `database.types.ts` is as the change left it.
+
+## Security review 48 — Attendance comparison chart component (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** `ComparisonReport` component and helpers added to `src/pages/sunday/AttendanceReport.tsx`; CSS additions to `src/design-system/app.css`; `useAttendanceDate` hook added to `src/data/serviceAttendance.ts`. No migration, no new table, no RLS change. **Reviewer:** independent AI review agent.
+
+**Checked and found sound:**
+- **Read-only display.** The chart component reads existing `service_attendance` rows through `useAttendanceDate` and the already-reviewed `useAttendance`/`totals` helpers. It performs no writes: no insert, update, delete or upsert path was added.
+- **No personal data.** Charts display aggregated counts (males, females, infants, cars, teachers) — the same fields as the existing section cards. No name, identifier or faith field is surfaced.
+- **No faith fields.** `get_person_faith` / `set_person_faith` / `get_pastoral_notes` are not referenced. The new_believers section is displayed as weekly integer counts only (consistent with finding O06 from review 47).
+- **RLS enforced at the database.** Access to `service_attendance` rows is decided by the row-level security policies from migration 44. The chart component receives only what Supabase returns for the authenticated user; it does not decide visibility.
+- **Date arithmetic.** `lastYearDate` uses `date - 364 * 86_400_000 ms` (52 weeks, same weekday). `lastWeekDate` uses `date - 7 * 86_400_000 ms`. Both arithmetic paths operate in UTC milliseconds on ISO date strings parsed with the `T12:00:00Z` suffix, keeping them whole-day offsets unaffected by DST.
+- **No new secrets or keys.** Only the publishable Supabase key (already in use) is needed.
+- **CSS only in feature scope.** New classes in `.app-attend-chart` context; no global overrides that could affect other pages or expose information.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| P01 | Info | **Year-ago date uses 364 days (52 weeks) not 365.** This is intentional — 364 days lands on the same weekday as the current date, matching how "this Sunday last year" is understood. No security implication. | Accepted by design. | `AttendanceReport.tsx` |
+| P02 | Info | **`useAttendanceDate` has no enabled guard.** The hook fires even for the last-year date when there is unlikely to be data (e.g. dates before the database existed). The query returns an empty array; totals show `—`. No data leak. | Acceptable; an empty result is handled gracefully. | `serviceAttendance.ts` |
+
+**Checks:** `npm run check` passes (build, lint, unit tests). No database change; `npm run db:test` not required.

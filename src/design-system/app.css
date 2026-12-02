@@ -578,3 +578,158 @@
   .app-attendance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .app-attendance-stats > :first-child { grid-column: 1 / -1; }
 }
+
+/* ---------- Attendance comparison report charts (2 Dec 2026) ---------- */
+
+/* Chart-specific palette defined here so they're central but don't pollute tokens.json.
+   Override per theme if the design system gains a dark palette later. */
+.app-attend-chart {
+  --chart-male:    var(--navy);        /* men / boys */
+  --chart-female:  #c0417b;            /* women / girls — rose (not in tokens) */
+  --chart-infant:  #0a7d7f;            /* infants — teal */
+  --chart-teach-m: #3e7ec4;            /* male teachers — mid-blue */
+  --chart-teach-f: #7b52a8;            /* female teachers — purple */
+}
+
+/* Group label inside an .app-hbar to separate time-period clusters.
+   Works in flex-column context because hbar is a flex column. */
+.app-hbar-period {
+  font: 600 11px/16px var(--font-display);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  padding: var(--space-3) 0 var(--space-1);
+  border-top: 1px solid var(--line);
+}
+.app-hbar-period:first-child { padding-top: 0; border-top: 0; }
+
+/* Colour overrides for specific series within .app-hbar. */
+.app-hbar-fill.female  { background: var(--chart-female); }
+.app-hbar-fill.infant  { background: var(--chart-infant); }
+.app-hbar-fill.teach-m { background: var(--chart-teach-m); }
+.app-hbar-fill.teach-f { background: var(--chart-teach-f); }
+
+/* Vertical bar chart: flex row of period groups, bars grow from bottom.
+   Each .app-vbar-group has a row of bars and a period label below. */
+.app-vbar-wrap {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-end;
+  padding-top: var(--space-4);
+}
+.app-vbar-group {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+}
+.app-vbar-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  width: 100%;
+  justify-content: center;
+  height: 80px;          /* fixed track height; bars use % of this */
+}
+.app-vbar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  max-width: 36px;
+}
+.app-vbar-val {
+  font: 600 10px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.app-vbar-bar {
+  width: 100%;
+  border-radius: 3px 3px 0 0;
+  background: var(--chart-male);
+  animation: rise 0.8s ease-out forwards;
+  min-height: 2px;        /* always visible even at 0 */
+}
+.app-vbar-bar.female  { background: var(--chart-female); }
+.app-vbar-label {
+  font-size: 10px;
+  color: var(--ink-muted);
+  text-align: center;
+  white-space: nowrap;
+  padding-top: var(--space-1);
+  border-top: 1px solid var(--line);
+  width: 100%;
+}
+
+/* Legend row for chart colour keys. */
+.app-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+}
+.app-chart-legend-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+.app-chart-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+/* Comparison KPI grid: 3 columns × n rows of label+value pairs. */
+.app-comparison-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+}
+.app-comparison-kpi {
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.app-comparison-kpi:nth-child(3n) { border-right: 0; }
+.app-comparison-kpi:nth-last-child(-n+3) { border-bottom: 0; }
+.app-comparison-kpi-label {
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin: 0 0 2px;
+  line-height: 1.3;
+}
+.app-comparison-kpi-val {
+  font: 700 22px/1 var(--font-display);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Three-column chart row (Adult / Junior / Teenz side by side on wide screens). */
+.app-chart-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+.app-chart-row-sm {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+@media (max-width: 700px) {
+  .app-chart-row  { grid-template-columns: 1fr; }
+  .app-chart-row-sm { grid-template-columns: 1fr; }
+  .app-comparison-kpis { grid-template-columns: 1fr; }
+  .app-comparison-kpi { border-right: 0; border-bottom: 1px solid var(--line); }
+  .app-comparison-kpi:last-child { border-bottom: 0; }
+  .app-vbar-bar { max-width: 28px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-vbar-bar { animation: none; height: var(--h, 2px); }
+}

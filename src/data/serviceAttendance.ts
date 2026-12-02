@@ -140,6 +140,21 @@ export function useReportSections() {
   });
 }
 
+// A single week's figures by exact service date (used for the year-ago comparison slot).
+export function useAttendanceDate(date: string) {
+  return useQuery({
+    queryKey: ['service_attendance_date', date],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('service_attendance')
+        .select('*')
+        .eq('service_date', date);
+      if (error) throw error;
+      return data;
+    },
+  });
+}
+
 // The last `weeks` services' figures (every section), newest first.
 export function useAttendance(from: string) {
   return useQuery({
