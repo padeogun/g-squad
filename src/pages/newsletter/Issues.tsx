@@ -1,8 +1,9 @@
 // -------------------------------------------------------------------------------------
 // The Greatness Brief: every issue, newest first, and starting the next one. Below, the
 // sending settings: the test list (the G-Squad Coordinator or Operations Lead) and the switch
-// that starts sending to members, which only the Resident Pastor may turn on, at go-live
-// (decision of 25 Oct 2026; church_settings_guard, migration 27). Go-live waits for the
+// that starts sending to members, which only the G-Squad Coordinator may turn on, at go-live
+// (migration 41, decision of 2 Dec 2026: the Resident Pastor approves, the Coordinator sends;
+// it was the Resident Pastor's under migration 27). Go-live waits for the
 // privacy notice, not the signed DPIA (decision of 27 Nov 2026).
 // Readers: editors, the Coordinator, the Resident Pastor and the Operations Lead (RLS).
 // -------------------------------------------------------------------------------------
@@ -126,7 +127,10 @@ function SendingSettings() {
   const [draft, setDraft] = useState<string | null>(null);
   const [dpia, setDpia] = useState(false);
   const canList = hasRole(me.data, 'gsquad_coordinator', 'operations_lead');
-  const isRp = hasRole(me.data, 'resident_pastor');
+  const canGoLive = hasRole(me.data, 'gsquad_coordinator'); // migration 41
+  // SECURITY REVIEW 40 B01: editors read this card but cannot update church_settings (RLS), so
+  // the brake is offered only to the roles church_settings_guard lets stop sending.
+  const canStop = hasRole(me.data, 'resident_pastor', 'gsquad_coordinator', 'operations_lead');
   const s = settings.data;
   const text = draft ?? (s?.newsletter_test_recipients ?? []).join('\n');
   const parsed = parseTestList(text);
@@ -179,13 +183,13 @@ function SendingSettings() {
             Save test list
           </Button>
         )}
-        {s.newsletter_live && (
+        {s.newsletter_live && canStop && (
           <Button variant="secondary" disabled={save.isPending} onClick={() => save.mutate({ newsletter_live: false })}>
             Stop sending to members
           </Button>
         )}
       </div>
-      {!s.newsletter_live && isRp && (
+      {!s.newsletter_live && canGoLive && (
         <div className="app-form">
           <Checkbox
             id="ns-dpia"
@@ -200,9 +204,9 @@ function SendingSettings() {
           </div>
         </div>
       )}
-      {!s.newsletter_live && !isRp && (
+      {!s.newsletter_live && !canGoLive && (
         <p className="type-caption" style={{ margin: 0 }}>
-          Only the Resident Pastor can start sending to members.
+          Only the G-Squad Coordinator can start sending to members.
         </p>
       )}
     </Card>

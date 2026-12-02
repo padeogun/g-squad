@@ -23,6 +23,7 @@ import {
   NEEDS_SENIOR_HOLDER,
   ROLE_LABELS,
   SENIOR_HOLDERS,
+  clashesWithHeld,
   useMe,
   type AppRole,
 } from '../../auth/useMe';
@@ -86,6 +87,18 @@ export function Leaders() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pending_invitations'] }),
   });
 
+  // Migration 42: accounts still holding two of the three senior roles (held over from before
+  // the rule, e.g. for testing). Go-live is refused until none is left, so they are flagged.
+  const combined = useQuery({
+    queryKey: ['combined_senior_roles'],
+    enabled: canInvite,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('combined_senior_roles');
+      if (error) throw error;
+      return new Set(data.map((d) => d.user_id));
+    },
+  });
+
   const unitMap = byId(units.data);
   const purposeMap = byId(purposes.data);
   const offer = grantableRoles(me.data);
@@ -105,7 +118,10 @@ export function Leaders() {
       const { error } = await supabase.from('role_assignments').delete().eq('id', id);
       if (error) throw error;
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['role_assignments'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['role_assignments'] });
+      qc.invalidateQueries({ queryKey: ['combined_senior_roles'] });
+    },
   });
 
   // Switch an account off or back on (switched-off leaders cannot sign in to any data).
@@ -159,6 +175,14 @@ export function Leaders() {
       ) : (
         <Notice tone="info" title="View only">
           The Operations Lead, the G-Squad Coordinator or the Resident Pastor invite leaders.
+        </Notice>
+      )}
+
+      {(combined.data?.size ?? 0) > 0 && (
+        <Notice tone="warn" title="Two senior roles on one account">
+          Nobody may hold two of Resident Pastor, G-Squad Coordinator and Operations Lead. The accounts marked below
+          still do. End one of the roles before go-live: sending the Greatness Brief to members can't be switched on
+          until then.
         </Notice>
       )}
 
@@ -264,8 +288,14 @@ export function Leaders() {
                     ))}
                   </div>
                 ),
+                // SECURITY REVIEW 41 C02: a switched-off account still holding two also stops
+                // go-live, so it is marked as well.
                 status: !l.is_active ? (
-                  <Chip tone="neutral">Switched off</Chip>
+                  <Chip tone={combined.data?.has(l.id) ? 'warn' : 'neutral'}>
+                    {combined.data?.has(l.id) ? 'Switched off, two senior roles' : 'Switched off'}
+                  </Chip>
+                ) : combined.data?.has(l.id) ? (
+                  <Chip tone="warn">Two senior roles</Chip>
                 ) : pending.data?.has(l.id) ? (
                   // Never accepted: the link may have expired, so they can't sign in yet.
                   <Chip tone="warn">Invited, not accepted</Chip>
@@ -279,7 +309,13 @@ export function Leaders() {
                         userId={l.id}
                         // The two functions are offered only to a Purpose Head or the Resident Pastor.
                         offer={offer.filter(
-                          (r) => !NEEDS_SENIOR_HOLDER.includes(r) || theirRoles.some((t) => SENIOR_HOLDERS.includes(t.role)),
+                          (r) =>
+                            (!NEEDS_SENIOR_HOLDER.includes(r) || theirRoles.some((t) => SENIOR_HOLDERS.includes(t.role))) &&
+                            // Migration 42: never a second of Resident Pastor, Coordinator, Operations Lead.
+                            !clashesWithHeld(
+                              theirRoles.map((t) => t.role),
+                              r,
+                            ),
                         )}
                         ledTeams={ledTeams}
                       />
@@ -438,8 +474,9 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
           <RoleFields idPrefix="inv" offer={offer} value={role} onChange={setRole} ledTeams={ledTeams} />
         </div>
         <p className="type-caption" style={{ margin: 0 }}>
-          G-Squad Coordinator and Operations Lead are functions of a Purpose Head or the Resident Pastor: invite them with
-          that role, then use Add role.
+          {/* SECURITY REVIEW 41 C05: the Resident Pastor can no longer hold either (migration 42). */}
+          G-Squad Coordinator and Operations Lead are functions of a Purpose Head: invite them with that role, then use
+          Add role.
         </p>
         {invite.isError && <Notice tone="danger" title="Not sent">{friendlyError(invite.error)}</Notice>}
         {invite.isSuccess && <Notice tone="ok" title="Invitation sent">

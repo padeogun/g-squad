@@ -76,7 +76,7 @@ begin
   if v_church is null then
     raise exception 'Run supabase/seed.sql first: the church is missing';
   end if;
-  -- SECURITY REVIEW 21 (K03): once the Resident Pastor has switched on sending to members
+  -- SECURITY REVIEW 21 (K03): once the G-Squad Coordinator (migration 41) has switched on sending to members
   -- (at go-live), this is a live church: invented people must never be mixed in again.
   if exists (select 1 from public.church_settings where church_id = v_church and newsletter_live) then
     raise exception 'Sending to members is switched on, so this church is live: sample data is not loaded';
@@ -920,8 +920,11 @@ declare
   -- Coordinator and Operations Lead functions are held by a Purpose Head (migration 22), so
   -- those two choices give Purpose Head as well. "all" leaves out Deputy Team Lead: one
   -- sign-in holding every role would see nothing a Deputy alone sees differently.
+  -- Migration 42 (2 Dec 2026): nobody holds two of Resident Pastor, G-Squad Coordinator and
+  -- Operations Lead, so "all" gives the Coordinator only of those three (test the other two
+  -- with their own sign-ins).
   v_roles text[] := case v_set
-    when 'all' then array['resident_pastor', 'gsquad_coordinator', 'operations_lead', 'teci_coordinator', 'pastoral_lead',
+    when 'all' then array['gsquad_coordinator', 'teci_coordinator', 'pastoral_lead',
                           'newsletter_editor', 'finance', 'purpose_head', 'unit_lead']
     when 'team_lead' then array['unit_lead']
     when 'deputy_team_lead' then array['deputy_unit_lead']
@@ -973,6 +976,12 @@ begin
       and (x.r <> 'unit_lead' or v_unit is not null)
       and (x.r <> 'deputy_unit_lead' or v_deputy_unit is not null)
       and (x.r <> 'purpose_head' or v_purpose is not null)
+      -- Migration 42: skip a senior role this sign-in can't hold alongside one it already has
+      -- (the database would refuse it and stop the whole load).
+      and not (x.r in ('resident_pastor', 'gsquad_coordinator', 'operations_lead')
+               and exists (select 1 from public.role_assignments ra
+                           where ra.user_id = v_user and ra.is_active and ra.role::text <> x.r
+                             and ra.role in ('resident_pastor', 'gsquad_coordinator', 'operations_lead')))
   ), given as (
     insert into public.role_assignments (church_id, user_id, role, purpose_id, unit_id)
     select v_church, v_user, w.role, w.purpose_id, w.unit_id
