@@ -416,14 +416,14 @@ isOneToOne: false
                   ]
                 },"event_plan_actions": {
                   Row: {
-                    "church_id": string,"created_at": string,"description": string,"due_on": string | null,"id": string,"owner_user_id": string | null,"project_id": string,"section_no": number,"status": Database["public"]['Enums']["action_status"]
+                    "church_id": string,"created_at": string,"description": string,"due_on": string | null,"id": string,"owner_user_id": string | null,"person_id": string | null,"project_id": string,"section_no": number,"status": Database["public"]['Enums']["action_status"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"description": string,"due_on"?: string | null,"id"?: string,"owner_user_id"?: string | null,"project_id": string,"section_no": number,"status"?: Database["public"]['Enums']["action_status"]
+                    "church_id"?: string,"created_at"?: string,"description": string,"due_on"?: string | null,"id"?: string,"owner_user_id"?: string | null,"person_id"?: string | null,"project_id": string,"section_no": number,"status"?: Database["public"]['Enums']["action_status"]
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"description"?: string,"due_on"?: string | null,"id"?: string,"owner_user_id"?: string | null,"project_id"?: string,"section_no"?: number,"status"?: Database["public"]['Enums']["action_status"]
+                    "church_id"?: string,"created_at"?: string,"description"?: string,"due_on"?: string | null,"id"?: string,"owner_user_id"?: string | null,"person_id"?: string | null,"project_id"?: string,"section_no"?: number,"status"?: Database["public"]['Enums']["action_status"]
                   }
                   Relationships: [
                     {
@@ -438,6 +438,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "event_plan_actions_person_fk"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "event_plan_actions_person_fk"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
     }
                   ]
                 },"event_plans": {
@@ -1384,14 +1396,14 @@ isOneToOne: false
                   ]
                 },"project_milestones": {
                   Row: {
-                    "church_id": string,"created_at": string,"created_by": string | null,"done_on": string | null,"due_on": string,"id": string,"output": string | null,"project_id": string,"sort_order": number,"title": string,"updated_at": string
+                    "church_id": string,"created_at": string,"created_by": string | null,"done_on": string | null,"due_on": string,"id": string,"output": string | null,"person_id": string | null,"project_id": string,"sort_order": number,"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"done_on"?: string | null,"due_on": string,"id"?: string,"output"?: string | null,"project_id": string,"sort_order"?: number,"title": string,"updated_at"?: string
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"done_on"?: string | null,"due_on": string,"id"?: string,"output"?: string | null,"person_id"?: string | null,"project_id": string,"sort_order"?: number,"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"done_on"?: string | null,"due_on"?: string,"id"?: string,"output"?: string | null,"project_id"?: string,"sort_order"?: number,"title"?: string,"updated_at"?: string
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"done_on"?: string | null,"due_on"?: string,"id"?: string,"output"?: string | null,"person_id"?: string | null,"project_id"?: string,"sort_order"?: number,"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1406,6 +1418,18 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "project_milestones_person_fk"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "project_milestones_person_fk"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
     }
                   ]
                 },"project_outcomes": {

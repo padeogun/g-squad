@@ -4,6 +4,9 @@
 // one, and closes when every one is met. The owner or the Operations Lead keeps them while the
 // project is open; everyone in the church reads them. The database checks each change
 // (app.milestone_guard): a milestone is met on a day that has come.
+// Migration 43 (2 Dec 2026): a milestone can be given to a member of the project's planning
+// committee, and changed to another member even after approval. Members never sign in: the
+// project's managers or the member's own Team Lead mark it met for them.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -14,14 +17,29 @@ import { openMilestones, useMilestones } from '../../data/programmes';
 import { todayIso } from '../../data/sundays';
 import type { Project } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
+import { useCommittee } from '../../data/attendance';
+import { usePeopleNames } from '../../data/people';
+import { useLedPeople } from '../../data/committeeTasks';
 
-const { Card, Notice, Button, TextField } = TEC;
+const { Card, Notice, Button, TextField, SelectField } = TEC;
 
 export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolean }) {
   const qc = useQueryClient();
   const ms = useMilestones(p.id);
   const [today] = useState(todayIso);
-  const [v, setV] = useState({ title: '', output: '', due_on: '' });
+  const [v, setV] = useState({ title: '', output: '', due_on: '', person_id: '' });
+  const committee = useCommittee(p.id);
+  const people = usePeopleNames();
+  const mayTickFor = useLedPeople();
+  const memberName = (id: string | null) => {
+    if (!id) return '—';
+    const x = people.data?.find((n) => n.id === id);
+    return x ? `${x.first_name} ${x.surname}` : 'A G-Squad member';
+  };
+  const whoOptions = [
+    { value: '', label: 'No one yet' },
+    ...(committee.data ?? []).map((c) => ({ value: c.person_id, label: memberName(c.person_id) })),
+  ];
   const [err, setErr] = useState('');
   const open = !['done', 'cancelled'].includes(p.status);
   // SECURITY REVIEW 30 (G01): the plan is changed only as a draft; once submitted or approved,
@@ -38,16 +56,16 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
     mutationFn: async () => {
       const { error } = await supabase
         .from('project_milestones')
-        .insert({ project_id: p.id, title: v.title.trim(), output: v.output.trim() || null, due_on: v.due_on });
+        .insert({ project_id: p.id, title: v.title.trim(), output: v.output.trim() || null, due_on: v.due_on, person_id: v.person_id || null });
       if (error) throw error;
     },
     onSuccess: () => {
-      setV({ title: '', output: '', due_on: '' });
+      setV({ title: '', output: '', due_on: '', person_id: '' });
       done();
     },
   });
   const change = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: { done_on?: string | null } }) => {
+    mutationFn: async ({ id, patch }: { id: string; patch: { done_on?: string | null; person_id?: string | null } }) => {
       const { error } = await supabase.from('project_milestones').update(patch).eq('id', id).select('id').single();
       if (error) throw error;
     },
@@ -70,6 +88,8 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
   }
 
   const list = ms.data ?? [];
+  // A committee member's Team Lead (not a manager) may mark that member's milestone met.
+  const tickable = (m: (typeof list)[number]) => open && p.status !== 'submitted' && mayTickFor(m.person_id);
   const failed = add.error ?? change.error ?? remove.error;
   return (
     <Card title="Milestones and outputs">
@@ -80,14 +100,20 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
       {ms.isPending && <LoadingState />}
       {ms.error && <Notice tone="danger">{friendlyError(ms.error)}</Notice>}
       {list.length > 0 && (
+        <div className="app-table-scroll">
         <table className="app-table">
           <thead>
             <tr>
               <th scope="col">Milestone</th>
               <th scope="col">Output</th>
+              <th scope="col">Who</th>
               <th scope="col">Due</th>
               <th scope="col">Met</th>
-              {canMark && <th scope="col"><span className="app-visually-hidden">Actions</span></th>}
+              {(canMark || list.some((m) => tickable(m))) && (
+                <th scope="col">
+                  <span className="app-visually-hidden">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -95,10 +121,35 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
               <tr key={m.id}>
                 <td>{m.title}</td>
                 <td style={{ whiteSpace: 'pre-wrap' }}>{m.output ?? '—'}</td>
+                <td>
+                  {/* Who does it may change while the project is open, even after approval. */}
+                  {canManage && open && (committee.data ?? []).length > 0 ? (
+                    // A plain select named for screen readers: the column heading says "Who", so a
+                    // visible label in every row would break the table's alignment.
+                    <select
+                      id={`ms-who-${m.id}`}
+                      className="tec-input app-who-select"
+                      aria-label={`Who does "${m.title}"`}
+                      value={m.person_id ?? ''}
+                      disabled={change.isPending}
+                      onChange={(e) => change.mutate({ id: m.id, patch: { person_id: e.target.value || null } })}
+                    >
+                      {whoOptions.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    memberName(m.person_id)
+                  )}
+                </td>
                 <td>{m.due_on}</td>
                 <td>{m.done_on ?? (m.due_on < today ? 'Overdue' : 'Not yet')}</td>
-                {canMark && (
+                {(canMark || list.some((x) => tickable(x))) && (
                   <td className="tec-row" style={{ padding: 0 }}>
+                    {(canMark || tickable(m)) && (
+                      <>
                     {m.done_on ? (
                       <Button variant="quiet" disabled={change.isPending} onClick={() => change.mutate({ id: m.id, patch: { done_on: null } })}>
                         Not met
@@ -107,6 +158,8 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
                       <Button variant="secondary" disabled={change.isPending} onClick={() => change.mutate({ id: m.id, patch: { done_on: today } })}>
                         Met today
                       </Button>
+                    )}
+                      </>
                     )}
                     {editable && (
                       <Button
@@ -125,6 +178,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
             ))}
           </tbody>
         </table>
+        </div>
       )}
       {list.length === 0 && !ms.isPending && <p style={{ margin: 0 }}>No milestones yet.</p>}
       {canManage && open && p.status !== 'draft' && (
@@ -138,6 +192,9 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
           <div className="tec-fields">
             <TextField id="ms-title" label="Milestone" hint={err ? `– ${err}` : undefined} maxLength={200} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} />
             <TextField id="ms-due" label="Due on" type="date" value={v.due_on} onChange={(e) => setV({ ...v, due_on: e.target.value })} />
+            {(committee.data ?? []).length > 0 && (
+              <SelectField id="ms-who" label="Who (committee member)" value={v.person_id} onChange={(e) => setV({ ...v, person_id: e.target.value })} options={whoOptions} />
+            )}
             <label className="tec-field app-field-wide" htmlFor="ms-output">
               <span>
                 Output <span className="tec-hint">(optional) what is delivered</span>

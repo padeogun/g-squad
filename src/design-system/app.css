@@ -550,3 +550,19 @@
   padding: var(--space-3) 0 0;
   border-bottom: 0;
 }
+
+/* Committee tasks (migration 43): one member's task list printed on its own. The sheet is
+   hidden on screen; while printing it, the app itself is hidden. */
+.app-print-sheet { display: none; }
+@media print {
+  body.app-printing-sheet > :not(.app-print-sheet) { display: none !important; }
+  body.app-printing-sheet .app-print-sheet { display: block; color: var(--ink); }
+  .app-print-sheet h1 { margin: 0 0 var(--space-2); }
+  .app-print-sheet table { width: 100%; border-collapse: collapse; margin-top: var(--space-4); }
+  .app-print-sheet th, .app-print-sheet td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
+}
+
+/* Milestones' Who column (migration 43): the select keeps a readable width, and the table
+   scrolls sideways on a phone rather than squeezing every column. */
+.app-who-select { min-width: calc(var(--space-16) * 2); }
+.app-table-scroll { overflow-x: auto; max-width: 100%; }
