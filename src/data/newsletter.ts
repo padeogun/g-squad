@@ -219,3 +219,35 @@ export function linkWords(p: Peek): { ask: string; button: string; done: string 
   if (p.purpose === 'unsubscribe') return { ask: 'Stop receiving The Greatness Brief by email?', button: 'Stop the emails', done: 'Done. You will not receive The Greatness Brief any more. Ask your Team Lead if you would like it again.' };
   return { ask: '', button: '', done: '' };
 }
+
+// -------------------------------------------------------------------------------------
+// Migration 41 (Paul, 2 Dec 2026, review 40 B05): an issue the Resident Pastor approved after
+// its send time is not sent by itself; it waits for the Coordinator's "Send now". Same test as
+// the database's newsletter_claim_due: approved after <send date> at <send hour>, London time.
+// -------------------------------------------------------------------------------------
+
+// The instant <date> <hour>:00 London time happens (allowing for summer time).
+export function londonInstant(date: string, hour: number): number {
+  const [y, m, d] = date.split('-').map(Number);
+  const asUtc = Date.UTC(y, m - 1, d, hour);
+  // London's offset from UTC at that moment, read from the browser's time-zone data.
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/London',
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+  }).formatToParts(new Date(asUtc));
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  const londonAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'));
+  return asUtc - (londonAsUtc - asUtc);
+}
+
+export function heldForSendNow(
+  issue: Pick<Issue, 'status' | 'send_on' | 'send_now_at' | 'pastor_approved_at'>,
+  sendHour: number,
+): boolean {
+  if (issue.status !== 'approved' || issue.send_now_at || !issue.send_on || !issue.pastor_approved_at) return false;
+  return Date.parse(issue.pastor_approved_at) > londonInstant(issue.send_on, sendHour);
+}

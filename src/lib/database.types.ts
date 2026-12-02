@@ -2001,6 +2001,11 @@ isOneToOne: false
 "claim_invitation_email":
 { Args: { "p_limit": number,"p_user": string }; Returns: string
                            },
+"combined_senior_roles":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "user_id": string
+            }[]
+                           },
 "create_member":
 { Args: { "p_church_role"?: string,"p_faith"?: Json,"p_is_team_leader"?: boolean,"p_leadership_stage"?: string,"p_person": Json,"p_unit": string }; Returns: string
                            },

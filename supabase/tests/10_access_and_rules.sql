@@ -5740,6 +5740,139 @@ reset role;
 select test.login('');
 update public.app_users set is_active = true where id = test.id('editor');
 
+-- ---------- 41/42. late approvals held; senior roles never combined (2 Dec 2026) ---------
+-- The error a statement raises ('' if it runs).
+create function test.err(stmt text) returns text language plpgsql as $$
+begin
+  execute stmt; return '';
+exception when others then return sqlerrm;
+end $$;
+grant execute on function test.err(text) to authenticated;
+
+-- B05: an issue the Resident Pastor approved after its send time waits for "Send now".
+select test.login('editor'); set role authenticated;
+select public.start_newsletter_issue((date_trunc('month', now()) + interval '11 months')::date);
+reset role;
+insert into test.ids select 'issL', id from public.newsletter_issues
+  where issue_month = (date_trunc('month', now()) + interval '11 months')::date;
+select test.login('');
+update public.church_settings set newsletter_live = false where church_id = test.id('churchA');
+-- Approved the day before its send date: goes out by itself, as before.
+update public.newsletter_issues set status = 'approved', send_on = current_date - 1, send_now_at = null,
+       pastor_approved_at = now() - interval '3 days', send_started_at = null, send_attempts = 0, send_live = null
+ where id = test.id('issL');
+set role service_role;
+select test.ok((select count(*) from public.newsletter_claim_due() where issue_id = test.id('issL')) = 1,
+               'M41: an issue approved before its send date goes out on that date');
+reset role;
+-- Approved after its send time: held.
+update public.newsletter_issues set pastor_approved_at = now(), send_started_at = null, send_attempts = 0, send_live = null
+ where id = test.id('issL');
+set role service_role;
+select test.ok((select count(*) from public.newsletter_claim_due() where issue_id = test.id('issL')) = 0,
+               'M41: an issue approved after its send date is held');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format('update public.newsletter_issues set send_now_at = now() where id = %L', test.id('issL')),
+                  'M41: ... until the Coordinator presses Send now');
+reset role;
+select test.login(''); set role service_role;
+select test.ok((select count(*) from public.newsletter_claim_due() where issue_id = test.id('issL')) = 1,
+               'M41: ... and then it goes');
+reset role;
+
+-- M42: nobody holds two of Resident Pastor, G-Squad Coordinator and Operations Lead.
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'operations_lead')$q$,
+                               test.id('churchA'), test.id('coord'))) <> '',
+               'M42: nobody gives themselves a second senior role');
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'operations_lead')$q$,
+                               test.id('churchA'), test.id('rp'))) like 'Nobody holds two of%',
+               'M42: the Coordinator cannot make the Resident Pastor an Operations Lead too');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'resident_pastor')$q$,
+                               test.id('churchA'), test.id('coord'))) like 'Nobody holds two of%',
+               'M42: the Resident Pastor cannot make the Coordinator a Resident Pastor too');
+reset role;
+-- A system change (a workflow, a one-off SQL grant) is refused as well.
+select test.login('');
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'gsquad_coordinator')$q$,
+                               test.id('churchA'), test.id('ops'))) like 'Nobody holds two of%',
+               'M42: ... nor can a system change combine them');
+-- An account that held two before migration 42 keeps them (made here by switching the check off).
+alter table public.role_assignments disable trigger b_senior_roles_not_combined;
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ops'), 'gsquad_coordinator');
+alter table public.role_assignments enable trigger b_senior_roles_not_combined;
+select test.login('ops'); set role authenticated;
+select test.ok((select array_agg(user_id) from public.combined_senior_roles()) = array[test.id('ops')],
+               'M42: the Leaders page lists who still holds two');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) from public.combined_senior_roles()) = 0, 'M42: ... to inviters only');
+reset role;
+-- Go-live waits until nobody holds two (sample people are not loaded in this test database).
+select test.login('coord'); set role authenticated;
+select test.ok(test.err($q$update public.church_settings set newsletter_live = true$q$) like 'Someone still holds two%',
+               'M41: sending to members cannot be switched on while someone holds two senior roles');
+reset role;
+-- Ending one of them is never blocked, and switching it back on is refused.
+select test.login('');
+select test.lives(format($q$update public.role_assignments set is_active = false where user_id = %L and role = 'gsquad_coordinator'$q$, test.id('ops')),
+                  'M42: one of the two can be ended');
+select test.ok(test.err(format($q$update public.role_assignments set is_active = true where user_id = %L and role = 'gsquad_coordinator'$q$, test.id('ops')))
+               like 'Nobody holds two of%', 'M42: ... and cannot be switched back on');
+select test.login('coord'); set role authenticated;
+select test.lives($q$update public.church_settings set newsletter_live = true$q$,
+                  'M41: once nobody holds two, the Coordinator can switch on sending to members');
+update public.church_settings set newsletter_live = false;
+reset role;
+select test.login('');
+
+-- SECURITY REVIEW 41 C01: moving an active senior role row onto someone who holds another.
+select test.login('rp'); set role authenticated;
+select test.ok(test.err(format($q$update public.role_assignments set user_id = %L where user_id = %L and role = 'gsquad_coordinator' and is_active$q$,
+                               test.id('ops'), test.id('coord'))) like 'Nobody holds two of%',
+               'C01: a Coordinator row cannot be moved onto the Operations Lead');
+reset role;
+select test.login('');
+select test.ok(test.err(format($q$update public.role_assignments set user_id = %L where user_id = %L and role = 'gsquad_coordinator' and is_active$q$,
+                               test.id('ops'), test.id('coord'))) like 'Nobody holds two of%',
+               'C01: ... nor by a system change');
+select test.ok((select count(*) from public.role_assignments where user_id = test.id('coord') and role = 'gsquad_coordinator' and is_active) = 1,
+               'C01: ... and the Coordinator keeps the role');
+-- SECURITY REVIEW 41 C02: a switched-off account still holding two stops go-live too.
+alter table public.role_assignments disable trigger b_senior_roles_not_combined;
+update public.role_assignments set is_active = true where user_id = test.id('ops') and role = 'gsquad_coordinator';
+alter table public.role_assignments enable trigger b_senior_roles_not_combined;
+update public.app_users set is_active = false where id = test.id('ops');
+select test.login('coord'); set role authenticated;
+select test.ok(test.err($q$update public.church_settings set newsletter_live = true$q$) like 'Someone still holds two%',
+               'C02: go-live waits for a switched-off account holding two senior roles');
+reset role;
+select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ops') and role = 'gsquad_coordinator';
+update public.app_users set is_active = true where id = test.id('ops');
+-- SECURITY REVIEW 41 C03: a held issue is not released by moving the send hour later.
+update public.newsletter_issues set status = 'approved', send_on = current_date - 1, send_now_at = null,
+       pastor_approved_at = now(), send_started_at = null, send_attempts = 0, send_live = null
+ where id = test.id('issL');
+select test.login('ops'); set role authenticated;
+select test.ok(test.err($q$update public.church_settings set newsletter_send_hour = 20$q$) like 'An issue is waiting for%',
+               'C03: the Operations Lead cannot move the send hour while an issue waits for Send now');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives($q$update public.church_settings set newsletter_send_hour = 20$q$, 'C03: ... the Coordinator can');
+update public.church_settings set newsletter_send_hour = 9;
+reset role;
+select test.login('');
+update public.newsletter_issues set status = 'draft' where id = test.id('issL');
+select test.login('ops'); set role authenticated;
+select test.lives($q$update public.church_settings set newsletter_send_hour = 10$q$, 'C03: ... and the Operations Lead can once none waits');
+update public.church_settings set newsletter_send_hour = 9;
+reset role;
+select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

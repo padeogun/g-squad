@@ -1,7 +1,17 @@
 // Tests for the newsletter page helpers: which months can be started, the approval steps,
 // which buttons each leader is offered (a courtesy; the database decides), and input parsing.
 import { describe, expect, it } from 'vitest';
-import { approvalSteps, isSending, issueActions, linkWords, parseTestList, startableMonths, toggleExcluded } from './newsletter';
+import {
+  approvalSteps,
+  heldForSendNow,
+  isSending,
+  issueActions,
+  linkWords,
+  londonInstant,
+  parseTestList,
+  startableMonths,
+  toggleExcluded,
+} from './newsletter';
 
 describe('startableMonths', () => {
   it('offers this month and the next 12, skipping months that have an issue, across a year end', () => {
@@ -77,5 +87,19 @@ describe('linkWords', () => {
     expect(linkWords({ purpose: 'rsvp', event: 'Prayer Night' }).ask).toMatch(/Prayer Night/);
     expect(linkWords({ purpose: 'react', reaction: 'pray' }).ask).toMatch(/Praying/);
     expect(linkWords({ purpose: 'unsubscribe' }).button).toBe('Stop the emails');
+  });
+});
+
+// Migration 41: late approvals wait for the Coordinator's "Send now".
+describe('heldForSendNow', () => {
+  it('reads the send time in London time, summer and winter', () => {
+    expect(new Date(londonInstant('2027-01-03', 9)).toISOString()).toBe('2027-01-03T09:00:00.000Z');
+    expect(new Date(londonInstant('2027-07-04', 9)).toISOString()).toBe('2027-07-04T08:00:00.000Z');
+  });
+  const base = { status: 'approved' as const, send_on: '2027-01-03', send_now_at: null };
+  it('holds an issue approved after its send time, until Send now', () => {
+    expect(heldForSendNow({ ...base, pastor_approved_at: '2027-01-03T10:00:00Z' }, 9)).toBe(true);
+    expect(heldForSendNow({ ...base, pastor_approved_at: '2027-01-03T08:59:00Z' }, 9)).toBe(false);
+    expect(heldForSendNow({ ...base, pastor_approved_at: '2027-01-03T10:00:00Z', send_now_at: '2027-01-03T11:00:00Z' }, 9)).toBe(false);
   });
 });

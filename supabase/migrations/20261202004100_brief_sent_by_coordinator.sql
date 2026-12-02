@@ -6,6 +6,10 @@
 -- move from the Resident Pastor to the Coordinator alone:
 --   1. "Send now" / "Try again" on an approved issue (app.issue_guard);
 --   2. the one-time go-live switch "Start sending to members" (app.church_settings_guard).
+-- 3. (Paul, 2 Dec 2026, review 40 B05) an issue the Resident Pastor approves AFTER its send
+--    time is not sent by itself: it waits for the Coordinator's "Send now"
+--    (public.newsletter_claim_due).
+-- 4. Go-live also waits until nobody holds two of the three senior roles (see migration 42).
 -- Stopping sending to members stays open to the Resident Pastor, Coordinator and Operations
 -- Lead, because it is an emergency brake. Both functions are copied from migration 27 with
 -- only those lines changed (applied migrations are never edited), plus one go-live check
@@ -209,6 +213,19 @@ begin
                  where p.church_id = new.church_id and p.email like '%@g-squad.example') then
     raise exception 'Remove the sample data before switching on sending to members' using errcode = '23514';
   end if;
+  -- Paul's decision (2 Dec 2026, migration 42): nobody holds two of Resident Pastor, G-Squad
+  -- Coordinator and Operations Lead. Accounts that held two before migration 42 (Paul's, for
+  -- the test period) keep them until go-live, so go-live waits until none is left.
+  -- SECURITY REVIEW 41 C02: switched-off accounts count too. Switching an account off keeps
+  -- its role rows, and switching it back on after go-live would bring the two roles back.
+  if new.newsletter_live and not old.newsletter_live
+     and exists (select 1 from public.role_assignments ra
+                 where ra.church_id = new.church_id and ra.is_active
+                   and ra.role in ('resident_pastor', 'gsquad_coordinator', 'operations_lead')
+                 group by ra.user_id having count(distinct ra.role) > 1) then
+    raise exception 'Someone still holds two of Resident Pastor, G-Squad Coordinator and Operations Lead. End one on Leaders before switching on sending to members'
+      using errcode = '23514';
+  end if;
   if not new.newsletter_live and old.newsletter_live
      and not app.has_any_role(array['resident_pastor','gsquad_coordinator','operations_lead']::public.app_role[]) then
     raise exception 'Not allowed' using errcode = '42501';
@@ -217,6 +234,18 @@ begin
      and (to_jsonb(new) - array['purpose_heads_read_pastoral','newsletter_live','updated_at'])
          <> (to_jsonb(old) - array['purpose_heads_read_pastoral','newsletter_live','updated_at']) then
     raise exception 'Only the Operations Lead or G-Squad Coordinator changes the other settings' using errcode = '42501';
+  end if;
+  -- SECURITY REVIEW 41 C03 (B05): an issue approved after its send time waits for the
+  -- Coordinator's Send now. Moving the send hour later would release it by itself, so while
+  -- one waits only the Coordinator (who could press Send now anyway) changes the send hour.
+  if new.newsletter_send_hour is distinct from old.newsletter_send_hour
+     and not app.has_role('gsquad_coordinator')
+     and exists (select 1 from public.newsletter_issues i
+                 where i.church_id = new.church_id and i.status = 'approved' and i.send_now_at is null
+                   and i.send_on is not null
+                   and i.pastor_approved_at > ((i.send_on::timestamp + make_interval(hours => old.newsletter_send_hour)) at time zone 'Europe/London')) then
+    raise exception 'An issue is waiting for the G-Squad Coordinator''s Send now. Only the Coordinator can change the send time until then'
+      using errcode = '42501';
   end if;
   -- SECURITY REVIEW 18 (Y04): leaders' own sign-in addresses only.
   if new.newsletter_test_recipients is distinct from old.newsletter_test_recipients
@@ -227,3 +256,48 @@ begin
 end $$;
 revoke all on function app.church_settings_guard() from public, anon, authenticated;
 grant execute on function app.church_settings_guard() to service_role;
+
+-- -------------------------------------------------------------------------------------
+-- Paul's decision (2 Dec 2026, review 40 B05): an issue approved by the Resident Pastor
+-- after its send time is held for the G-Squad Coordinator's "Send now", so nobody is
+-- surprised by an issue going out late the moment it is approved. Copied from migration 27
+-- with one added condition: sent on its date only if approved by then.
+-- -------------------------------------------------------------------------------------
+create or replace function public.newsletter_claim_due()
+returns table (issue_id uuid, church_id uuid, live boolean)
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if not app.is_system() then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  return query
+    with due as (
+      select i.id from public.newsletter_issues i
+      join public.church_settings s on s.church_id = i.church_id
+      where i.status = 'approved'
+        and (i.send_now_at is not null
+             or (i.send_on is not null
+                 and now() >= ((i.send_on::timestamp + make_interval(hours => s.newsletter_send_hour)) at time zone 'Europe/London')
+                 -- Migration 41 (B05): approved in time for its send date; otherwise held.
+                 and i.pastor_approved_at <= ((i.send_on::timestamp + make_interval(hours => s.newsletter_send_hour)) at time zone 'Europe/London')))
+        and (i.send_started_at is null or i.send_started_at < now() - interval '15 minutes')
+        and i.send_attempts < 5
+        and not (coalesce(i.send_live, false) and not s.newsletter_live)
+      for update of i skip locked
+    ), claimed as (
+      update public.newsletter_issues i
+         set send_started_at = now(), send_attempts = i.send_attempts + 1,
+             send_live = coalesce(i.send_live, s.newsletter_live)
+        from due, public.church_settings s
+       where i.id = due.id and s.church_id = i.church_id
+      returning i.id, i.church_id, i.send_live
+    ), released as (
+      delete from public.newsletter_deliveries d using claimed c
+       where d.issue_id = c.id and d.provider_id is null
+      returning d.id
+    )
+    select c.id, c.church_id, c.send_live from claimed c;
+end $$;
+revoke all on function public.newsletter_claim_due() from public, anon, authenticated;
+grant execute on function public.newsletter_claim_due() to service_role;

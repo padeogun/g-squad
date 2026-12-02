@@ -200,3 +200,11 @@ describe('security review 37', () => {
     expect(claimRefusal('OK')?.status).toBe(500);
   });
 });
+
+// Migration 42: nobody holds two of Resident Pastor, G-Squad Coordinator and Operations Lead.
+describe('senior roles are never combined in one invitation', () => {
+  it('refuses two of the three, even from the Resident Pastor', () => {
+    expect(checkGrants(['resident_pastor'], [{ role: 'resident_pastor' }, { role: 'operations_lead' }])).toMatch(/Nobody holds two/);
+    expect(checkGrants(['resident_pastor'], [{ role: 'resident_pastor' }, { role: 'finance' }])).toBeNull();
+  });
+});
