@@ -11,6 +11,7 @@ import { Home } from '../pages/Home';
 import { ComingSoon } from '../pages/ComingSoon';
 import { NotFound } from '../pages/NotFound';
 import { Leaders } from '../pages/admin/Leaders';
+import { AttendanceReport } from '../pages/sunday/AttendanceReport';
 import { Profile } from '../pages/Profile';
 import { ReferenceForms } from '../pages/admin/ReferenceForms';
 import { ReferenceForm } from '../pages/admin/ReferenceForm';
@@ -62,6 +63,7 @@ export const router = createBrowserRouter([
           { path: '/members/:id', element: <MemberForm /> },
           { path: '/my-unit', element: <MyUnit /> },
           { path: '/sundays', element: <Sundays /> },
+          { path: '/attendance', element: <AttendanceReport /> },
           { path: '/sundays/:gridId', element: <ServiceGrid /> },
           // Migration 32: an event's run of show uses the same screen as a Sunday grid.
           { path: '/run-of-show/:gridId', element: <ServiceGrid /> },

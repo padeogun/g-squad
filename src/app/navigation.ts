@@ -83,6 +83,8 @@ export const NAV: NavGroup[] = [
       { label: 'Sunday Operations', path: '/sundays', slice: 2, built: true },
       { label: 'Rota', path: '/rota', slice: 2, built: true },
       { label: 'Sunday check-in', path: '/check-in', slice: 2, built: true, roles: ['unit_lead', 'operations_lead'] },
+      // Migration 44: the weekly attendance report (replaces the Microsoft Form); every leader reads it.
+      { label: 'Service attendance', path: '/attendance', slice: 2, built: true },
       { label: 'Projects and events', path: '/projects', slice: 4, built: true },
       // Migration 37: the year's projects together, as the leadership approves them.
       { label: 'Year plan', path: '/year-plan', slice: 4, built: true },

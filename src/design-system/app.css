@@ -566,3 +566,15 @@
    scrolls sideways on a phone rather than squeezing every column. */
 .app-who-select { min-width: calc(var(--space-16) * 2); }
 .app-table-scroll { overflow-x: auto; max-width: 100%; }
+
+/* Service attendance (migration 44): the date picker keeps a field's width. (Its wide table
+   uses .app-table-scroll, defined with the milestones above.) */
+.app-date-pick { max-width: calc(var(--space-16) * 4); }
+/* The recent-weeks table: one line per row, figures right-aligned under their headings. */
+.app-attendance-table th, .app-attendance-table td { white-space: nowrap; padding: var(--space-2) var(--space-3); text-align: right; }
+.app-attendance-table th:first-child, .app-attendance-table td:first-child { text-align: left; }
+/* On a phone the five totals sit two to a row, with "In person" across the top. */
+@media (max-width: 600px) {
+  .app-attendance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .app-attendance-stats > :first-child { grid-column: 1 / -1; }
+}
