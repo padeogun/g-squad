@@ -386,10 +386,190 @@
   .app-cal-more { font-size: 10px; }
 }
 
-/* Service attendance (migration 44): the date picker keeps a field's width, and wide tables
-   scroll sideways on a phone rather than squeezing every column. */
-.app-date-pick { max-width: calc(var(--space-16) * 4); }
+/* ---------- Visual design improvements (2 Dec 2026) ----------
+   Patterns from church-health.netlify.app adapted for TEC tokens.
+   All animations are disabled under prefers-reduced-motion.      */
+
+/* Animated fill: set --w as an inline custom property on the fill element.
+   e.g. <div class="app-hbar-fill" style="--w:78%">           */
+@keyframes grow { from { width: 0 } to { width: var(--w, 100%) } }
+
+/* Chip-style toggle filter buttons (status filter on Leaders list). */
+.app-chip-filter {
+  display: inline-flex; align-items: center;
+  padding: 0 var(--space-3); height: 28px;
+  border: 1.5px solid var(--line); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--ink-muted);
+  font: 600 13px/1 var(--font-sans); cursor: pointer;
+}
+.app-chip-filter[aria-pressed="true"] {
+  background: var(--navy); color: var(--on-navy); border-color: var(--navy);
+}
+.app-chip-filter:hover:not([aria-pressed="true"]) { background: var(--surface-tint); }
+.app-chip-filter:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Horizontal bar chart: label | track | value in a 3-column grid.
+   Usage: wrap rows in .app-hbar, each row is .app-hbar-row.      */
+.app-hbar { display: flex; flex-direction: column; gap: var(--space-2); }
+.app-hbar-row { display: grid; grid-template-columns: 100px 1fr 40px; gap: var(--space-3); align-items: center; }
+.app-hbar-label { font-size: 12px; color: var(--ink-muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-hbar-track { height: 20px; background: var(--line); border-radius: var(--radius-md); overflow: hidden; }
+.app-hbar-fill { height: 100%; background: var(--navy); border-radius: var(--radius-md); animation: grow 0.9s ease-out forwards; }
+.app-hbar-val { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* Weekly rhythm chart: 7 Mon-first columns growing from the bottom.
+   Set --h as an inline custom property: <div class="app-rhythm-bar" style="--h:48px"> */
+@keyframes rise { from { height: 0 } to { height: var(--h, 30px) } }
+.app-rhythm { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-2); align-items: flex-end; height: 72px; }
+.app-rhythm-col { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.app-rhythm-bar { width: 100%; border-radius: 3px 3px 0 0; background: var(--navy); animation: rise 0.8s ease-out forwards; }
+.app-rhythm-lbl { font-size: 10px; color: var(--ink-muted); }
+
+/* Left-border callout block for key facts or highlights. */
+.app-callout {
+  border-left: 3px solid var(--navy);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-tint);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+/* Numbered action steps using CSS counters (Lexend large numerals at low opacity). */
+.app-numbered-steps { counter-reset: step; display: flex; flex-direction: column; gap: var(--space-3); }
+.app-numbered-steps > * { counter-increment: step; display: grid; grid-template-columns: 36px 1fr; gap: var(--space-3); align-items: start; }
+.app-numbered-steps > *::before {
+  content: counter(step, decimal-leading-zero);
+  font-family: var(--font-display); font-size: 20px; font-weight: 700;
+  color: var(--navy); opacity: 0.35; line-height: 1.25;
+}
+
+/* Respect prefers-reduced-motion: show bars at their target size immediately. */
+@media (prefers-reduced-motion: reduce) {
+  .tec-progress-fill, .app-hbar-fill, .app-rhythm-bar { animation: none; }
+  .app-hbar-fill { width: var(--w, 100%); }
+  .app-rhythm-bar { height: var(--h, 30px); }
+}
+
+/* ---------- Modern form, table and report patterns (2 Dec 2026) ---------- */
+
+/* In-card section heading: spans the full fieldset grid to group related fields visually.
+   Needs to be a direct child of a tec-fields (CSS grid) element so grid-column works.
+   Usage: <div class="app-section-divider"><span>Contact details</span></div> */
+.app-section-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+}
+.app-section-divider > span {
+  font: 700 11px/16px var(--font-display);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--link);
+  white-space: nowrap;
+}
+/* Thin rule extends to fill the row beside the label. */
+.app-section-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Enhance app-focus-counts: row separators replace the flat gap, making each pair scannable.
+   Source-order overrides win over the matching declarations from the original block. */
+.app-focus-counts { gap: 0; }
+.app-focus-counts > div {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+.app-focus-counts > div:last-child { border-bottom: 0; }
+
+/* Styled collapsible panel for compact report and accordion views.
+   Usage: <details class="app-details-panel"><summary>…</summary>…</details>
+   Each team report inside a card uses this for the compact accordion. */
+.app-details-panel { border-top: 1px solid var(--line); }
+.app-details-panel:first-of-type { border-top: 0; }
+.app-details-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: var(--space-2) 0;
+  cursor: pointer;
+  font: 600 14px/20px var(--font-sans);
+  color: var(--ink);
+  list-style: none;
+}
+.app-details-panel > summary::-webkit-details-marker { display: none; }
+/* Chevron triangle indicator on the right. */
+.app-details-panel > summary::after {
+  content: '▸';
+  font-size: 11px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+.app-details-panel[open] > summary { color: var(--link); }
+.app-details-panel[open] > summary::after { content: '▾'; color: var(--link); }
+.app-details-panel > summary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.app-details-panel > :not(summary) { padding-bottom: var(--space-4); }
+
+/* Empty state: centred placeholder inside a card or list when there are no rows.
+   Usage: <div class="app-empty"><p class="app-empty-title">…</p><p class="app-empty-body">…</p></div> */
+.app-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-6);
+  text-align: center;
+}
+.app-empty-title { margin: 0; font: 700 16px/22px var(--font-display); color: var(--ink); }
+.app-empty-body { margin: 0; font-size: 14px; color: var(--ink-muted); }
+
+/* Row hover tint on hand-written tec-table uses outside DataTable (which manages its own hover). */
+.tec-table tbody tr:hover td,
+.tec-table tbody tr:hover th { background: var(--surface-tint); }
+
+/* Top separator for a focus-counts dl that immediately follows a chart visualization.
+   Usage: add alongside app-focus-counts on the dl that comes after a StageBars/app-hbar block. */
+.app-chart-counts {
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+/* Cancel the row padding/border when app-section-divider is used as a child of app-focus-counts;
+   the divider's own border-top provides the visual separation. */
+.app-focus-counts .app-section-divider {
+  padding: var(--space-3) 0 0;
+  border-bottom: 0;
+}
+
+/* Committee tasks (migration 43): one member's task list printed on its own. The sheet is
+   hidden on screen; while printing it, the app itself is hidden. */
+.app-print-sheet { display: none; }
+@media print {
+  body.app-printing-sheet > :not(.app-print-sheet) { display: none !important; }
+  body.app-printing-sheet .app-print-sheet { display: block; color: var(--ink); }
+  .app-print-sheet h1 { margin: 0 0 var(--space-2); }
+  .app-print-sheet table { width: 100%; border-collapse: collapse; margin-top: var(--space-4); }
+  .app-print-sheet th, .app-print-sheet td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--line); vertical-align: top; }
+}
+
+/* Milestones' Who column (migration 43): the select keeps a readable width, and the table
+   scrolls sideways on a phone rather than squeezing every column. */
+.app-who-select { min-width: calc(var(--space-16) * 2); }
 .app-table-scroll { overflow-x: auto; max-width: 100%; }
+
+/* Service attendance (migration 44): the date picker keeps a field's width. (Its wide table
+   uses .app-table-scroll, defined with the milestones above.) */
+.app-date-pick { max-width: calc(var(--space-16) * 4); }
 /* The recent-weeks table: one line per row, figures right-aligned under their headings. */
 .app-attendance-table th, .app-attendance-table td { white-space: nowrap; padding: var(--space-2) var(--space-3); text-align: right; }
 .app-attendance-table th:first-child, .app-attendance-table td:first-child { text-align: left; }

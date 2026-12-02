@@ -218,18 +218,28 @@ export function Leaders() {
               ...Object.entries(ROLE_LABELS).map(([v, label]) => ({ value: v, label })),
             ]}
           />
-          <SelectField
-            id="leader-status-filter"
-            label="Status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            options={[
-              { value: 'all', label: 'All statuses' },
-              { value: 'active', label: 'Active' },
-              { value: 'invited', label: 'Invited, not accepted' },
-              { value: 'off', label: 'Switched off' },
-            ]}
-          />
+          {/* Chip-based toggle filter — instant colour change, no transition (TEC motion rule). */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', minWidth: '160px', flex: '1 1 160px' }}>
+            <span className="type-caption">Status</span>
+            <div role="group" aria-label="Filter by account status" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+              {([
+                { value: 'all', label: 'All' },
+                { value: 'active', label: 'Active' },
+                { value: 'invited', label: 'Invited' },
+                { value: 'off', label: 'Inactive' },
+              ] as Array<{ value: StatusFilter; label: string }>).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className="app-chip-filter"
+                  aria-pressed={statusFilter === opt.value}
+                  onClick={() => setStatusFilter(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
         {(leaders.isPending || roles.isPending) && <LoadingState />}
         {(leaders.error || roles.error) && <Notice tone="danger">{friendlyError(leaders.error ?? roles.error)}</Notice>}

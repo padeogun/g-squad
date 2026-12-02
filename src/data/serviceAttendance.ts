@@ -74,7 +74,7 @@ export function totals(rows: AttendanceRow[], active: Section[]): ServiceTotals 
   const adults = se ? n(se.males) + n(se.females) : null;
   const juniorChurch = jc ? n(jc.males) + n(jc.females) + n(jc.male_teachers) + n(jc.female_teachers) : null;
   const teenzNation = tn ? n(tn.males) + n(tn.females) + n(tn.male_teachers) + n(tn.female_teachers) : null;
-  // SECURITY REVIEW 44 O03: a section that was filled counts even if it has since been switched
+  // SECURITY REVIEW 47 O03: a section that was filled counts even if it has since been switched
   // off; before, switching Junior Church off silently lowered every past week's in-person total.
   const needed = [adults, juniorChurch, teenzNation].filter((_, i) => {
     const s = (['service_experience', 'junior_church', 'teenz_nation'] as Section[])[i];
@@ -103,7 +103,7 @@ export function lastSunday(now = new Date()): string {
 }
 
 // Today's date in London as yyyy-mm-dd, the date the database's rules use.
-// SECURITY REVIEW 44 O04: the page used the browser's own date (todayIso), so a leader abroad
+// SECURITY REVIEW 47 O04: the page used the browser's own date (todayIso), so a leader abroad
 // (Lagos is an hour ahead) was offered tomorrow, or an eighth day, which the database refuses.
 export function londonToday(now = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
@@ -120,7 +120,7 @@ export function daysSince(date: string, today: string): number {
 // May I enter or correct this section? Mirrors the database's rules, which decide in the end.
 export function canFill(me: Me | null | undefined, section: SectionRow | undefined, date: string, today: string): boolean {
   if (!section || !section.is_active) return false;
-  // SECURITY REVIEW 44 O04: the database refuses a future date or one before 2020 for everyone.
+  // SECURITY REVIEW 47 O04: the database refuses a future date or one before 2020 for everyone.
   if (date > today || date < '2020-01-01') return false;
   if (hasRole(me, 'operations_lead', 'gsquad_coordinator')) return true;
   const mine = (me?.roles ?? []).some(

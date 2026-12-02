@@ -5,14 +5,14 @@
 // and one-to-ones, maturity habits and team engagement (migration 36). Any of the last four quarters; printable for the leadership meeting.
 // Read by the roles that read the monthly report (the database checks in maturity_report).
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { previousQuarter, quarterName, quarterOf } from '../../data/focus';
 import { mentorKind } from '../../data/growth';
-import { MATURITY_READERS, share, useMaturityReport, type MaturityReport as Report } from '../../data/maturity';
+import { MATURITY_READERS, useMaturityReport, type MaturityReport as Report } from '../../data/maturity';
 import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, SelectField } = TEC;
@@ -81,36 +81,32 @@ function Row({ label, value, prev }: { label: string; value: number | string; pr
   );
 }
 
-// One bar per stage: how many members are at it now, as a share of those with a stage.
+// One animated bar per stage: label | bar | count.
+// Uses .app-hbar instead of a table so bars animate on mount (grow keyframe in app.css).
+// Counts only — same data as the old table, never member names.
 function StageBars({ rows, total, caption }: { rows: Array<{ stage: string; members: number }>; total: number; caption: string }) {
-  // The caption sits above as plain text (the design system styles <caption> as a heading).
   return (
     <>
       <p className="type-caption" style={{ margin: 0 }}>
         {caption}
       </p>
-      <table className="tec-table app-maturity-bars" aria-label={caption}>
-        <thead>
-          <tr>
-            <th scope="col">Stage</th>
-            <th scope="col">Members</th>
-            <th scope="col">Share</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.stage}>
-              <td>{r.stage}</td>
-              <td>{r.members}</td>
-              <td>
-                <span className="app-maturity-bar" aria-hidden="true">
-                  <span style={{ width: `${share(r.members, total)}%` }} />
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <div className="app-hbar" role="img" aria-label={caption}>
+        {rows.map((r) => {
+          const pct = total > 0 ? Math.round((r.members / total) * 100) : 0;
+          return (
+            <div key={r.stage} className="app-hbar-row">
+              <span className="app-hbar-label">{r.stage}</span>
+              <div className="app-hbar-track" aria-hidden="true">
+                <div
+                  className="app-hbar-fill"
+                  style={{ '--w': `${pct}%` } as unknown as CSSProperties}
+                />
+              </div>
+              <span className="app-hbar-val">{r.members}</span>
+            </div>
+          );
+        })}
+      </div>
     </>
   );
 }
@@ -125,12 +121,13 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
   return (
     <div className="app-maturity">
       <p className="type-caption" style={{ margin: 0 }}>
-        {quarterName(r.quarter_start)}: {r.members} active G-Squad members. Stage counts are where members stand at the end of the quarter.
+        {quarterName(r.quarter_start)}: {r.members} active G-Squad {r.members === 1 ? 'member' : 'members'}. Stage counts are where members stand at the end of the quarter.
       </p>
 
       <Card title="Discipleship pathway">
         <StageBars rows={r.pathway.stages} total={withPathway} caption={`Members by pathway stage (${withPathway} with a stage recorded)`} />
-        <dl className="app-focus-counts">
+        {/* app-chart-counts adds a top border separating the bar chart from the movement counts. */}
+        <dl className="app-focus-counts app-chart-counts">
           <Row label="Moved on to a later stage this quarter" value={r.pathway.moved_on} prev={prev?.pathway.moved_on} />
           <Row label="First stage recorded this quarter" value={r.pathway.first_recorded} prev={prev?.pathway.first_recorded} />
           <Row label="No stage recorded yet" value={r.pathway.not_recorded} />
@@ -152,7 +149,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
 
       <Card title="Leadership development">
         <StageBars rows={r.leadership.stages} total={withLeadStage} caption={`Members by leadership stage (${withLeadStage} with a stage)`} />
-        <dl className="app-focus-counts">
+        {/* app-chart-counts adds a top border separating the bar chart from the movement counts. */}
+        <dl className="app-focus-counts app-chart-counts">
           <Row label="Moves to a later leadership stage" value={r.leadership.moves_up} prev={prev?.leadership.moves_up} />
           <Row label="Members who moved up" value={r.leadership.members_moved_up} prev={prev?.leadership.members_moved_up} />
           <Row label="Leadership training completed" value={r.leadership.leadership_courses} prev={prev?.leadership.leadership_courses} />
@@ -168,6 +166,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
           {leadership.map((c) => (
             <Row key={c.course} label={c.course} value={c.completed} prev={prevCourse(c.course)} />
           ))}
+          {/* Section divider: courses group → baptisms group. */}
+          <div className="app-section-divider"><span>Baptisms</span></div>
           <Row label="Water baptisms" value={r.water_baptisms} prev={prev?.water_baptisms} />
           <Row label="Holy Spirit baptisms" value={r.spirit_baptisms} prev={prev?.spirit_baptisms} />
         </dl>
@@ -213,6 +213,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
           <Row label="Settled in (all six steps done)" value={r.settled_in} prev={prev?.settled_in} />
           <Row label="30-day conversations held" value={r.day_30_held} prev={prev?.day_30_held} />
           <Row label="90-day conversations held" value={r.day_90_held} prev={prev?.day_90_held} />
+          {/* Section divider: settling-in group → mentoring and pairings group. */}
+          <div className="app-section-divider"><span>Mentoring &amp; pairings</span></div>
           {r.pairings.map((p) => (
             <Row
               key={p.kind}

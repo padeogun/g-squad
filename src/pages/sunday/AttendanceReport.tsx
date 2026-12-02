@@ -65,7 +65,7 @@ export function AttendanceReport() {
 
   // The last twelve services that have any figures, newest first.
   const dates = [...new Set(rows.map((r) => r.service_date))].sort().reverse().slice(0, 12);
-  // SECURITY REVIEW 44 O03: a switched-off section that was filled for this date is still shown
+  // SECURITY REVIEW 47 O03: a switched-off section that was filled for this date is still shown
   // (read only: canFill refuses a switched-off section), so its figures never vanish from view.
   const shown = all.filter((s) => s.is_active || day.some((r) => r.section === s.section));
 
@@ -105,7 +105,7 @@ export function AttendanceReport() {
       <div className="app-card-grid">
         {shown.map((s) => (
           <SectionCard
-            // SECURITY REVIEW 44 O05: keyed by date too, so an open form never carries one
+            // SECURITY REVIEW 47 O05: keyed by date too, so an open form never carries one
             // week's figures over to another date when the date is changed.
             key={`${s.section}-${date}`}
             section={s}

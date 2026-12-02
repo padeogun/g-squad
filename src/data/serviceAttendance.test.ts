@@ -31,7 +31,7 @@ describe('totals', () => {
     const t = totals(rows.filter((r) => r.section !== 'teenz_nation'), ALL.filter((s) => s !== 'teenz_nation'));
     expect(t.inPerson).toBe(175 + 6 + 25);
   });
-  it('still counts a section switched off after it was filled (SECURITY REVIEW 44 O03)', () => {
+  it('still counts a section switched off after it was filled (SECURITY REVIEW 47 O03)', () => {
     const t = totals(rows, ALL.filter((s) => s !== 'teenz_nation'));
     expect(t.inPerson).toBe(175 + 6 + 25 + 18);
   });
@@ -48,7 +48,7 @@ describe('who may fill a section', () => {
     expect(canFill(other, section, '2027-01-03', '2027-01-04')).toBe(false);
     expect(canFill(ops, section, '2026-01-03', '2027-01-11')).toBe(true);
   });
-  it('offers no one a future date or one before 2020 (SECURITY REVIEW 44 O04)', () => {
+  it('offers no one a future date or one before 2020 (SECURITY REVIEW 47 O04)', () => {
     expect(canFill(ops, section, '2027-01-12', '2027-01-11')).toBe(false);
     expect(canFill(ops, section, '2019-12-29', '2027-01-11')).toBe(false);
   });
@@ -61,7 +61,7 @@ describe('lastSunday', () => {
   });
 });
 
-describe('londonToday (SECURITY REVIEW 44 O04)', () => {
+describe('londonToday (SECURITY REVIEW 47 O04)', () => {
   it('uses the London date, not the browser\'s', () => {
     expect(londonToday(new Date('2027-01-06T23:30:00Z'))).toBe('2027-01-06'); // winter: London = UTC
     expect(londonToday(new Date('2027-06-06T23:30:00Z'))).toBe('2027-06-07'); // summer: London = UTC+1

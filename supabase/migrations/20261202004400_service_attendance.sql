@@ -167,7 +167,7 @@ begin
   if app.is_system() then return coalesce(new, old); end if;
   if tg_op = 'DELETE' then
     -- Row-level security already limits deleting to the Operations Lead and Coordinator.
-    -- SECURITY REVIEW 44 O02: a delete is the biggest correction of all, so it is logged too,
+    -- SECURITY REVIEW 47 O02: a delete is the biggest correction of all, so it is logged too,
     -- with the figures removed (counts only).
     perform app.audit('service_attendance_deleted', 'service_attendance', old.id,
       jsonb_build_object('service_date', old.service_date, 'section', old.section,
@@ -222,7 +222,7 @@ create policy service_attendance_delete on public.service_attendance for delete 
   using (church_id = (select app.current_church_id())
          and app.has_any_role(array['operations_lead','gsquad_coordinator']::public.app_role[]));
 
--- SECURITY REVIEW 44 O01: the platform's default privileges give new tables every right,
+-- SECURITY REVIEW 47 O01: the platform's default privileges give new tables every right,
 -- TRUNCATE, REFERENCES and TRIGGER included, and TRUNCATE skips row-level security and the
 -- guards: any signed-in leader could have emptied every church's figures and sections. Take
 -- everything away first, then grant only what the policies expect (as migrations 36 to 39 do).
