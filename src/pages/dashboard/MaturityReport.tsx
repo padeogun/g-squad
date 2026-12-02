@@ -121,7 +121,7 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
   return (
     <div className="app-maturity">
       <p className="type-caption" style={{ margin: 0 }}>
-        {quarterName(r.quarter_start)}: {r.members} active G-Squad members. Stage counts are where members stand at the end of the quarter.
+        {quarterName(r.quarter_start)}: {r.members} active G-Squad {r.members === 1 ? 'member' : 'members'}. Stage counts are where members stand at the end of the quarter.
       </p>
 
       <Card title="Discipleship pathway">

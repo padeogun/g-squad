@@ -1787,3 +1787,17 @@ Nothing above Info. No database change; `npm run db:test` requires a local Postg
 | I03 | Info | **`as unknown as CSSProperties` is used to pass CSS custom properties.** This double cast is the TypeScript-sanctioned escape hatch for `--${string}` keys, which `@types/react 19` deliberately excludes from the index signature. The values are only percentage strings or pixel lengths computed from trusted data, so there is no injection risk. | Accepted — standard React pattern. | `MaturityReport.tsx`, `Goals.tsx`, `ChurchDashboard.tsx` |
 
 Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
+## Security review 46 — Singular/plural copy fix in MaturityReport (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** one-line copy correction in `MaturityReport.tsx`: the member-count caption rendered "1 active G-Squad members" (grammatically wrong) when `r.members === 1`. Fixed with a ternary expression, identical to the existing pattern used in `ProgrammeReports.tsx`. No logic, data access or CSS changed.
+
+**Checked and found sound:**
+- **No data-access change.** The fix touches only the template string in `Body`; the data source (`useMaturityReport()`) is unchanged.
+- **No XSS risk.** `r.members` is a `number` from the typed RPC response; the ternary evaluates to either `'member'` or `'members'` (static string literals). No user-controlled input enters the DOM.
+
+| ID | Severity | Finding | Status | File |
+|----|----------|---------|--------|------|
+| I01 | Info | **Grammatical fix only.** The rendered sentence is now `"{n} active G-Squad {member|members}"`. No security implication. | Accepted. | `MaturityReport.tsx` |
+
+Nothing above Info. No database change.
