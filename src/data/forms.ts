@@ -34,7 +34,7 @@ export interface FieldDef {
 
 export interface FormDef {
   id: string; // used in the address: /admin/forms/<id>
-  table: 'purposes' | 'units' | 'church_roles' | 'teci_stages' | 'leadership_stages' | 'community_types' | 'greatness_communities' | 'project_types' | 'course_types' | 'pathway_stages';
+  table: 'purposes' | 'units' | 'church_roles' | 'teci_stages' | 'leadership_stages' | 'community_types' | 'greatness_communities' | 'project_types' | 'course_types' | 'pathway_stages' | 'service_report_sections';
   title: string; // plural, for the list
   singular: string; // for buttons: "Add a unit"
   description: string;
@@ -274,6 +274,25 @@ export const FORMS: FormDef[] = [
       { key: 'newsletter_tag', label: 'Newsletter tag', type: 'text', maxLength: 50, inList: true },
       // Migration 36: attending an event of this type counts as a maturity habit (Prayer, Bible study).
       { key: 'maturity_habit', label: 'Attending counts as a maturity habit', type: 'boolean', inList: true },
+    ],
+  },
+  {
+    // Migration 44: the weekly service attendance report's six sections (a fixed list) and the
+    // team whose Team Lead or Deputy fills each one.
+    id: 'service-report-sections',
+    table: 'service_report_sections',
+    title: 'Service report sections',
+    singular: 'service report section',
+    description: 'The six sections of the weekly service attendance report, and the team that fills each one.',
+    owner: 'Operations Lead or G-Squad Coordinator',
+    editRoles: ['operations_lead', 'gsquad_coordinator'],
+    orderBy: 'sort_order',
+    hasActive: false,
+    fixedRows: true,
+    protectedRows: { flag: 'section', editable: ['unit_id'], label: 'Report section' },
+    fields: [
+      NAME,
+      { key: 'unit_id', label: 'Team that fills it', type: 'select', lookup: 'units', hint: 'Its Team Lead or Deputy enters the figures', inList: true },
     ],
   },
 ];

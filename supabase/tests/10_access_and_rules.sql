@@ -5873,6 +5873,138 @@ update public.church_settings set newsletter_send_hour = 9;
 reset role;
 select test.login('');
 
+-- ---------- 44. weekly service attendance report (2 Dec 2026) --------------------------
+-- Service Experience is filled by team A1 (ul_a leads it), Junior Church by A2 (ul_b leads it).
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$update public.service_report_sections set unit_id = %L where section = 'service_experience'$q$, test.id('A1')),
+                  'M44: the Operations Lead links a team to a report section');
+select test.lives(format($q$update public.service_report_sections set unit_id = %L where section = 'junior_church'$q$, test.id('A2')),
+                  'M44: ... and another');
+select test.throws($q$update public.service_report_sections set name = 'Kids' where section = 'junior_church'$q$,
+                   'M44: a section''s name is fixed');
+select test.throws($q$delete from public.service_report_sections where section = 'new_believers'$q$,
+                   'M44: the six sections cannot be removed');
+select test.throws(format($q$insert into public.service_report_sections (church_id, section, name, sort_order) values (%L, 'new_believers', 'Again', 7)$q$, test.id('churchA')),
+                   'M44: ... nor added to');
+reset role;
+select test.login('ul_a'); set role authenticated;
+update public.service_report_sections set unit_id = null where section = 'junior_church';
+reset role; select test.login('');
+select test.ok((select unit_id = test.id('A2') from public.service_report_sections where church_id = test.id('churchA') and section = 'junior_church'),
+               'M44: a Team Lead cannot relink sections');
+
+select test.login('ul_a'); set role authenticated;
+select test.lives($q$insert into public.service_attendance (service_date, section, males, females, infants, cars) values (current_date - 1, 'service_experience', 80, 95, 6, 40)$q$,
+                  'M44: a team fills its own section');
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, male_teachers, female_teachers) values (current_date - 1, 'junior_church', 10, 12, 1, 2)$q$,
+                   'M44: ... but not another team''s');
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, infants) values (current_date - 2, 'service_experience', 80, 95, 6)$q$,
+                   'M44: every figure in a section is required');
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, infants, cars) values (current_date + 1, 'service_experience', 1, 1, 1, 1)$q$,
+                   'M44: a service date cannot be in the future');
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, infants, cars) values (current_date - 10, 'service_experience', 1, 1, 1, 1)$q$,
+                   'M44: a team has a week to enter its figures');
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, infants, cars) values (current_date - 3, 'service_experience', -1, 1, 1, 1)$q$,
+                   'M44: figures are not negative');
+select test.lives($q$update public.service_attendance set cars = 42 where service_date = current_date - 1 and section = 'service_experience'$q$,
+                  'M44: ... and may correct it within the week');
+select test.throws($q$update public.service_attendance set service_date = current_date - 2 where service_date = current_date - 1 and section = 'service_experience'$q$,
+                   'M44: a row cannot move to another date');
+delete from public.service_attendance where section = 'service_experience';
+reset role; select test.login('');
+select test.ok((select count(*) from public.service_attendance where church_id = test.id('churchA') and section = 'service_experience') = 1,
+               'M44: a Team Lead cannot delete figures');
+select test.ok((select count(*) from public.audit_log where action = 'service_attendance_corrected' and detail->'before'->>'cars' = '40') = 1,
+               'M44: a correction is logged with the figures before it');
+
+select test.login('ul_b'); set role authenticated;
+select test.lives($q$insert into public.service_attendance (service_date, section, males, females, male_teachers, female_teachers) values (current_date - 1, 'junior_church', 10, 12, 1, 2)$q$,
+                  'M44: the Junior Church team fills its section');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives($q$insert into public.service_attendance (service_date, section, youtube_viewers, other_channel, other_viewers) values (current_date - 1, 'communications', 54, 'Facebook Live', 9)$q$,
+                  'M44: the Coordinator fills any section; channels left blank were not live');
+select test.throws($q$insert into public.service_attendance (service_date, section, instagram_viewers, other_channel) values (current_date - 2, 'communications', 5, 'TikTok')$q$,
+                   'M44: an other channel needs its viewers');
+select test.lives($q$insert into public.service_attendance (service_date, section, males, females) values (current_date - 20, 'new_believers', 1, 2)$q$,
+                  'M44: the Coordinator enters an older week');
+reset role;
+-- Every leader reads every figure; the public key reads nothing.
+select test.login('teci'); set role authenticated;
+select test.ok((select count(*) from public.service_attendance) = 4, 'M44: every leader reads every figure');
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females) values (current_date - 1, 'assimilation', 3, 4)$q$,
+                   'M44: a leader with no section enters nothing');
+reset role;
+select test.login(''); set role anon;
+select test.throws('select count(*) from public.service_attendance', 'M44: the public key reads nothing');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives($q$delete from public.service_attendance where section = 'new_believers'$q$, 'M44: the Operations Lead can remove a wrong entry');
+reset role; select test.login('');
+-- SECURITY REVIEW 44: more ways round the rules (O01, O02 and checks of the sound parts).
+select test.ok((select count(*) from public.audit_log where action = 'service_attendance_deleted' and detail->'before'->>'females' = '2') = 1,
+               'O02: a delete is logged with the figures removed');
+select test.login('ul_a'); set role authenticated;
+select test.throws('truncate public.service_attendance', 'O01: a Team Lead cannot empty the figures with TRUNCATE');
+select test.throws('truncate public.service_report_sections cascade', 'O01: ... nor the sections');
+select test.throws(format($q$update public.service_attendance set church_id = %L where section = 'service_experience'$q$, test.id('churchB')),
+                   'O: a row cannot move to another church');
+select test.throws($q$update public.service_attendance set section = 'assimilation' where section = 'service_experience'$q$,
+                   'O: a row cannot move to another section');
+update public.service_attendance set males = 999 where section = 'junior_church';
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws('truncate public.service_attendance', 'O01: nor can the Operations Lead');
+select test.throws($q$update public.service_report_sections set section = 'assimilation' where section = 'new_believers'$q$,
+                   'O: a section''s kind is fixed, even for the Operations Lead');
+reset role; select test.login('');
+select test.ok((select males from public.service_attendance where church_id = test.id('churchA') and section = 'junior_church') = 10,
+               'O: a Team Lead cannot change another team''s figures');
+select test.ok((select count(*) from public.service_attendance where church_id = test.id('churchA')) = 3, 'O01: the figures are all still there');
+select test.ok((select count(*) from public.service_report_sections where church_id = test.id('churchB')) = 6,
+               'O: a new church gets the six sections');
+-- The Deputy of the linked team fills too; who entered a row cannot be rewritten.
+select test.login('ul_b'); set role authenticated;
+select test.lives(format($q$update public.service_attendance set cars = 43, entered_by = %L, updated_by = %L where section = 'service_experience'$q$, test.id('ul_b'), test.id('ops')),
+                  'O: the Deputy of the linked team corrects its section');
+reset role; select test.login('');
+select test.ok((select entered_by = test.id('ul_a') and updated_by = test.id('ul_b') and cars = 43
+                from public.service_attendance where church_id = test.id('churchA') and section = 'service_experience'),
+               'O: entered_by and updated_by are the database''s, not the caller''s');
+-- After a week, only the Operations Lead or Coordinator corrects.
+insert into public.service_attendance (church_id, service_date, section, males, females, infants, cars)
+  values (test.id('churchA'), current_date - 10, 'service_experience', 1, 1, 1, 1);
+select test.login('ul_a'); set role authenticated;
+select test.throws($q$update public.service_attendance set cars = 2 where service_date = current_date - 10 and section = 'service_experience'$q$,
+                   'O: a team cannot correct its figures after a week');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives($q$update public.service_attendance set cars = 2 where service_date = current_date - 10 and section = 'service_experience'$q$,
+                  'O: the Operations Lead can');
+-- A switched-off or unlinked section is filled by no team.
+select test.lives($q$update public.service_report_sections set is_active = false where section = 'service_experience'$q$,
+                  'O: the Operations Lead switches a section off');
+select test.lives($q$update public.service_report_sections set unit_id = null where section = 'junior_church'$q$,
+                  'O: ... and unlinks one');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, infants, cars) values (current_date - 2, 'service_experience', 1, 1, 1, 1)$q$,
+                   'O: a team cannot fill a switched-off section');
+reset role;
+select test.login('ul_b'); set role authenticated;
+select test.throws($q$insert into public.service_attendance (service_date, section, males, females, male_teachers, female_teachers) values (current_date - 2, 'junior_church', 1, 1, 1, 1)$q$,
+                   'O: ... nor one with no team linked');
+reset role;
+-- Another church's Operations Lead sees and changes nothing here.
+select test.login('b_ops'); set role authenticated;
+select test.ok((select count(*) from public.service_attendance) = 0, 'O: another church reads none of these figures');
+update public.service_report_sections set is_active = true where church_id = test.id('churchA');
+reset role; select test.login('');
+select test.ok((select not is_active from public.service_report_sections where church_id = test.id('churchA') and section = 'service_experience'),
+               'O: ... nor switches this church''s sections');
+update public.service_report_sections set is_active = true where church_id = test.id('churchA') and section = 'service_experience';
+update public.service_report_sections set unit_id = test.id('A2') where church_id = test.id('churchA') and section = 'junior_church';
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;
