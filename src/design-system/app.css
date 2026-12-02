@@ -329,3 +329,59 @@
 .app-goal:first-of-type { border-top: 0; padding-top: 0; }
 .app-bar { height: 8px; border-radius: var(--radius-pill); background: var(--neutral-soft); overflow: hidden; }
 .app-bar > span { display: block; height: 100%; background: var(--navy); }
+
+/* ---------- Text overflow fixes (2 Dec 2026) ---------- */
+
+/* Table cells: long words (emails, names) wrap instead of expanding the column. */
+.app-content .tec-table td { overflow-wrap: anywhere; }
+/* Leaders page: role chip rows clip at the cell boundary. */
+.app-content .tec-table td .tec-row { flex-wrap: wrap; gap: var(--space-1); }
+/* Button groups inside table cells shouldn't overflow on small screens. */
+.app-content .tec-table td > .tec-row { flex-wrap: wrap; row-gap: var(--space-1); }
+
+/* ---------- Spacing standardisation (2 Dec 2026) ----------
+
+   All button groups use --space-2 (8px) between siblings.
+   All card interiors use --space-4 (16px) vertical padding.
+   All app-inline-row controls align on baseline (flex-end). */
+
+/* Button groups: a row of buttons in an action cell or card footer gets consistent spacing. */
+.tec-row.app-actions { gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+
+/* Filter bar at the top of a card body: a little tighter than a full form row. */
+.app-filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); padding-bottom: var(--space-4); }
+.app-filter-bar .tec-field { min-width: 160px; flex: 1 1 160px; }
+
+/* ---------- Calendar (2 Dec 2026) ---------- */
+
+/* Month grid: 7 equal columns, one per weekday. */
+.app-cal { display: flex; flex-direction: column; gap: var(--space-3); }
+.app-cal-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.app-cal-nav h2 { margin: 0; font: 700 18px/24px var(--font-display); color: var(--ink); }
+.app-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius-md); overflow: hidden; }
+.app-cal-dow { background: var(--surface-tint); padding: var(--space-2) var(--space-2); font: 600 11px/16px var(--font-sans); color: var(--ink-muted); text-align: center; letter-spacing: .04em; text-transform: uppercase; }
+.app-cal-cell { background: var(--surface); min-height: 80px; padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); cursor: default; }
+.app-cal-cell:hover { background: var(--surface-raised); }
+.app-cal-cell.is-today .app-cal-day { background: var(--navy); color: var(--on-navy); border-radius: var(--radius-pill); }
+.app-cal-cell.is-selected { background: var(--surface-tint); }
+.app-cal-cell.is-other-month .app-cal-day { color: var(--ink-muted); opacity: 0.5; }
+.app-cal-cell.has-events { cursor: pointer; }
+.app-cal-day { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; font: 600 13px/1 var(--font-sans); color: var(--ink); flex-shrink: 0; }
+.app-cal-events { display: flex; flex-direction: column; gap: 2px; }
+.app-cal-event { font: 500 11px/14px var(--font-sans); color: var(--navy); background: var(--surface-tint); border-radius: var(--radius-sm); padding: 1px var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-cal-event.is-event { color: var(--link); }
+.app-cal-more { font: 500 11px/14px var(--font-sans); color: var(--ink-muted); padding: 1px var(--space-1); }
+
+/* Detail panel below the grid: a list of that day's events. */
+.app-cal-detail { display: flex; flex-direction: column; gap: var(--space-2); }
+.app-cal-detail-head { font: 700 14px/20px var(--font-display); color: var(--ink); margin: 0; }
+.app-cal-detail-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.app-cal-detail-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); min-height: var(--control-height); }
+.app-cal-detail-list li:last-child { border-bottom: 0; }
+@media (max-width: 600px) {
+  .app-cal-grid { font-size: 10px; }
+  .app-cal-cell { min-height: 56px; padding: var(--space-1); }
+  .app-cal-day { width: 20px; height: 20px; font-size: 11px; }
+  .app-cal-event { display: none; }
+  .app-cal-more { font-size: 10px; }
+}

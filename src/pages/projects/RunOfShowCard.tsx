@@ -35,7 +35,7 @@ export function RunOfShowCard({ p, canManage }: { p: Project; canManage: boolean
         </div>
       )}
       {grid.data === null && (
-        <div style={{ display: 'grid', gap: 8 }}>
+        <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
           <p style={{ margin: 0 }}>
             The timed order of the event, who leads each part, and what is printed with it. Start it before the event is approved;
             the event&rsquo;s approver approves it once it is finalised.

@@ -86,6 +86,7 @@ export const NAV: NavGroup[] = [
       { label: 'Projects and events', path: '/projects', slice: 4, built: true },
       // Migration 37: the year's projects together, as the leadership approves them.
       { label: 'Year plan', path: '/year-plan', slice: 4, built: true },
+      { label: 'Calendar', path: '/calendar', slice: 4, built: true },
     ],
   },
   {

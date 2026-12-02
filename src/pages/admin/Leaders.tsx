@@ -31,6 +31,9 @@ import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
 
+// Status values for the leader filter.
+type StatusFilter = 'all' | 'active' | 'invited' | 'off';
+
 interface RoleRow {
   id: string;
   user_id: string;
@@ -138,6 +141,29 @@ export function Leaders() {
 
   const actionError = removeRole.error ?? setActive.error ?? resend.error;
 
+  // Filter state for the leaders table.
+  const [nameFilter, setNameFilter] = useState('');
+  const [roleFilter, setRoleFilter] = useState<AppRole | ''>('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+
+  // Apply filters: name substring, role membership, and account status.
+  const filteredLeaders = useMemo(() => {
+    const q = nameFilter.trim().toLowerCase();
+    return (leaders.data ?? []).filter((l) => {
+      if (q && !l.display_name.toLowerCase().includes(q)) return false;
+      if (roleFilter) {
+        const theirRoles = rolesByUser.get(l.id) ?? [];
+        if (!theirRoles.some((r) => r.role === roleFilter)) return false;
+      }
+      if (statusFilter !== 'all') {
+        if (statusFilter === 'off' && l.is_active) return false;
+        if (statusFilter === 'invited' && (!l.is_active || !pending.data?.has(l.id))) return false;
+        if (statusFilter === 'active' && (!l.is_active || pending.data?.has(l.id))) return false;
+      }
+      return true;
+    });
+  }, [leaders.data, nameFilter, roleFilter, statusFilter, rolesByUser, pending.data]);
+
   return (
     <>
       <SectionHeading eyebrow="Administration" title="Leaders" rule>
@@ -172,10 +198,45 @@ export function Leaders() {
         </Notice>
       )}
 
-      <Card title={`Leaders (${leaders.data?.length ?? 0})`}>
+      <Card title={`Leaders (${filteredLeaders.length}${leaders.data && filteredLeaders.length !== leaders.data.length ? ` of ${leaders.data.length}` : ''})`}>
+        {/* Filter bar: name search, role and status selects. */}
+        <div className="app-filter-bar">
+          <TextField
+            id="leader-search"
+            label="Search by name"
+            value={nameFilter}
+            onChange={(e) => setNameFilter(e.target.value)}
+            placeholder="Name…"
+          />
+          <SelectField
+            id="leader-role-filter"
+            label="Role"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value as AppRole | '')}
+            options={[
+              { value: '', label: 'All roles' },
+              ...Object.entries(ROLE_LABELS).map(([v, label]) => ({ value: v, label })),
+            ]}
+          />
+          <SelectField
+            id="leader-status-filter"
+            label="Status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
+            options={[
+              { value: 'all', label: 'All statuses' },
+              { value: 'active', label: 'Active' },
+              { value: 'invited', label: 'Invited, not accepted' },
+              { value: 'off', label: 'Switched off' },
+            ]}
+          />
+        </div>
         {(leaders.isPending || roles.isPending) && <LoadingState />}
         {(leaders.error || roles.error) && <Notice tone="danger">{friendlyError(leaders.error ?? roles.error)}</Notice>}
-        {leaders.data && (
+        {leaders.data && filteredLeaders.length === 0 && (
+          <p className="type-caption">No leaders match these filters.</p>
+        )}
+        {leaders.data && filteredLeaders.length > 0 && (
           <DataTable
             columns={[
               { key: 'name', label: 'Name' },
@@ -183,7 +244,7 @@ export function Leaders() {
               { key: 'status', label: 'Account' },
               { key: 'actions', label: 'Actions' },
             ]}
-            rows={leaders.data.map((l) => {
+            rows={filteredLeaders.map((l) => {
               const isMe = l.id === me.data?.id;
               const theirRoles = rolesByUser.get(l.id) ?? [];
               return {
@@ -198,7 +259,7 @@ export function Leaders() {
                   <div className="tec-row" style={{ padding: 0 }}>
                     {theirRoles.length === 0 && <span className="type-caption">No roles</span>}
                     {theirRoles.map((r) => (
-                      <span key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <span key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
                         <Chip tone="info">{roleLabel(r)}</Chip>
                         {canInvite && !isMe && offer.includes(r.role) && (
                           <button
