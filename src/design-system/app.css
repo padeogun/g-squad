@@ -536,3 +536,17 @@
 /* Row hover tint on hand-written tec-table uses outside DataTable (which manages its own hover). */
 .tec-table tbody tr:hover td,
 .tec-table tbody tr:hover th { background: var(--surface-tint); }
+
+/* Top separator for a focus-counts dl that immediately follows a chart visualization.
+   Usage: add alongside app-focus-counts on the dl that comes after a StageBars/app-hbar block. */
+.app-chart-counts {
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+/* Cancel the row padding/border when app-section-divider is used as a child of app-focus-counts;
+   the divider's own border-top provides the visual separation. */
+.app-focus-counts .app-section-divider {
+  padding: var(--space-3) 0 0;
+  border-bottom: 0;
+}

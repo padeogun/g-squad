@@ -126,7 +126,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
 
       <Card title="Discipleship pathway">
         <StageBars rows={r.pathway.stages} total={withPathway} caption={`Members by pathway stage (${withPathway} with a stage recorded)`} />
-        <dl className="app-focus-counts">
+        {/* app-chart-counts adds a top border separating the bar chart from the movement counts. */}
+        <dl className="app-focus-counts app-chart-counts">
           <Row label="Moved on to a later stage this quarter" value={r.pathway.moved_on} prev={prev?.pathway.moved_on} />
           <Row label="First stage recorded this quarter" value={r.pathway.first_recorded} prev={prev?.pathway.first_recorded} />
           <Row label="No stage recorded yet" value={r.pathway.not_recorded} />
@@ -148,7 +149,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
 
       <Card title="Leadership development">
         <StageBars rows={r.leadership.stages} total={withLeadStage} caption={`Members by leadership stage (${withLeadStage} with a stage)`} />
-        <dl className="app-focus-counts">
+        {/* app-chart-counts adds a top border separating the bar chart from the movement counts. */}
+        <dl className="app-focus-counts app-chart-counts">
           <Row label="Moves to a later leadership stage" value={r.leadership.moves_up} prev={prev?.leadership.moves_up} />
           <Row label="Members who moved up" value={r.leadership.members_moved_up} prev={prev?.leadership.members_moved_up} />
           <Row label="Leadership training completed" value={r.leadership.leadership_courses} prev={prev?.leadership.leadership_courses} />
@@ -164,6 +166,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
           {leadership.map((c) => (
             <Row key={c.course} label={c.course} value={c.completed} prev={prevCourse(c.course)} />
           ))}
+          {/* Section divider: courses group → baptisms group. */}
+          <div className="app-section-divider"><span>Baptisms</span></div>
           <Row label="Water baptisms" value={r.water_baptisms} prev={prev?.water_baptisms} />
           <Row label="Holy Spirit baptisms" value={r.spirit_baptisms} prev={prev?.spirit_baptisms} />
         </dl>
@@ -209,6 +213,8 @@ function Body({ r, prev }: { r: Report; prev: Report | undefined }) {
           <Row label="Settled in (all six steps done)" value={r.settled_in} prev={prev?.settled_in} />
           <Row label="30-day conversations held" value={r.day_30_held} prev={prev?.day_30_held} />
           <Row label="90-day conversations held" value={r.day_90_held} prev={prev?.day_90_held} />
+          {/* Section divider: settling-in group → mentoring and pairings group. */}
+          <div className="app-section-divider"><span>Mentoring &amp; pairings</span></div>
           {r.pairings.map((p) => (
             <Row
               key={p.kind}

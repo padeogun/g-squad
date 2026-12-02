@@ -1736,6 +1736,21 @@ Nothing above Info. No database change; `npm run db:test` requires a local Postg
 
 Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
 
+## Security review 45 — Quarterly Maturity report visual improvements (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** visual-only improvements to `MaturityReport.tsx` and two CSS additions to `app.css`: (1) `.app-chart-counts` modifier class — a top border and margin for a `dl` that immediately follows a chart; (2) `.app-focus-counts .app-section-divider` override — cancels inherited row padding/border when a section-divider div is placed inside a focus-counts list; (3) `app-chart-counts` applied to the two `<dl class="app-focus-counts">` elements that follow `<StageBars>` in the Discipleship pathway and Leadership development cards; (4) `<div class="app-section-divider">` inserted inside the "Courses and baptisms" dl (before water/spirit baptisms) and inside the "Settling in and mentoring" dl (before the pairings block). No database changes. No new queries or Supabase access.
+
+**Checked and found sound:**
+- **CSS additions.** `.app-chart-counts` adds `margin-top` and `border-top` only. `.app-focus-counts .app-section-divider` overrides padding and border-bottom; no logic, no data. Neither class is new data access.
+- **`app-chart-counts` on the two pathway/leadership dls.** The class adds visual spacing between the `<StageBars>` component (animated bars) and the dl of movement counts. The dl's data, iteration, and render logic are identical to before; only its top margin and border are new. The `useMaturityReport` RPC hook, its returned fields, and RLS on `maturity_report` are unchanged.
+- **Section dividers inside `app-focus-counts` dls.** `<div class="app-section-divider">` is a styled presentational element carrying only static text ("Baptisms", "Mentoring &amp; pairings"). In HTML5, `<div>` as a direct child of `<dl>` is valid. The surrounding `<Row>` components and their data sources are unchanged. The `.app-focus-counts .app-section-divider` CSS override prevents the inherited `border-bottom` from doubling the visual rule.
+
+| ID | Severity | Finding | Status |
+|----|----------|---------|--------|
+| I01 | Info | **`app-section-divider` inside a `dl` is a valid but uncommon HTML5 pattern.** A browser that does not support it treats the div as a block element, which is harmless — the visual grouping degrades gracefully. | Accepted. |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
 ## Security review 44 — Modern UI patterns: form section dividers, styled collapsibles, table hover (2 Dec 2026)
 
 **Date:** 2 Dec 2026. **Scope:** UI-only design improvements across four files: (1) CSS utility classes appended to `app.css`: `.app-section-divider` (in-card field grouping), `.app-focus-counts` row-separator override, `.app-details-panel` (styled collapsible), `.app-empty` / `.app-empty-title` / `.app-empty-body` (empty state), and `.tec-table tbody tr:hover` tint; (2) two section dividers added inside the "About them" `<fieldset>` in `MemberForm.tsx`; (3) `ProgrammeReports.tsx`: raw `<select>` replaced by `SelectField` and `<details>` given `className="app-details-panel"`; (4) `SelectField` added to the `ProgrammeReports` TEC destructure. No database changes. No new queries, hooks, or Supabase access.
