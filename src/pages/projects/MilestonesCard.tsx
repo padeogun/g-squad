@@ -13,6 +13,7 @@ import { friendlyError } from '../../data/errors';
 import { openMilestones, useMilestones } from '../../data/programmes';
 import { todayIso } from '../../data/sundays';
 import type { Project } from '../../data/projects';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Notice, Button, TextField } = TEC;
 
@@ -76,7 +77,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
         What this project will deliver, and by when. It goes for approval with at least one milestone and closes when every one is met
         {list.length > 0 ? ` (${openMilestones(list)} of ${list.length} still to meet)` : ''}.
       </p>
-      {ms.isPending && <p>Loading…</p>}
+      {ms.isPending && <LoadingState />}
       {ms.error && <Notice tone="danger">{friendlyError(ms.error)}</Notice>}
       {list.length > 0 && (
         <table className="app-table">

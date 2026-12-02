@@ -11,6 +11,7 @@ import { friendlyError } from '../../data/errors';
 import { APPROVAL_READERS, approvalSubject, useDecideServingApproval, useServingApprovals, type ServingApproval } from '../../data/dashboards';
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Chip, Notice } = TEC;
 
@@ -33,7 +34,7 @@ export function ServingApprovalsCard() {
           ? 'You approve a member joining more teams than the church allows, or serving on another event at the same time as two others.'
           : 'The G-Squad Coordinator approves these. Shown here so you are kept in the loop.'}
       </p>
-      {list.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+      {list.isPending && <LoadingState />}
       {list.error && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
       {decide.error && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
       {list.data && waiting.length === 0 && <p style={{ margin: 0 }}>Nothing is waiting.</p>}

@@ -33,6 +33,7 @@ import {
   type ProgrammeArea,
   type ProgrammeReport,
 } from '../../data/programmes';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, Notice, Chip, StatTile } = TEC;
 
@@ -71,7 +72,7 @@ export function ProgrammeReports() {
   const myTeams = reportingUnits.filter((u) => viewed.includes(u));
   const unitName = (id: string) => byId(units.data).get(id)?.name ?? 'Team';
 
-  if (me.isPending || programmes.isPending || reports.isPending) return <p>Loading…</p>;
+  if (me.isPending || programmes.isPending || reports.isPending) return <LoadingState />;
   if (!readsAll && myTeams.length === 0)
     return (
       <>

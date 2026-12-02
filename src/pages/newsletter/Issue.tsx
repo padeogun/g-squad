@@ -36,6 +36,7 @@ import {
 } from '../../data/newsletter';
 import { useMe, type AppRole } from '../../auth/useMe';
 import { NotFound } from '../NotFound';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, TextField, Chip, Stepper, Checkbox, SelectField } = TEC;
 
@@ -74,7 +75,7 @@ export function Issue() {
     onSuccess: (r) => setNote(`Test sent to ${r.sent ?? 0} address${r.sent === 1 ? '' : 'es'} on the test list.`),
   });
 
-  if (issue.isPending || me.isPending) return <p>Loading…</p>;
+  if (issue.isPending || me.isPending) return <LoadingState />;
   if (issue.error) return <Notice tone="danger">{friendlyError(issue.error)}</Notice>;
   if (!i || !can) return <NotFound />;
 
@@ -482,7 +483,7 @@ function TeamUpdatesCard({ projectId }: { projectId: string }) {
   const received = list.filter((x) => x.display_status === 'received').length;
   return (
     <Card title="Team updates">
-      {inputs.isPending && <p>Loading…</p>}
+      {inputs.isPending && <LoadingState />}
       {inputs.data && list.length === 0 && <p style={{ margin: 0 }}>No team updates requested.</p>}
       {list.length > 0 && (
         <>

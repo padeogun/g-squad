@@ -19,6 +19,7 @@ import {
   type FocusAreaInfo,
   type UnitReflection,
 } from '../../data/focus';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Notice, Segmented } = TEC;
 
@@ -45,7 +46,7 @@ export function TeamConversation({ unitId, canEdit }: { unitId: string; canEdit:
       )}
       <Segmented label="Quarter" options={labels} value={q === thisQ ? labels[0] : labels[1]} onChange={(x) => setQ(x === labels[0] ? thisQ : lastQ)} />
       {notes.error && <Notice tone="danger">{friendlyError(notes.error)}</Notice>}
-      {notes.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+      {notes.isPending && <LoadingState />}
       {notes.data && !canEdit && forQ.length === 0 && <p style={{ margin: 0 }}>Nothing written for this quarter yet.</p>}
       {notes.data && (
         <ul className="app-focus-list">

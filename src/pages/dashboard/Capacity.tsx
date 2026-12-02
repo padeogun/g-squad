@@ -9,6 +9,7 @@ import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { CAPACITY_ROLES, useCapacity } from '../../data/dashboards';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button } = TEC;
 
@@ -28,7 +29,7 @@ export function Capacity() {
     byUnit.set(r.unit_name, row);
   }
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
 
   return (
     <>
@@ -51,7 +52,7 @@ export function Capacity() {
             </span>
           }
         >
-          {cap.isPending && <p>Loading…</p>}
+          {cap.isPending && <LoadingState />}
           {cap.error && <Notice tone="danger">{friendlyError(cap.error)}</Notice>}
           {cap.data && byUnit.size === 0 && <p>No active units yet.</p>}
           {byUnit.size > 0 && (

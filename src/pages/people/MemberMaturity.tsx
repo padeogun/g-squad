@@ -18,6 +18,7 @@ import { useLeadershipStages, useUnits } from '../../data/reference';
 import { shortDate, todayIso } from '../../data/sundays';
 import { engagementFacts, usePersonEngagement } from '../../data/attendance';
 import { currentPathway, describeChange, usePathway, usePathwayStages, useRemovePathway, useSetPathway, useStageHistory } from '../../data/maturity';
+import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Chip, Notice, SelectField, TextField } = TEC;
 
@@ -110,7 +111,7 @@ function Pathway({ person, canEdit }: { person: Person; canEdit: boolean }) {
       ) : (
         <>
           {entries.error && <Notice tone="danger">{friendlyError(entries.error)}</Notice>}
-          {entries.isPending && <p style={{ margin: 0 }}>Loading…</p>}
+          {entries.isPending && <LoadingState />}
           {entries.data && entries.data.length === 0 && <p style={{ margin: 0 }}>No stage recorded yet.</p>}
           {entries.data && entries.data.length > 0 && (
             <ul className="app-journey">

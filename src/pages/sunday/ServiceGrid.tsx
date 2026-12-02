@@ -42,13 +42,14 @@ import { useProject } from '../../data/projects';
 import { SpecialSunday } from './SpecialSunday';
 import { NotFound } from '../NotFound';
 import { GridStatus } from './GridStatus';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, DataTable, Chip } = TEC;
 
 export function ServiceGrid() {
   const { gridId } = useParams();
   const grid = useGrid(gridId);
-  if (grid.isPending) return <p>Loading…</p>;
+  if (grid.isPending) return <LoadingState />;
   if (!grid.data) return <NotFound />;
   return <GridScreen key={grid.data.id} grid={grid.data} />;
 }
@@ -190,7 +191,7 @@ function GridScreen({ grid }: { grid: Grid }) {
           ) : undefined
         }
       >
-        {segments.isPending && <p>Loading…</p>}
+        {segments.isPending && <LoadingState />}
         {segments.error && <Notice tone="danger">{friendlyError(segments.error)}</Notice>}
         {segments.data && list.length === 0 && (
           <>

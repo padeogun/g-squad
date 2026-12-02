@@ -31,6 +31,7 @@ import { FAITH_READERS, hasRole, ledUnitIds, viewedUnitIds, useMe } from '../../
 import { NotFound } from '../NotFound';
 import { MemberGrowth } from './MemberGrowth';
 import { MemberMaturity } from './MemberMaturity';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip, DataTable } = TEC;
 
@@ -189,7 +190,7 @@ export function MemberForm() {
   const { id } = useParams();
   const isNew = !id;
   const person = usePerson(id);
-  if (!isNew && person.isPending) return <p>Loading…</p>;
+  if (!isNew && person.isPending) return <LoadingState />;
   // SECURITY REVIEW FIX L02: an anonymised record is not opened as a form (the database now
   // refuses any change to it as well).
   if (!isNew && (!person.data || person.data.anonymised_at)) return <NotFound />;
@@ -521,7 +522,7 @@ function MemberFormInner({ person }: { person?: Person }) {
                 {friendlyError(faith.error)}
               </Notice>
             ) : !faithReady ? (
-              <p>Loading…</p>
+              <LoadingState />
             ) : (
               <fieldset className="app-fieldset tec-fields" disabled={!canEditFaith}>
                 <TextField id="f-salv" label="Date of salvation" hint="(optional)" type="date" value={f.salvation_date ?? ''} onChange={(e) => setFaith('salvation_date', e.target.value || null)} />

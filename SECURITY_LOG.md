@@ -1652,3 +1652,22 @@ Separately, "Deploy database" failed on main because the `SUPABASE_ACCESS_TOKEN`
 | F03 | Info | **Pre-existing, not made worse: no small-number suppression.** `focus_areas_summary` returns exact counts, so in a small G-Squad (the test site has one member) "Water Baptisms 1" next to "Members in TECi 1 of 1" points to one person's faith milestone. Readers are senior roles, and the redesign adds no figure, but the bars make "1 of 1" more prominent. Recommended fix: before real data, record a decision on whether counts below a threshold (e.g. under 3) are shown as "fewer than 3", and if so do it in the function, not the screen. | Open — same decision as P05 (small-count option for report totals); to be settled before go-live. | migration 34 (function) |
 
 Nothing above Low. No database change, so `npm run db:test` was not needed for this slice.
+
+## Security review 39 — Design review fixes: loading states, dashboard grouping, Goals confirm (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** design-review fixes applied to the codebase: (1) Church Dashboard zone labels, (2) unified `LoadingState` component across 40 files, (3) `Goals.tsx` inline confirm-delete replacing `window.confirm()`, (4) Goals Approve button label split, (5) `app.css` `.app-issue-h` type scale fix. Files: `src/components/LoadingState.tsx` (new), `src/pages/dashboard/ChurchDashboard.tsx`, `src/pages/dashboard/Goals.tsx`, `src/design-system/app.css`, plus imports added to 40 TSX files. No database changes. No new data fetched; no new tables, functions, or policies.
+
+**Checked and found sound:**
+- **LoadingState component.** A pure presentational component (`<p>` with `type-caption` class and `role="status"`). No data, no access logic, no network call. The 40 import additions are mechanical; no behaviour changes.
+- **Dashboard zone labels.** Two `<h2 className="type-caption">` headings with fixed strings. Adds no data access; the existing `allowed` check and query guards are unchanged.
+- **"Not visible to your role" copy fix.** A string change only; the null-guard (`u.one_to_ones_quarter === null`) is unchanged.
+- **Goals inline confirm-delete.** `confirmDelete` is local React state. The actual delete mutation (`del.mutate()`) is called only after the user clicks "Confirm delete". Cancelling resets state. The `<Notice tone="warn">` message is a fixed string; it reads no data. The database RLS on the goals table decides whether a delete succeeds regardless of UI state.
+- **Goals Approve button.** The `seen: g.updated_at` parameter is **fully preserved** on the mutate call — the SECURITY REVIEW 32 (J01) invariant holds. The label split is cosmetic only.
+- **`.app-issue-h` type scale.** A CSS property change (`font: 600 15px` → `font: 700 18px/24px`). No logic, no access control, no data.
+
+| ID | Severity | Finding | Status | File |
+|----|----------|---------|--------|------|
+| G01 | Info | **`window.confirm()` removed from Goals delete.** The browser-native confirm dialog was used before this change to get user acknowledgement before an irreversible delete. The replacement inline confirm state achieves the same intent with better UX (no browser dialog) and is fully in-tree, so it is covered by React re-render semantics. The warn `<Notice>` and Confirm/Cancel buttons are shown and hidden correctly. | Fixed by design-review change. | `Goals.tsx` |
+| G02 | Info | **Pre-existing: LoadingState comment text.** `LoadingState.tsx` comment says "Replaces bare `<LoadingState />` usage" (should say `<p>Loading…</p>`). Comment-only issue; no functional impact. | Accepted — cosmetic only. | `LoadingState.tsx` |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.

@@ -15,6 +15,7 @@ import { fullName, usePersonNames } from '../../data/people';
 import { longDate, todayIso } from '../../data/sundays';
 import { useUnitAssignments, type Assignment } from '../../data/rota';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Button, SelectField, Notice, TextField } = TEC;
 
@@ -36,7 +37,7 @@ export function CheckIn() {
   const unitId = chosen || choices[0]?.id || '';
   const [date, setDate] = useState(latestSunday);
 
-  if (me.isPending || units.isPending) return <p>Loading…</p>;
+  if (me.isPending || units.isPending) return <LoadingState />;
   return (
     <div className="app-phone">
       <SectionHeading eyebrow="Sunday check-in" title={longDate(date)} rule />
@@ -85,7 +86,7 @@ function Team({ unitId, date }: { unitId: string; date: string }) {
 
   return (
     <Card title={list.length ? `Who served (${served} of ${list.length})` : 'Who served'}>
-      {slots.isPending && <p>Loading…</p>}
+      {slots.isPending && <LoadingState />}
       {slots.error && <Notice tone="danger">{friendlyError(slots.error)}</Notice>}
       {slots.data && list.length === 0 && (
         <p>

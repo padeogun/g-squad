@@ -14,6 +14,7 @@ import { useMemberships, usePersonNames } from '../../data/people';
 import { shortDate, todayIso } from '../../data/sundays';
 import { FEELINGS, quarterEnd, quarterLabel, recentQuarters, SUPPORT, useOneToOnes, useValueCounts } from '../../data/oneToOnes';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, DataTable, Chip, SelectField, StatTile } = TEC;
 
@@ -34,7 +35,7 @@ export function OneToOnes() {
   const unitId = chosen || ordered[0]?.id || '';
   const canWrite = led.includes(unitId);
 
-  if (me.isPending || units.isPending) return <p>Loading…</p>;
+  if (me.isPending || units.isPending) return <LoadingState />;
   if (ordered.length === 0)
     return (
       <>
@@ -91,7 +92,7 @@ function TeamQuarter({ unitId, unitName, quarter, canWrite, isCurrent }: { unitI
         <StatTile label="Still to hold" value={otos.data ? team.length - held : '–'} tone={otos.data && team.length - held > 0 && isCurrent ? 'danger' : 'default'} />
       </div>
       <Card title={`${unitName} · ${quarterLabel(quarter)}`}>
-        {(memberships.isPending || otos.isPending) && <p>Loading…</p>}
+        {(memberships.isPending || otos.isPending) && <LoadingState />}
         {(memberships.error || otos.error) && <Notice tone="danger">{friendlyError(memberships.error ?? otos.error)}</Notice>}
         {memberships.data && team.length === 0 && <p>No one in this team yet.</p>}
         {otos.data && team.length > 0 && (

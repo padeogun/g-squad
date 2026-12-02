@@ -13,6 +13,7 @@ import { byId, useLeaders, useUnits } from '../../data/reference';
 import { formatWhen, isoToLondon, isPastProject, PROJECT_CREATORS, STATUS_LABEL, STATUS_TONE, useMyInputs, useProjects, useProjectTypes, type Project } from '../../data/projects';
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, DataTable, Chip, SelectField } = TEC;
 
@@ -130,7 +131,7 @@ export function Projects() {
           </span>
         }
       >
-        {projects.isPending && <p>Loading…</p>}
+        {projects.isPending && <LoadingState />}
         {projects.error && <Notice tone="danger">{friendlyError(projects.error)}</Notice>}
         {projects.data && ordered.length === 0 && <p>Nothing to show.</p>}
         {ordered.length > 0 && table(ordered)}

@@ -37,6 +37,7 @@ import { useProjectFocus } from '../../data/focus';
 import { MilestonesCard } from './MilestonesCard';
 import { GoalsCard } from './GoalsCard';
 import { useProgrammes } from '../../data/programmes';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -45,7 +46,7 @@ type Patch = Partial<ProjectRow>;
 export function Project() {
   const { id } = useParams();
   const project = useProject(id);
-  if (project.isPending) return <p>Loading…</p>;
+  if (project.isPending) return <LoadingState />;
   if (project.error) return <Notice tone="danger">{friendlyError(project.error)}</Notice>;
   // Unknown, another church's, or a Sunday service (those live under Sunday Operations).
   if (!project.data || project.data.is_sunday_service) return <NotFound />;

@@ -21,6 +21,7 @@ import { buildImport, COLUMNS, MAX_ROWS, serverProblems, templateCsv, type Probl
 import { readSpreadsheet } from '../../data/readSpreadsheet';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import type { Json } from '../../lib/database.types';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, DataTable, Button, Checkbox, StatTile } = TEC;
 
@@ -111,7 +112,7 @@ export function ImportMembers() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   if (!allowed)
     return (
       <>

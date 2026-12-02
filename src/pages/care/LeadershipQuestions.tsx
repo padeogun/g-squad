@@ -13,6 +13,7 @@ import { friendlyError } from '../../data/errors';
 import { shortDate, todayIso } from '../../data/sundays';
 import { quarterEnd, quarterStart, usePrompts } from '../../data/oneToOnes';
 import { hasRole, useMe } from '../../auth/useMe';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, Button, TextField, DataTable, Chip } = TEC;
 
@@ -43,7 +44,7 @@ export function LeadershipQuestions() {
     onSuccess: refresh,
   });
 
-  if (me.isPending) return <p>Loading…</p>;
+  if (me.isPending) return <LoadingState />;
   return (
     <>
       <SectionHeading eyebrow="Care and growth" title="Leadership questions" rule>
@@ -75,7 +76,7 @@ export function LeadershipQuestions() {
         </Card>
       )}
       <Card title="Questions">
-        {prompts.isPending && <p>Loading…</p>}
+        {prompts.isPending && <LoadingState />}
         {prompts.error && <Notice tone="danger">{friendlyError(prompts.error)}</Notice>}
         {prompts.data && prompts.data.length === 0 && <p>No questions yet.</p>}
         {toggle.isError && <Notice tone="danger">{friendlyError(toggle.error)}</Notice>}

@@ -15,6 +15,7 @@ import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, usePurposes, useUnits } from '../../data/reference';
 import { isoToLondon, STATUS_LABEL, STATUS_TONE, useProjects, type Project } from '../../data/projects';
+import { LoadingState } from '../../components/LoadingState';
 
 const { SectionHeading, Card, Notice, DataTable, Chip, StatTile } = TEC;
 
@@ -71,7 +72,7 @@ export function YearPlan() {
         </label>
         <Link to="/projects/new">New project</Link>
       </div>
-      {projects.isPending && <p>Loading…</p>}
+      {projects.isPending && <LoadingState />}
       {projects.error && <Notice tone="danger">{friendlyError(projects.error)}</Notice>}
       {projects.data && (
         <>
