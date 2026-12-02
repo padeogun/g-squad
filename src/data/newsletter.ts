@@ -154,7 +154,8 @@ export function approvalSteps(status: IssueStatus): { label: string; note: strin
     { label: 'Editors', note: at === 0 ? 'Writing now' : 'Sent for approval', state: state(0) },
     { label: 'G-Squad Coordinator', note: 'Approves first', state: state(1) },
     { label: 'Resident Pastor', note: 'Final approval', state: state(2) },
-    { label: 'Sent', note: 'Any edit after approval goes back to the Coordinator', state: status === 'sent' ? 'done' : at === 3 ? 'current' : 'todo' },
+    // SECURITY REVIEW 40 B04: an approved issue also goes out by itself on its send date.
+    { label: 'Sent', note: 'On its send date, or when the Coordinator presses Send now. Any edit after approval goes back to the Coordinator', state: status === 'sent' ? 'done' : at === 3 ? 'current' : 'todo' },
   ];
 }
 
@@ -168,10 +169,11 @@ export function issueActions(issue: Pick<Issue, 'status' | 'send_started_at' | '
     coordinatorApprove: open && issue.status === 'awaiting_coordinator' && has('gsquad_coordinator'),
     pastorApprove: open && issue.status === 'awaiting_pastor' && has('resident_pastor'),
     sendBack: open && ['awaiting_coordinator', 'awaiting_pastor', 'approved'].includes(issue.status) && has('gsquad_coordinator', 'resident_pastor', ...EDITOR_ROLES),
-    sendNow: open && issue.status === 'approved' && !issue.send_now_at && has('gsquad_coordinator', 'resident_pastor'),
-    // SECURITY REVIEW 18 (Y08): after 5 failed attempts the Coordinator or Resident Pastor may
-    // try again (the database allows it then, and only then).
-    retry: open && issue.status === 'approved' && issue.send_attempts >= 5 && has('gsquad_coordinator', 'resident_pastor'),
+    // Migration 41 (2 Dec 2026): the G-Squad Coordinator sends; the Resident Pastor approves only.
+    sendNow: open && issue.status === 'approved' && !issue.send_now_at && has('gsquad_coordinator'),
+    // SECURITY REVIEW 18 (Y08): after 5 failed attempts the Coordinator may try again (the
+    // database allows it then, and only then).
+    retry: open && issue.status === 'approved' && issue.send_attempts >= 5 && has('gsquad_coordinator'),
     test: issue.status !== 'sent' && has(...READER_ROLES),
   };
 }

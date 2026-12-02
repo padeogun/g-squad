@@ -76,7 +76,7 @@ begin
   if v_church is null then
     raise exception 'Run supabase/seed.sql first: the church is missing';
   end if;
-  -- SECURITY REVIEW 21 (K03): once the Resident Pastor has switched on sending to members
+  -- SECURITY REVIEW 21 (K03): once the G-Squad Coordinator (migration 41) has switched on sending to members
   -- (at go-live), this is a live church: invented people must never be mixed in again.
   if exists (select 1 from public.church_settings where church_id = v_church and newsletter_live) then
     raise exception 'Sending to members is switched on, so this church is live: sample data is not loaded';

@@ -2975,9 +2975,16 @@ select test.throws($q$update public.church_settings set newsletter_test_recipien
                    'Y04: a test address must be a leader''s sign-in address');
 select test.lives($q$update public.church_settings set newsletter_test_recipients = '{coord@example.org,editor@example.org}'$q$,
                   'X03: the Coordinator sets the test list');
-select test.throws($q$update public.church_settings set newsletter_live = true$q$,
-                   'X03: the Coordinator cannot switch on sending to members');
 reset role;
+-- Migration 41: the Resident Pastor approves the Brief but does not switch on sending.
+select test.login('rp'); set role authenticated;
+select test.throws($q$update public.church_settings set newsletter_live = true$q$,
+                   'M41: the Resident Pastor cannot switch on sending to members');
+reset role;
+-- SECURITY REVIEW 40 B03: test.throws passes on any error; check the refusal is the role's.
+select test.ok((select detail like 'Only the G-Squad Coordinator switches on%' from test.results
+                where name = 'M41: the Resident Pastor cannot switch on sending to members'),
+               'B03: ... refused because only the Coordinator switches it on');
 select test.login('ops'); set role authenticated;
 select test.throws($q$update public.church_settings set newsletter_live = true$q$, 'X03: ... nor the Operations Lead');
 reset role;
@@ -3037,6 +3044,13 @@ select test.throws('select * from public.newsletter_claim_due()', 'X05: signed-i
 select test.throws(format('select * from public.newsletter_next_recipients(%L)', test.id('iss2')), 'X05: ... nor list recipients and their links');
 select test.throws(format('select public.newsletter_finish(%L)', test.id('iss2')), 'X05: ... nor mark an issue sent');
 reset role;
+select test.login('rp'); set role authenticated;
+select test.throws(format('update public.newsletter_issues set send_now_at = now() where id = %L', test.id('iss2')),
+                   'M41: the Resident Pastor approves but cannot press Send now');
+reset role;
+select test.ok((select detail like 'Only the G-Squad Coordinator can send%' from test.results
+                where name = 'M41: the Resident Pastor approves but cannot press Send now'),
+               'B03: ... refused because only the Coordinator sends (the issue is approved)');
 select test.login('coord'); set role authenticated;
 select test.lives(format('update public.newsletter_issues set send_now_at = now() where id = %L', test.id('iss2')),
                   'X05: the Coordinator presses Send now');
@@ -3097,9 +3111,22 @@ begin
   values (test.id('churchA'), 'Obi', 'Brief', 'obi@example.org', current_date - 100) returning id into v;
   insert into test.ids values ('pN2', v);
 end $$;
--- X07: live sending. Only the Resident Pastor switches it on.
-select test.login('rp'); set role authenticated;
-select test.lives($q$update public.church_settings set newsletter_live = true$q$, 'X07: the Resident Pastor switches on sending to members');
+-- SECURITY REVIEW 40 B02: sending to members cannot be switched on while sample people remain.
+select test.login('');
+insert into public.people (church_id, first_name, surname, email, date_joined)
+values (test.id('churchA'), 'Sam', 'Sample', 'b02@g-squad.example', current_date - 10);
+select test.login('coord'); set role authenticated;
+select test.throws($q$update public.church_settings set newsletter_live = true$q$,
+                   'B02: not switched on while sample people are in the church');
+reset role;
+select test.ok((select detail like 'Remove the sample data%' from test.results
+                where name = 'B02: not switched on while sample people are in the church'),
+               'B02: ... and says to remove the sample data');
+select test.login('');
+delete from public.people where email = 'b02@g-squad.example';
+-- X07: live sending. Only the G-Squad Coordinator switches it on (migration 41).
+select test.login('coord'); set role authenticated;
+select test.lives($q$update public.church_settings set newsletter_live = true$q$, 'X07: the Coordinator switches on sending to members');
 reset role;
 -- The first issue (next month) is put back to the Resident Pastor's step (system change) and approved.
 select test.login('');
@@ -3164,7 +3191,7 @@ select test.ok((select count(*) from public.newsletter_claim_due() where issue_i
 reset role;
 select test.ok((select send_error = 'Sending to members was switched off' and send_live from public.newsletter_issues where id = test.id('iss1')),
                'Y02: the issue says why it stopped and stays a members'' issue');
-select test.login('rp'); set role authenticated;
+select test.login('coord'); set role authenticated;
 update public.church_settings set newsletter_live = true;
 reset role;
 select test.login(''); set role service_role;
@@ -3187,6 +3214,23 @@ select test.ok(jsonb_array_length(public.export_person(test.id('pN1')) -> 'newsl
 reset role;
 select test.login('coord'); set role authenticated;
 select test.lives($q$update public.church_settings set newsletter_live = false$q$, 'X07: the Coordinator can switch real sending off');
+-- SECURITY REVIEW 40 B03: stopping stays open to the Resident Pastor and Operations Lead (a brake,
+-- not a send); an editor, whom the database refuses, changes nothing.
+update public.church_settings set newsletter_live = true;
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives($q$update public.church_settings set newsletter_live = false$q$, 'B03: the Resident Pastor can still stop sending to members');
+reset role;
+select test.login('coord'); set role authenticated;
+update public.church_settings set newsletter_live = true;
+reset role;
+select test.login('editor'); set role authenticated;
+update public.church_settings set newsletter_live = false;
+reset role;
+select test.ok((select newsletter_live from public.church_settings where church_id = test.id('churchA')),
+               'B03: an editor cannot stop sending');
+select test.login('ops'); set role authenticated;
+select test.lives($q$update public.church_settings set newsletter_live = false$q$, 'B03: the Operations Lead can still stop sending to members');
 reset role;
 select test.login('');
 update public.people set celebration_opt_in = true where id = test.id('pN1');
@@ -3251,8 +3295,15 @@ select test.throws(format('update public.newsletter_issues set send_now_at = now
                    'Y08: an editor cannot restart sending');
 reset role;
 select test.login('rp'); set role authenticated;
+select test.throws(format('update public.newsletter_issues set send_now_at = now() where id = %L', test.id('iss3')),
+                   'M41: the Resident Pastor cannot try again either');
+reset role;
+select test.ok((select detail like 'Only the G-Squad Coordinator can send%' from test.results
+                where name = 'M41: the Resident Pastor cannot try again either'),
+               'B03: ... refused because only the Coordinator sends (after 5 attempts)');
+select test.login('coord'); set role authenticated;
 select test.lives(format('update public.newsletter_issues set send_now_at = now() where id = %L', test.id('iss3')),
-                  'Y08: the Resident Pastor can try again once sending has given up');
+                  'Y08: the Coordinator can try again once sending has given up');
 reset role;
 select test.ok((select send_attempts = 0 from public.newsletter_issues where id = test.id('iss3')), 'Y08: ... which starts the attempts again');
 select test.login('');

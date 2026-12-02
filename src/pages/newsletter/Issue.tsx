@@ -160,9 +160,9 @@ export function Issue() {
         <Notice tone="warn" title="Not finished sending">
           {i.send_error}.{' '}
           {i.send_attempts >= 5
-            ? 'After 5 tries it has stopped. The G-Squad Coordinator or Resident Pastor can try sending again.'
+            ? 'After 5 tries it has stopped. The G-Squad Coordinator can try sending again.'
             : i.send_live && !live
-              ? 'Sending to members was switched off part-way; it carries on only if the Resident Pastor switches it on again.'
+              ? 'Sending to members was switched off part-way; it carries on only if the G-Squad Coordinator switches it on again.'
               : 'It will try again within 15 minutes.'}
         </Notice>
       )}

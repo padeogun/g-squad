@@ -37,10 +37,12 @@ describe('issueActions', () => {
     expect(issueActions({ ...draft, status: 'approved' }, ['newsletter_editor'], false).sendNow).toBe(false);
   });
   // SECURITY REVIEW 18 (Y08): "Try sending again" once sending has given up, for the two roles.
-  it('offers Try again only after 5 failed attempts, to the Coordinator and Resident Pastor', () => {
+  it('offers Try again only after 5 failed attempts, to the Coordinator only', () => {
     const pressed = { ...draft, status: 'approved' as const, send_now_at: '2026-11-01T09:00:00Z' };
     expect(issueActions({ ...pressed, send_attempts: 2 }, ['gsquad_coordinator'], false)).toMatchObject({ sendNow: false, retry: false });
-    expect(issueActions({ ...pressed, send_attempts: 5 }, ['resident_pastor'], false).retry).toBe(true);
+    // Migration 41: only the Coordinator tries again; the Resident Pastor approves only.
+    expect(issueActions({ ...pressed, send_attempts: 5 }, ['gsquad_coordinator'], false).retry).toBe(true);
+    expect(issueActions({ ...pressed, send_attempts: 5 }, ['resident_pastor'], false).retry).toBe(false);
     expect(issueActions({ ...pressed, send_attempts: 5 }, ['newsletter_editor'], false).retry).toBe(false);
   });
   it('offers nothing to change while sending or once sent', () => {
