@@ -1671,3 +1671,21 @@ Nothing above Low. No database change, so `npm run db:test` was not needed for t
 | G02 | Info | **Pre-existing: LoadingState comment text.** `LoadingState.tsx` comment says "Replaces bare `<LoadingState />` usage" (should say `<p>Loading…</p>`). Comment-only issue; no functional impact. | Accepted — cosmetic only. | `LoadingState.tsx` |
 
 Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
+## Security review 40 — Leaders filters, text overflow, spacing, calendar view (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** four UI improvements: (1) client-side filter bar on Leaders list, (2) CSS text-overflow fixes, (3) spacing token fixes in three files, (4) new Calendar page at `/calendar`. Files: `src/pages/admin/Leaders.tsx`, `src/pages/projects/Calendar.tsx` (new), `src/app/router.tsx`, `src/app/navigation.ts`, `src/design-system/app.css`, `src/pages/projects/RunOfShowCard.tsx`, `src/pages/AuthConfirm.tsx`. No database changes. No new tables, functions, or policies.
+
+**Checked and found sound:**
+- **Leaders filter bar.** All filtering is client-side via `useMemo` on data already returned by `useLeaders()`, `useRoleAssignments()`, and `pending_invitations()`. No new queries; no new Supabase access. The database's RLS on `role_assignments`, `app_users` and the `pending_invitations()` function remain the sole access gate. The filter only hides rows in the browser — it cannot reveal rows the database did not return.
+- **Status filter and pending map.** `pending.data` is a `Map<user_id, invited_at>` returned by the existing `pending_invitations` RPC. The `invited` and `active` status branches use `.has(l.id)` — no mutation of the map, no extra fetch. The `canInvite` guard on the query is unchanged, so the pending map is never fetched for roles that may not see it.
+- **Calendar page.** Data comes entirely from `useProjects()` — the existing TanStack Query hook that calls `supabase.from('projects').select('*').eq('is_sunday_service', false)`. RLS on the `projects` table decides which rows are returned; the calendar screen adds no bypass. No faith fields, pastoral notes, or sensitive columns are accessed. The detail panel renders only `name`, `status`, and `is_event` — all present in the existing `useProjects` return type. The `<Link to={/projects/${p.id}}>` link targets the existing Project page, which enforces its own access on load.
+- **Hardcoded gap fixes.** Replacing `gap: 4`, `gap: 8`, `gap: 12` with token references is a visual change only; no logic or access control is affected.
+- **CSS additions.** `.app-cal-*`, `.app-filter-bar`, table overflow rules — presentational only, no data access.
+
+| ID | Severity | Finding | Status | File |
+|----|----------|---------|--------|------|
+| H01 | Info | **Calendar uses starts_at for date bucketing.** For a project spanning multiple days, only the start date appears on the calendar. If a project ends a week later there is no visual indication of its duration. This is intentional (the brief asks for start-date anchoring) and matches the existing Projects and Year Plan screens. | Accepted by design. | `Calendar.tsx` |
+| H02 | Info | **Filter state does not survive navigation.** `nameFilter`, `roleFilter` and `statusFilter` are component-local `useState`. Navigating away and back resets the filters. No security impact; noted as a potential UX improvement if leaders often return to a filtered view. | Accepted — no server state involved. | `Leaders.tsx` |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
