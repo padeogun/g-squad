@@ -50,6 +50,8 @@ export const SENIOR_ROLES: readonly AppRole[] = [
 
 // Who may use the invite function at all (decision of 23 Oct 2026).
 export const INVITER_ROLES: readonly AppRole[] = ['operations_lead', 'gsquad_coordinator', 'resident_pastor'];
+// Migration 42: never two of these on one person.
+export const NOT_COMBINED: readonly AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'operations_lead'];
 
 export interface RoleRequest {
   role: AppRole;
@@ -125,6 +127,10 @@ export function checkGrants(callerRoles: AppRole[], requested: RoleRequest[]): s
   if (!INVITER_ROLES.some(has)) return 'Only the Operations Lead, the G-Squad Coordinator or the Resident Pastor can invite leaders';
   // Migration 18 (decision of 23 Oct 2026): the G-Squad Coordinator gives senior roles too,
   // except the Resident Pastor role, which stays with the Resident Pastor.
+  // Migration 42 (Paul, 2 Dec 2026): nobody holds two of Resident Pastor, G-Squad Coordinator
+  // and Operations Lead (the database refuses it too; this stops it before any email is sent).
+  const senior = new Set(requested.map((r) => r.role).filter((r) => NOT_COMBINED.includes(r)));
+  if (senior.size > 1) return 'Nobody holds two of Resident Pastor, G-Squad Coordinator and Operations Lead';
   for (const r of requested) {
     if (r.role === 'resident_pastor' && !has('resident_pastor')) {
       return 'Only the Resident Pastor can give the Resident Pastor role';

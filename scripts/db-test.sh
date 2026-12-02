@@ -133,6 +133,15 @@ ACTION=load TESTER_EMAIL='second@example.org' ROLE_SET=team_lead prep load_tl
 for rs in purpose_head gsquad_coordinator operations_lead teci_coordinator deputy_team_lead pastoral_lead newsletter_editor finance; do
   ACTION=load TESTER_EMAIL='third@example.org' ROLE_SET="$rs" prep "load_$rs"
 done
+# Migration 42: the Resident Pastor's own sign-in (box ticked), checked on its own below.
+ACTION=load TESTER_EMAIL='third@example.org' ROLE_SET=resident_pastor GIVE_RESIDENT_PASTOR=true prep load_resident_pastor
+# SECURITY REVIEW 41 C06: "all" no longer gives the Resident Pastor, so the K02 box is checked
+# here: the script refuses the choice without it, and the SQL itself gives nothing without it.
+if (ACTION=load TESTER_EMAIL='third@example.org' ROLE_SET=resident_pastor prep load_rp_refused) 2> /dev/null; then
+  echo "K02: the Resident Pastor role set was prepared without the box"; exit 1
+fi
+sed "s/v_give_rp boolean := 'yes'/v_give_rp boolean := 'no'/" "$work/load_resident_pastor.sql" > "$work/load_resident_pastor_nobox.sql"
+grep -q "v_give_rp boolean := 'no'" "$work/load_resident_pastor_nobox.sql" || { echo "K02: could not build the no-box check"; exit 1; }
 ACTION=remove prep remove
 problems=()
 expect() { [[ "$2" == "$3" ]] || problems+=("$1: expected $3, got $2"); }
@@ -142,12 +151,13 @@ srun "$work/load.sql"   # a second run changes nothing
 expect "people loaded" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 30
 # (In the order the role type lists them.)
 expect "tester roles without the Resident Pastor box" "$(sq "select string_agg(role::text, ',' order by role) from public.role_assignments where is_active")" \
-  "purpose_head,gsquad_coordinator,teci_coordinator,unit_lead,operations_lead,pastoral_lead,newsletter_editor,finance"
-expect "no duplicate roles after a re-run" "$(sq "select count(*) from public.role_assignments")" 8
+  "purpose_head,gsquad_coordinator,teci_coordinator,unit_lead,pastoral_lead,newsletter_editor,finance"
+expect "no duplicate roles after a re-run" "$(sq "select count(*) from public.role_assignments")" 7
+# Migration 42: "all" gives the Coordinator, so the Resident Pastor box can't add that role too.
 srun "$work/load_rp.sql"
-expect "Resident Pastor only when asked" "$(sq "select count(*) from public.role_assignments where role = 'resident_pastor' and is_active")" 1
+expect "Resident Pastor never alongside the Coordinator" "$(sq "select count(*) from public.role_assignments where role = 'resident_pastor' and is_active")" 0
 expect "every grant is audited with the GitHub user" \
-  "$(sq "select count(*) from public.audit_log where action = 'sample_data_grant' and detail->>'github_user' = 'db-test' and detail->>'github_run' = '21'")" 9
+  "$(sq "select count(*) from public.audit_log where action = 'sample_data_grant' and detail->>'github_user' = 'db-test' and detail->>'github_run' = '21'")" 7
 # One role only (a sign-in per role): a second leader gets Team Lead and nothing else, of the
 # first sample team that has no Team Lead yet (the first tester leads Ushers).
 sq "
@@ -168,13 +178,16 @@ sq "
 third_roles() { sq "select coalesce(string_agg(role::text, ',' order by role), '') from public.role_assignments where user_id = '00000000-0000-0000-0000-00000000aa03' and is_active"; }
 for pair in purpose_head:purpose_head gsquad_coordinator:purpose_head,gsquad_coordinator operations_lead:purpose_head,operations_lead \
             teci_coordinator:teci_coordinator deputy_team_lead:deputy_unit_lead pastoral_lead:pastoral_lead \
-            newsletter_editor:newsletter_editor finance:finance; do
+            newsletter_editor:newsletter_editor finance:finance resident_pastor:resident_pastor; do
   srun "$work/load_${pair%%:*}.sql"
   expect "role set ${pair%%:*}" "$(third_roles)" "${pair#*:}"
   # Functions first, so the Purpose Head role is free to go (the database's own rule).
   sq "update public.role_assignments set is_active = false where user_id = '00000000-0000-0000-0000-00000000aa03' and role in ('gsquad_coordinator', 'operations_lead');
       update public.role_assignments set is_active = false where user_id = '00000000-0000-0000-0000-00000000aa03';" > /dev/null
 done
+# SECURITY REVIEW 41 C06 (K02): the Resident Pastor role only with the box ticked.
+srun "$work/load_resident_pastor_nobox.sql"
+expect "Resident Pastor not given without the box" "$(third_roles)" ""
 # The Deputy's team is one the sign-in does not lead (the first tester leads Ushers, not this one).
 expect "deputy team" "$(sq "select u.name from public.role_assignments r join public.units u on u.id = r.unit_id where r.user_id = '00000000-0000-0000-0000-00000000aa03' and r.role = 'deputy_unit_lead'")" "Ushers"
 # SECURITY REVIEW 24 (A02): Team Lead after Deputy goes to another team, never the same one.
@@ -313,7 +326,8 @@ expect "a tester's team goal kept, unlinked" "$(sq "select count(*) from public.
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
 expect "a tester's aim and team notes kept" "$(sq "select (select count(*) from public.project_focus where intended_outcome = 'A tester aim')
   || ',' || (select count(*) from public.unit_focus_reflections where went_well like 'A tester%')")" "1,2"
-expect "role removals audited" "$(sq "select count(*) from public.audit_log where action = 'sample_data_revoke' and detail->>'github_user' = 'db-test'")" 14
+# Migration 42: 12 (was 14): the first tester no longer gets Operations Lead or Resident Pastor.
+expect "role removals audited" "$(sq "select count(*) from public.audit_log where action = 'sample_data_revoke' and detail->>'github_user' = 'db-test'")" 12
 expect "other people's serving kept" "$(sq "select count(*) from public.assignments a join public.people p on p.id = a.person_id where p.email = 'kept@example.org' and a.church_role_id is null")" 1
 
 srun "$work/load.sql"   # and it loads again after removal

@@ -81,6 +81,13 @@ export function viewedUnitIds(me: Me | null | undefined): string[] {
 export const NEEDS_SENIOR_HOLDER: AppRole[] = ['gsquad_coordinator', 'operations_lead'];
 export const SENIOR_HOLDERS: AppRole[] = ['purpose_head', 'resident_pastor'];
 
+// Migration 42 (Paul, 2 Dec 2026): nobody holds two of these three, because they check one
+// another. The database refuses it; the screens just don't offer it.
+export const NOT_COMBINED: AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'operations_lead'];
+export function clashesWithHeld(held: AppRole[], role: AppRole): boolean {
+  return NOT_COMBINED.includes(role) && held.some((h) => h !== role && NOT_COMBINED.includes(h));
+}
+
 // Roles that may read faith fields (the database checks this, plus "the person's Team Lead or Deputy").
 export const FAITH_READERS: AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'teci_coordinator'];
 // Roles that may invite leaders (decision of 23 Oct 2026; migration 13).
