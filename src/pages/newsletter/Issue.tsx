@@ -21,6 +21,7 @@ import { monthLabel, renderHtml, visible, whenLabel, type IssueContent } from '.
 import {
   approvalSteps,
   callSender,
+  heldForSendNow,
   isSending,
   issueActions,
   STATUS_LABEL,
@@ -156,13 +157,20 @@ export function Issue() {
       {test.isError && <Notice tone="danger">{friendlyError(test.error)}</Notice>}
       {note && <Notice tone="ok">{note}</Notice>}
       {sendingNow && <Notice tone="info">This issue is being sent. It cannot be changed now.</Notice>}
+      {/* Migration 41: approved after its send time, so it waits for the Coordinator. */}
+      {!sendingNow && heldForSendNow(i, settings.data?.newsletter_send_hour ?? 9) && (
+        <Notice tone="warn" title="Waiting for Send now">
+          The Resident Pastor approved this issue after its send date, so it won't go out by itself. The G-Squad
+          Coordinator sends it with Send now.
+        </Notice>
+      )}
       {i.status === 'approved' && i.send_error && !sendingNow && (
         <Notice tone="warn" title="Not finished sending">
           {i.send_error}.{' '}
           {i.send_attempts >= 5
-            ? 'After 5 tries it has stopped. The G-Squad Coordinator or Resident Pastor can try sending again.'
+            ? 'After 5 tries it has stopped. The G-Squad Coordinator can try sending again.'
             : i.send_live && !live
-              ? 'Sending to members was switched off part-way; it carries on only if the Resident Pastor switches it on again.'
+              ? 'Sending to members was switched off part-way; it carries on only if the G-Squad Coordinator switches it on again.'
               : 'It will try again within 15 minutes.'}
         </Notice>
       )}
