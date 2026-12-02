@@ -1760,3 +1760,69 @@ Nothing above Info. No database change; `npm run db:test` requires a local Postg
 | E06 | Info | **A task can go to a committee member the manager cannot read.** Seating someone needs `can_read_person`, giving them a task does not (the Operations Lead may seat a member of another team on a Team Lead's committee). The owner sees "A G-Squad member", nothing more. | Accepted: the seat is already on the manager's own committee list; no new data is shown. | migration 43 |
 
 **Checks:** `scripts/db-test.sh` (local Postgres): **1325 of 1325 checks pass** (1323 with the change as written; 2 added for E02–E03), and the sample-data checks pass. `npm run check` passes (lint, 270 unit tests, build). `npm run db:types` leaves `database.types.ts` unchanged (no public signature changed).
+
+## Security review 45 — Quarterly Maturity report visual improvements (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** visual-only improvements to `MaturityReport.tsx` and two CSS additions to `app.css`: (1) `.app-chart-counts` modifier class — a top border and margin for a `dl` that immediately follows a chart; (2) `.app-focus-counts .app-section-divider` override — cancels inherited row padding/border when a section-divider div is placed inside a focus-counts list; (3) `app-chart-counts` applied to the two `<dl class="app-focus-counts">` elements that follow `<StageBars>` in the Discipleship pathway and Leadership development cards; (4) `<div class="app-section-divider">` inserted inside the "Courses and baptisms" dl (before water/spirit baptisms) and inside the "Settling in and mentoring" dl (before the pairings block). No database changes. No new queries or Supabase access.
+
+**Checked and found sound:**
+- **CSS additions.** `.app-chart-counts` adds `margin-top` and `border-top` only. `.app-focus-counts .app-section-divider` overrides padding and border-bottom; no logic, no data. Neither class is new data access.
+- **`app-chart-counts` on the two pathway/leadership dls.** The class adds visual spacing between the `<StageBars>` component (animated bars) and the dl of movement counts. The dl's data, iteration, and render logic are identical to before; only its top margin and border are new. The `useMaturityReport` RPC hook, its returned fields, and RLS on `maturity_report` are unchanged.
+- **Section dividers inside `app-focus-counts` dls.** `<div class="app-section-divider">` is a styled presentational element carrying only static text ("Baptisms", "Mentoring &amp; pairings"). In HTML5, `<div>` as a direct child of `<dl>` is valid. The surrounding `<Row>` components and their data sources are unchanged. The `.app-focus-counts .app-section-divider` CSS override prevents the inherited `border-bottom` from doubling the visual rule.
+
+| ID | Severity | Finding | Status |
+|----|----------|---------|--------|
+| I01 | Info | **`app-section-divider` inside a `dl` is a valid but uncommon HTML5 pattern.** A browser that does not support it treats the div as a block element, which is harmless — the visual grouping degrades gracefully. | Accepted. |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
+## Security review 44 — Modern UI patterns: form section dividers, styled collapsibles, table hover (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** UI-only design improvements across four files: (1) CSS utility classes appended to `app.css`: `.app-section-divider` (in-card field grouping), `.app-focus-counts` row-separator override, `.app-details-panel` (styled collapsible), `.app-empty` / `.app-empty-title` / `.app-empty-body` (empty state), and `.tec-table tbody tr:hover` tint; (2) two section dividers added inside the "About them" `<fieldset>` in `MemberForm.tsx`; (3) `ProgrammeReports.tsx`: raw `<select>` replaced by `SelectField` and `<details>` given `className="app-details-panel"`; (4) `SelectField` added to the `ProgrammeReports` TEC destructure. No database changes. No new queries, hooks, or Supabase access.
+
+**Checked and found sound:**
+- **CSS utilities (`app.css`).** `.app-section-divider`, `.app-details-panel`, `.app-empty-*`, and the `.app-focus-counts` row-separator override are presentational only. They carry no data, add no access, and read no Supabase columns. The `.tec-table tbody tr:hover` tint is a hover background — no events, no data exposure.
+- **Section dividers (`MemberForm.tsx`).** Two `<div class="app-section-divider">` elements placed inside the "About them" `<fieldset>`. Both are styled `<div>` nodes with static text ("Contact details", "Birthday &amp; dates"); no logic, no access, no field value changes. The fieldset's `disabled={ro}` read-only guard still covers every field in the same block; the divider elements are not interactive. No faith fields, pastoral notes, or sensitive columns are accessed.
+- **`SelectField` replacement (`ProgrammeReports.tsx`).** The raw `<label><select>` is replaced by the TEC `SelectField` component for visual consistency with every other select in the app. The `value` and `onChange` props are identical; the behaviour is unchanged. The `options` array maps `months.map((m) => ({ value: m, label: monthLabel(m) }))` — the same values the original `<option>` elements held. No new data access.
+- **`<details className="app-details-panel">` (`ProgrammeReports.tsx`).** Only a CSS class is added to the existing `<details>` element in the compact team-report variant. The element's children, the data it renders, and the conditions that show it are unchanged. The class changes only how the browser draws the disclosure triangle and summary row.
+
+| ID | Severity | Finding | Status |
+|----|----------|---------|--------|
+| I01 | Info | **`.tec-table tbody tr:hover` applies to all `.tec-table` elements**, including those inside `DataTable` (which manages its own hover). The hover tint is a background colour and cannot reveal data or override RLS. If DataTable's internal hover differs visually, the CSS specificity tie is broken by source order (this rule is last). | Accepted — visual only; both colours are `--surface-tint`. |
+| I02 | Info | **Section dividers increase visual prominence of the "About them" card.** No data-access change; the fieldset's disabled state and all field validation remain. | Accepted. |
+| I03 | Info | **`SelectField` for the month picker aligns with the rest of the form.** The component renders an accessible `<label>` + `<select>` pair; the DOM is equivalent to what was there before. | Accepted — no behaviour change. |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
+## Security review 41 — Design pattern improvements: animated bars, chip filters, rhythm chart (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** five visual improvements derived from church-health.netlify.app pattern analysis: (1) CSS utility classes for animated horizontal bar charts, rhythm chart, callout blocks and numbered steps added to `app.css`; (2) status filter on Leaders list converted from `SelectField` to toggle chip buttons; (3) `StageBars` in `MaturityReport.tsx` converted from a table to animated `.app-hbar` rows; (4) goal progress bars in `Goals.tsx` converted from `.app-bar` to labelled `.app-hbar-row`; (5) day-of-week rhythm chart added to `ChurchDashboard.tsx`. Files: `src/design-system/app.css`, `src/pages/admin/Leaders.tsx`, `src/pages/dashboard/MaturityReport.tsx`, `src/pages/dashboard/Goals.tsx`, `src/pages/dashboard/ChurchDashboard.tsx`. No database changes.
+
+**Checked and found sound:**
+- **CSS utilities (`app.css`).** `@keyframes grow` and `@keyframes rise` are presentational only; they animate width/height using CSS custom properties set by inline `style` attributes. The `prefers-reduced-motion` guard disables both animations and applies static values. No data access.
+- **Leaders chip filter.** Replaces the `SelectField` for status filtering. All filtering remains client-side `useMemo` on data already in memory — same as before. The chip buttons have correct `aria-pressed` state for screen reader users. The `type="button"` prevents accidental form submission. No new queries; no change to what the database returns.
+- **StageBars refactor (`MaturityReport.tsx`).** The underlying data source is unchanged — the same `useMaturityReport()` RPC hook, returning counts only, with no names or personal details. The `share()` import is removed (it was only used for the width calculation, now done inline). The new `.app-hbar` div has `role="img"` and `aria-label` matching the previous table's `aria-label`, preserving accessibility. The `--w` CSS custom property carries only a percentage string.
+- **Goals progress bar refactor (`Goals.tsx`).** The `.app-bar` is replaced by `.app-hbar-row` for visual consistency. Same `pct` value is used; no new fields accessed. The `aria-label` on the container preserves the same screen reader description.
+- **Rhythm chart (`ChurchDashboard.tsx`).** A new `useQuery` reads `projects.starts_at` (a date string) for all projects the signed-in leader may already read (RLS on `projects` applies as usual). The query is gated by `enabled: allowed` — the same `DASHBOARD_ROLES` guard used by all dashboard queries. Only the `starts_at` column is selected; no personal data, no faith fields, no member names. The result is aggregated client-side into a 7-element DOW count array before rendering; the array never reaches the DOM as identifiable data. The chart collapses if no projects have a start date.
+
+| ID | Severity | Finding | Status | File |
+|----|----------|---------|--------|------|
+| I01 | Info | **Rhythm chart counts all readable projects, including archived ones.** The `projects` query has no `status` filter, so the DOW chart reflects all projects the leader can read across all statuses and years. This gives a fuller picture of planning patterns. No personal data is involved; accepted as designed. | Accepted. | `ChurchDashboard.tsx` |
+| I02 | Info | **Reduced-motion guard covers new animation classes.** `@media (prefers-reduced-motion: reduce)` sets `animation: none` and applies the final values statically for `.app-hbar-fill` and `.app-rhythm-bar`. Existing `.tec-progress-fill` is covered by the same block. | Accepted — no action needed. | `app.css` |
+| I03 | Info | **`as unknown as CSSProperties` is used to pass CSS custom properties.** This double cast is the TypeScript-sanctioned escape hatch for `--${string}` keys, which `@types/react 19` deliberately excludes from the index signature. The values are only percentage strings or pixel lengths computed from trusted data, so there is no injection risk. | Accepted — standard React pattern. | `MaturityReport.tsx`, `Goals.tsx`, `ChurchDashboard.tsx` |
+
+Nothing above Info. No database change; `npm run db:test` requires a local Postgres and was not run in this cloud session.
+
+## Security review 46 — Singular/plural copy fix in MaturityReport (2 Dec 2026)
+
+**Date:** 2 Dec 2026. **Scope:** one-line copy correction in `MaturityReport.tsx`: the member-count caption rendered "1 active G-Squad members" (grammatically wrong) when `r.members === 1`. Fixed with a ternary expression, identical to the existing pattern used in `ProgrammeReports.tsx`. No logic, data access or CSS changed.
+
+**Checked and found sound:**
+- **No data-access change.** The fix touches only the template string in `Body`; the data source (`useMaturityReport()`) is unchanged.
+- **No XSS risk.** `r.members` is a `number` from the typed RPC response; the ternary evaluates to either `'member'` or `'members'` (static string literals). No user-controlled input enters the DOM.
+
+| ID | Severity | Finding | Status | File |
+|----|----------|---------|--------|------|
+| I01 | Info | **Grammatical fix only.** The rendered sentence is now `"{n} active G-Squad {member|members}"`. No security implication. | Accepted. | `MaturityReport.tsx` |
+
+Nothing above Info. No database change.

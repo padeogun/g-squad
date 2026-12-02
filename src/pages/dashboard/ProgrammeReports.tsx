@@ -35,7 +35,7 @@ import {
 } from '../../data/programmes';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Button, TextField, Notice, Chip, StatTile } = TEC;
+const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, StatTile } = TEC;
 
 const REPORT_ROLES = ['gsquad_coordinator', 'resident_pastor', 'purpose_head', 'operations_lead', 'pastoral_lead'] as const;
 
@@ -89,16 +89,14 @@ export function ProgrammeReports() {
         Each reporting programme&rsquo;s month: what the team typed and what the app counted from linked events and activities. Counts only.
       </SectionHeading>
       <div className="tec-row" style={{ padding: 0 }}>
-        <label className="tec-field" htmlFor="pr-month">
-          <span>Month</span>
-          <select id="pr-month" className="tec-input" value={month} onChange={(e) => setMonth(e.target.value)}>
-            {months.map((m) => (
-              <option key={m} value={m}>
-                {monthLabel(m)}
-              </option>
-            ))}
-          </select>
-        </label>
+        {/* SelectField is consistent with every other select in the app (raw <select> was an oversight). */}
+        <SelectField
+          id="pr-month"
+          label="Month"
+          value={month}
+          onChange={(e) => setMonth(e.target.value)}
+          options={months.map((m) => ({ value: m, label: monthLabel(m) }))}
+        />
       </div>
       {reports.error && <Notice tone="danger">{friendlyError(reports.error)}</Notice>}
 
@@ -296,7 +294,7 @@ function ReportForm({
   );
   if (compact)
     return (
-      <details>
+      <details className="app-details-panel">
         <summary>
           {unitName} {status}
         </summary>
