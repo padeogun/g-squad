@@ -12,11 +12,14 @@ import type { AppRole } from '../auth/useMe';
 // Who may change a link (mirrors app.app_user_link_guard).
 export const LINKERS: AppRole[] = ['resident_pastor', 'gsquad_coordinator'];
 
-// A name search term made safe for a PostgREST "or" filter: letters (any alphabet), spaces,
+// A name search term made safe for a PostgREST "or" filter: letters (any alphabet) with their
+// accents, spaces,
 // hyphens and apostrophes only, so commas or brackets cannot change the filter, and % and _
 // cannot act as wildcards. Returns '' when fewer than two letters remain.
 export function searchPattern(term: string): string {
-  const clean = term.normalize('NFC').replace(/[^\p{L}\s'-]/gu, '').trim().replace(/\s+/g, ' ');
+  // Review 55 (R05): keep combining marks (\p{M}) so Yoruba and other tone-marked names
+  // such as "Adéṣẹ́gun" are still found.
+  const clean = term.normalize('NFC').replace(/[^\p{L}\p{M}\s'-]/gu, '').trim().replace(/\s+/g, ' ');
   return clean.replace(/\s/g, '').length >= 2 ? clean : '';
 }
 
