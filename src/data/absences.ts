@@ -39,10 +39,16 @@ export const STATUS_WORDS: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
-// "Mon 8 Dec – Wed 10 Dec 2026" (one day: just the day).
+// "Mon 8 Dec – Wed 10 Dec 2026" (one day: just the day). Built by hand, not with
+// toLocaleDateString, so every browser shows the same words.
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export function periodLabel(starts: string, ends: string): string {
-  const f = (d: string, year: boolean) =>
-    new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(year ? { year: 'numeric' } : {}) });
+  const f = (iso: string, year: boolean) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const day = DAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+    return `${day} ${d} ${MONTHS[m - 1]}${year ? ` ${y}` : ''}`;
+  };
   return starts === ends ? f(starts, true) : `${f(starts, false)} – ${f(ends, true)}`;
 }
 
