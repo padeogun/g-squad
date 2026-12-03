@@ -245,6 +245,28 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // Claim it in the database (migration 49) before sending anything. In one step this
+  // refuses a second send at the same time, enforces "one resend only", works out which
+  // channels are still to send (a resend repeats only what failed) and, until the Resident
+  // Pastor switches KYC sending on, keeps only leaders' own addresses and numbers.
+  const { data: claimData, error: claimErr } = await admin.rpc('kyc_claim_send', { p_invitation_id: invId });
+  if (claimErr) return json(500, { error: 'Could not start sending' }, cors);
+  const claim = (claimData ?? {}) as { ok?: boolean; reason?: string; channels?: string[]; held?: string[]; token?: string };
+  if (!claim.ok) {
+    const why: Record<string, [number, string]> = {
+      already_sent:    [200, 'Already sent'],
+      in_progress:     [409, 'This invitation is being sent now'],
+      no_resends_left: [409, 'This invitation has already been resent once'],
+      test_mode:       [409, 'Not sent: KYC sending is in test mode until the Resident Pastor switches it on (only leaders\' own emails and the test WhatsApp numbers receive messages)'],
+      daily_limit:     [429, 'The daily limit of 200 KYC messages has been reached; the rest can be sent tomorrow'],
+      nothing_to_send: [409, 'Nothing left to send'],
+      not_found:       [404, 'Invitation not found'],
+    };
+    const [code, message] = why[claim.reason ?? ''] ?? [409, 'Not sent'];
+    if (claim.reason === 'already_sent') return json(200, { already_sent: true }, cors);
+    return json(code, { error: message, reason: claim.reason }, cors);
+  }
+
   const { data: project } = await asCaller
     .from('projects')
     .select('name, starts_at')
@@ -253,8 +275,11 @@ Deno.serve(async (req) => {
 
   const projectName    = (project as { name?: string } | null)?.name ?? 'Know Your Church';
   const projectStartsAt: string | null = (project as { starts_at?: string } | null)?.starts_at ?? null;
-  const channels: string[] = Array.isArray(inv.channels) ? inv.channels : [];
+  // Only the channels the claim allowed; channels held back in test mode are not attempted.
+  const channels: string[] = Array.isArray(claim.channels) ? claim.channels : [];
+  const held: string[] = Array.isArray(claim.held) ? claim.held : [];
   const errors: string[] = [];
+  const sentNow: string[] = [];
 
   if (channels.includes('email')) {
     const err = (!RESEND_KEY || !FROM)
@@ -262,7 +287,7 @@ Deno.serve(async (req) => {
       : !inv.invitee_email
       ? 'No email address on this invitation'
       : await sendEmail(inv.invitee_email, inv.invitee_name, projectName, projectStartsAt);
-    if (err) errors.push(`email: ${err}`);
+    if (err) errors.push(`email: ${err}`); else sentNow.push('email');
   }
 
   if (channels.includes('whatsapp')) {
@@ -271,18 +296,21 @@ Deno.serve(async (req) => {
       : !inv.invitee_phone
       ? 'No phone number on this invitation'
       : await sendWhatsApp(inv.invitee_phone, inv.invitee_name, projectName);
-    if (err) errors.push(`whatsapp: ${err}`);
+    if (err) errors.push(`whatsapp: ${err}`); else sentNow.push('whatsapp');
   }
+  for (const h of held) errors.push(`${h}: held back (test mode)`);
 
-  const failed = errors.length;
-  const total  = channels.length;
-  const status = failed === 0 ? 'sent' : failed === total ? 'failed' : 'partial';
-
-  await admin.from('kyc_invitations').update({
-    status,
-    sent_at:      status !== 'failed' ? new Date().toISOString() : null,
-    error_detail: errors.length ? errors.join('; ').slice(0, 500) : null,
-  }).eq('id', invId);
+  // Record the result for THIS claim only (review 52, M04): the database adds the channels
+  // that went to those sent before and works out the overall status; a stale call changes
+  // nothing.
+  const { data: finished, error: finishErr } = await admin.rpc('kyc_finish_send', {
+    p_invitation_id: invId,
+    p_token: claim.token ?? '',
+    p_sent: sentNow,
+    p_error: errors.length ? errors.join('; ') : '',
+  });
+  if (finishErr) return json(500, { error: 'Sent, but the result could not be saved' }, cors);
+  const status = String(finished ?? 'failed');
 
   if (status === 'failed') return json(502, { error: errors.join('; ') }, cors);
   return json(200, { status }, cors);

@@ -4,13 +4,14 @@
 // captured automatically so reviewers know which screen the feedback relates to.
 //
 // Saves to app_feedback (migration 46). The Operations Lead and G-Squad Coordinator
-// review all feedback at /admin/feedback.
+// review all feedback at /admin/feedback. Migration 49: up to 10 a day per leader, kept
+// 12 months; record ids are taken out of the page address before it is saved.
 // -------------------------------------------------------------------------------------
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { TEC } from '../design-system';
 import { friendlyError } from '../data/errors';
-import { useSubmitFeedback, type FeedbackCategory } from '../data/feedback';
+import { safePagePath, useSubmitFeedback, type FeedbackCategory } from '../data/feedback';
 
 const { Button, Notice, SelectField } = TEC;
 
@@ -44,7 +45,7 @@ export function FeedbackButton() {
     e.preventDefault();
     if (body.trim().length < 10) return;
     submit.mutate(
-      { category, body: body.trim(), pagePath: location.pathname },
+      { category, body: body.trim(), pagePath: safePagePath(location.pathname) },
       { onSuccess: () => { setBody(''); setCategory('suggestion'); } }
     );
   }
@@ -92,7 +93,11 @@ export function FeedbackButton() {
             ) : (
               <form className="app-feedback-body app-form" onSubmit={handleSubmit} noValidate>
                 <p className="type-caption" style={{ margin: 0 }}>
-                  About: <strong>{location.pathname}</strong>
+                  About: <strong>{safePagePath(location.pathname)}</strong>
+                </p>
+                <p className="type-caption" style={{ margin: 0 }}>
+                  Please describe the app, not people: no names, contact details or pastoral matters.
+                  Feedback is kept for 12 months. Up to 10 a day.
                 </p>
 
                 <SelectField

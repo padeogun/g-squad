@@ -12,19 +12,29 @@
 // WhatsApp sending uses the Meta WhatsApp Cloud API: WHATSAPP_TOKEN and WHATSAPP_PHONE_ID
 // (optionally WHATSAPP_TEMPLATE_ID / WHATSAPP_TEMPLATE_LANG) as Edge Function secrets.
 // -------------------------------------------------------------------------------------
-import { useState, type FormEvent, type ChangeEvent } from 'react';
+import { useDeferredValue, useState, type FormEvent, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import {
-  useKycPeople,
   useKycProjects,
   useKycInvitations,
   useSendKycInvites,
+  useResendKycInvite,
+  useRecordAttended,
+  useKycSearch,
+  useKycLive,
+  useSetKycLive,
+  fetchKycContact,
   checkKycDuplicates,
+  resendState,
+  splitName,
+  ATTENDED_OUTCOME,
   type InviteeInput,
   type DuplicateMatch,
+  type KycSearchPerson,
+  type KycInvitation,
 } from '../../data/kyc';
 import { shortDate } from '../../data/sundays';
 import { LoadingState } from '../../components/LoadingState';
@@ -59,9 +69,10 @@ function formatDate(iso: string | null) {
 
 export function KycInvite() {
   const me = useMe();
-  const allPeople = useKycPeople();
   const projects = useKycProjects();
   const send = useSendKycInvites();
+  const live = useKycLive();
+  const setLive = useSetKycLive();
 
   const [projectId, setProjectId]       = useState('');
   const [tab, setTab]                   = useState<'members' | 'new'>('members');
@@ -78,10 +89,41 @@ export function KycInvite() {
   const [checking, setChecking] = useState(false);
 
   const invitations = useKycInvitations(projectId || undefined);
+  const resend = useResendKycInvite(projectId || undefined);
+  const attended = useRecordAttended(projectId || undefined);
+  // Attendance for a new contact asks for first name and surname before they are added.
+  const [attendFor, setAttendFor] = useState<{ id: string; firstName: string; surname: string; addNew?: boolean } | null>(null);
+  // A possible match for a new contact, waiting for the TECi Coordinator to confirm (M01).
+  const [confirmFor, setConfirmFor] = useState<{ id: string; personId: string; name: string; invitee: string } | null>(null);
+  const [attendNote, setAttendNote] = useState<Record<string, string>>({});
+  // The time the page opened: enough to tell whether a session has started.
+  const [openedAt] = useState(() => Date.now());
+
+  // Search as you type: the query waits for 2+ characters and returns names only (K09).
+  const deferredSearch = useDeferredValue(memberSearch);
+  const search = useKycSearch(deferredSearch);
 
   const allowed = hasRole(me.data, 'teci_coordinator', 'operations_lead');
+  const isPastor = hasRole(me.data, 'resident_pastor');
+  // Only the TECi Coordinator records attendance (they alone set TECi stages; review 52, M05).
+  const isTeci = hasRole(me.data, 'teci_coordinator');
 
   if (me.isPending) return <LoadingState />;
+  if (!allowed && isPastor) {
+    // The Resident Pastor only switches KYC sending on or off (after the go-live checklist).
+    return (
+      <>
+        <SectionHeading eyebrow="People and Teams" title="KYC invites" rule />
+        <LiveSwitch
+          live={live.data?.live ?? false}
+          testPhones={live.data?.testPhones ?? []}
+          busy={setLive.isPending}
+          onChange={(patch) => setLive.mutate(patch)}
+          error={setLive.error}
+        />
+      </>
+    );
+  }
   if (!allowed) {
     return (
       <>
@@ -99,26 +141,24 @@ export function KycInvite() {
     })),
   ];
 
-  // Filter existing members for the search, excluding those already added.
+  // Search results, minus people already on the list.
   const addedPersonIds = new Set(pending.filter((p) => p.person_id).map((p) => p.person_id!));
-  const filteredPeople = (allPeople.data ?? []).filter((p) => {
-    if (addedPersonIds.has(p.id)) return false;
-    if (!memberSearch.trim()) return true;
-    const q = memberSearch.toLowerCase();
-    return (
-      p.first_name.toLowerCase().includes(q) ||
-      p.surname.toLowerCase().includes(q) ||
-      (p.email ?? '').toLowerCase().includes(q) ||
-      (p.phones ?? []).some((ph) => ph.includes(q))
-    );
-  });
+  const filteredPeople = (search.data ?? []).filter((p) => !addedPersonIds.has(p.id));
 
   // Add an existing member to the pending list; run duplicate check.
   // phones is an array; use the first entry for WhatsApp.
-  async function addMember(person: { id: string; first_name: string; surname: string; email: string | null; phones: string[] | null }) {
-    const phone = person.phones?.[0] ?? null;
+  async function addMember(person: KycSearchPerson) {
+    // Contact details are read only for the person being added (K09).
+    let email: string | null = null;
+    let phone: string | null = null;
+    try {
+      ({ email, phone } = await fetchKycContact(person.id));
+    } catch {
+      alert('Could not read their contact details. Try again.');
+      return;
+    }
     const channels: Channel[] = [];
-    if (person.email) channels.push('email');
+    if (email) channels.push('email');
     if (phone)        channels.push('whatsapp');
     if (channels.length === 0) {
       alert(`${person.first_name} has no email or phone on record — add contact details first.`);
@@ -128,7 +168,7 @@ export function KycInvite() {
     let dup: DuplicateMatch | null = null;
     try {
       const matches = await checkKycDuplicates([
-        { email: person.email ?? undefined, phone: phone ?? undefined },
+        { email: email ?? undefined, phone: phone ?? undefined },
       ]);
       dup = matches.find((m) => m.person_id === person.id) ?? null;
       setDupCheckFailed(false);
@@ -142,7 +182,7 @@ export function KycInvite() {
       key,
       person_id: person.id,
       name:  `${person.first_name} ${person.surname}`,
-      email: person.email ?? '',
+      email: email ?? '',
       phone: phone ?? '',
       channels: channels.slice(0, 1) as Channel[],  // default to first available channel
       duplicate: dup,
@@ -212,14 +252,25 @@ export function KycInvite() {
   }
 
   const readyToSend = projectId && pending.length > 0 && !send.isPending;
+  // Attendance can be recorded once the session has started (the database checks too).
+  const chosen = (projects.data ?? []).find((p) => p.id === projectId);
+  const sessionStarted = !!chosen?.starts_at && new Date(chosen.starts_at).getTime() <= openedAt;
 
   return (
     <>
       <SectionHeading eyebrow="People and Teams" title="KYC invites" rule>
         Send WhatsApp and email invitations for a Know Your Church session. After the session,
-        record attendees as TECi Stage 1 via the{' '}
-        <Link to="/teci">TECi page</Link>.
+        mark who attended in the invitation history: they are recorded at TECi Stage 1 (see
+        the <Link to="/teci">TECi page</Link>).
       </SectionHeading>
+
+      {live.data && !live.data.live && (
+        <Notice tone="warn" title="Test mode">
+          Until the Resident Pastor switches KYC sending on (after the go-live checklist), only
+          leaders&rsquo; own sign-in emails and the Resident Pastor&rsquo;s test WhatsApp numbers
+          receive messages. Other invitations are saved and held back, ready to send once sending is on.
+        </Notice>
+      )}
 
       <Notice tone="info" title="WhatsApp prerequisites">
         WhatsApp sending needs the Meta WhatsApp Cloud API set up in the Edge Function
@@ -289,7 +340,7 @@ export function KycInvite() {
                 <TextField
                   id="member-search"
                   label="Search members"
-                  hint="Search by name or email"
+                  hint="Type at least 2 letters of a first name or surname"
                   value={memberSearch}
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setMemberSearch(e.target.value)}
                 />
@@ -307,13 +358,12 @@ export function KycInvite() {
                         {p.teci_stage_id && (
                           <Chip tone="ok">In TECi</Chip>
                         )}
-                        {p.email && (
-                          <span className="type-caption">{p.email}</span>
-                        )}
                       </button>
                     ))}
-                    {filteredPeople.length === 0 && (
-                      <p className="type-caption" style={{ padding: 'var(--space-3)' }}>No members found.</p>
+                    {search.isFetching && <p className="type-caption" style={{ padding: 'var(--space-3)' }}>Searching…</p>}
+                    {search.isError && <p className="type-caption" style={{ padding: 'var(--space-3)' }}>{friendlyError(search.error)}</p>}
+                    {!search.isFetching && search.data && filteredPeople.length === 0 && (
+                      <p className="type-caption" style={{ padding: 'var(--space-3)' }}>No one found. Add them as a new contact.</p>
                     )}
                   </div>
                 )}
@@ -322,6 +372,10 @@ export function KycInvite() {
 
             {tab === 'new' && (
               <form className="app-form" onSubmit={(e) => void addNewContact(e)} noValidate>
+                <p className="type-caption" style={{ margin: 0 }}>
+                  Only add people who have agreed to be contacted about Know Your Church. Their details
+                  are kept 12 months; if they attend, they get a G-Squad record at TECi Stage 1.
+                </p>
                 <div className="tec-fields">
                   <TextField
                     id="new-name"
@@ -417,12 +471,14 @@ export function KycInvite() {
                     </div>
                   ),
                   warning: p.duplicate ? (
-                    <Chip tone={p.duplicate.has_active_assignment ? 'warn' : 'info'}>
-                      {p.duplicate.has_active_assignment
-                        ? 'Already serving'
+                    <Chip tone={p.duplicate.in_unit || p.duplicate.has_active_assignment ? 'warn' : 'info'}>
+                      {p.duplicate.in_unit
+                        ? `Already serving in a unit (${p.duplicate.name})`
+                        : p.duplicate.has_active_assignment
+                        ? `Already serving (${p.duplicate.name})`
                         : p.duplicate.teci_stage_no
-                        ? `In TECi Stage ${p.duplicate.teci_stage_no}`
-                        : 'Already in system'}
+                        ? `In TECi Stage ${p.duplicate.teci_stage_no} (${p.duplicate.name})`
+                        : `Already on record (${p.duplicate.name})`}
                     </Chip>
                   ) : null,
                   remove: (
@@ -445,12 +501,12 @@ export function KycInvite() {
               )}
 
               {send.isSuccess && (
-                <Notice tone="ok" title="Invites sent">
-                  {send.data.results.filter((r) => r.status === 'sent').length} of{' '}
-                  {send.data.results.length} sent successfully.{' '}
-                  {send.data.results.some((r) => r.status !== 'sent') && (
-                    <span>Some messages failed — see the history below for details.</span>
-                  )}
+                <Notice tone="ok" title="Invites saved">
+                  {send.data.results.filter((r) => r.status === 'sent').length} of {send.data.results.length} sent.{' '}
+                  {send.data.results.some((r) => r.status === 'held') &&
+                    `${send.data.results.filter((r) => r.status === 'held').length} held back (test mode). `}
+                  {send.data.results.some((r) => r.status === 'failed' || r.status === 'partial' || r.status === 'refused') &&
+                    'Some did not go: see the history below, where each can be resent once.'}
                 </Notice>
               )}
 
@@ -486,6 +542,7 @@ export function KycInvite() {
                   { key: 'channels', label: 'Channels' },
                   { key: 'status',   label: 'Status' },
                   { key: 'sent',     label: 'Sent' },
+                  { key: 'attended', label: 'Attended' },
                 ]}
                 rows={(invitations.data ?? []).map((inv) => ({
                   id: inv.id,
@@ -501,24 +558,190 @@ export function KycInvite() {
                   ),
                   channels: channelLabel(inv.channels),
                   status: (
-                    <Chip
-                      tone={
-                        inv.status === 'sent'    ? 'ok'
-                        : inv.status === 'partial' ? 'warn'
-                        : inv.status === 'failed'  ? 'danger'
-                        : undefined
-                      }
-                    >
-                      {inv.status.charAt(0).toUpperCase() + inv.status.slice(1)}
-                    </Chip>
+                    <StatusCell inv={inv} busy={resend.isPending} onResend={() => resend.mutate(inv.id)} />
                   ),
                   sent: inv.sent_at ? shortDate(inv.sent_at.slice(0, 10)) : '–',
+                  attended: (
+                    <AttendedCell
+                      inv={inv}
+                      started={sessionStarted}
+                      canRecord={isTeci}
+                      busy={attended.isPending}
+                      note={attendNote[inv.id]}
+                      onMark={() => {
+                        const names = splitName(inv.invitee_name);
+                        // First ask the database: it records an existing person straight away,
+                        // or names a possible match to confirm, or asks for the new person's name.
+                        // No names on this first call: a new contact with no match comes back
+                        // asking for their name, so the coordinator checks it before anyone is added.
+                        attended.mutate({ invitationId: inv.id }, {
+                          onSuccess: (r) => {
+                            if (r.outcome === 'confirm' && r.name) {
+                              setConfirmFor({ id: inv.id, personId: r.person_id, name: r.name, invitee: inv.invitee_name });
+                            } else {
+                              setAttendNote((n) => ({ ...n, [inv.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' }));
+                            }
+                          },
+                          onError: () => {
+                            // A new contact with no match needs their name checked first.
+                            if (!inv.person_id) setAttendFor({ id: inv.id, ...names });
+                          },
+                        });
+                      }}
+                    />
+                  ),
                 }))}
               />
+            )}
+            {resend.data && resend.data.status !== 'sent' && resend.data.message && (
+              <Notice tone="warn" title="Resend">{resend.data.message}</Notice>
+            )}
+            {attended.isError && !attendFor && <Notice tone="danger" title="Attendance not recorded">{friendlyError(attended.error)}</Notice>}
+            {confirmFor && (
+              <Notice tone="warn" title="Is this the same person?">
+                <p style={{ margin: 0 }}>
+                  {confirmFor.invitee}&rsquo;s contact details match <strong>{confirmFor.name}</strong>, who is
+                  already on record. If it is the same person, their record is used (no duplicate).
+                </p>
+                <div className="app-inline-row" style={{ marginTop: 'var(--space-2)' }}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={attended.isPending}
+                    onClick={() => {
+                      const c = confirmFor;
+                      attended.mutate({ invitationId: c.id, confirmPerson: c.personId }, {
+                        onSuccess: (r) => {
+                          setAttendNote((n) => ({ ...n, [c.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' }));
+                          setConfirmFor(null);
+                        },
+                      });
+                    }}
+                  >
+                    Yes, same person
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setAttendFor({ id: confirmFor.id, ...splitName(confirmFor.invitee), addNew: true });
+                      setConfirmFor(null);
+                    }}
+                  >
+                    No, add them as a new person
+                  </Button>
+                </div>
+              </Notice>
+            )}
+            {attendFor && (
+              <form
+                className="app-form"
+                noValidate
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = attendFor;
+                  attended.mutate({ invitationId: f.id, firstName: f.firstName, surname: f.surname, addNew: f.addNew }, {
+                    onSuccess: (r) => {
+                      setAttendNote((n) => ({ ...n, [f.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' }));
+                      setAttendFor(null);
+                    },
+                  });
+                }}
+              >
+                <p className="type-caption" style={{ margin: 0 }}>
+                  New to the system: check their name before they are added at TECi Stage 1. If their
+                  email or phone matches someone already on record, they are linked instead.
+                </p>
+                <div className="tec-fields">
+                  <TextField id="att-first" label="First name" required maxLength={60} value={attendFor.firstName}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setAttendFor({ ...attendFor, firstName: e.target.value })} />
+                  <TextField id="att-surname" label="Surname" required maxLength={60} value={attendFor.surname}
+                    onChange={(e: ChangeEvent<HTMLInputElement>) => setAttendFor({ ...attendFor, surname: e.target.value })} />
+                </div>
+                <div className="app-inline-row">
+                  <Button type="submit" variant="primary" disabled={attended.isPending || !attendFor.firstName.trim() || !attendFor.surname.trim()}>
+                    Record attendance
+                  </Button>
+                  <Button type="button" variant="quiet" onClick={() => setAttendFor(null)}>Cancel</Button>
+                </div>
+              </form>
             )}
           </Card>
         </>
       )}
     </>
+  );
+}
+
+// Status in words, with the one resend where it is still allowed.
+function StatusCell({ inv, busy, onResend }: { inv: KycInvitation; busy: boolean; onResend: () => void }) {
+  const tone = inv.status === 'sent' ? 'ok' : inv.status === 'partial' ? 'warn' : inv.status === 'failed' ? 'danger' : 'neutral';
+  const label: Record<string, string> = { pending: 'Not sent yet', sending: 'Sending…', sent: 'Sent', partial: 'Partly sent', failed: 'Failed' };
+  const r = resendState(inv);
+  return (
+    <div className="app-inline-row">
+      <Chip tone={tone}>{label[inv.status] ?? inv.status}</Chip>
+      {r === 'can_resend' && (
+        <Button variant="secondary" size="sm" disabled={busy} onClick={onResend}>
+          Resend once
+        </Button>
+      )}
+      {r === 'used' && <span className="type-caption">Resent already</span>}
+    </div>
+  );
+}
+
+// Attendance: a button once the session has started; then what was recorded.
+function AttendedCell({ inv, started, canRecord, busy, note, onMark }: { inv: KycInvitation; started: boolean; canRecord: boolean; busy: boolean; note?: string; onMark: () => void }) {
+  if (inv.attended_at) return <Chip tone="ok">{note ?? 'Attended'}</Chip>;
+  if (!started) return <span className="type-caption">After the session</span>;
+  if (inv.status !== 'sent' && inv.status !== 'partial') return <span className="type-caption">Not sent</span>;
+  if (!canRecord) return <span className="type-caption">TECi Coordinator records</span>;
+  return (
+    <Button variant="quiet" size="sm" disabled={busy} onClick={onMark} aria-label={`Mark ${inv.invitee_name} as attended`}>
+      Mark attended
+    </Button>
+  );
+}
+
+// The Resident Pastor's switch for real sending (Paul's go-live checklist first), and the
+// WhatsApp numbers that may receive test messages before then (review 52, M03).
+function LiveSwitch({ live, testPhones, busy, onChange, error }: {
+  live: boolean; testPhones: string[]; busy: boolean;
+  onChange: (patch: { live?: boolean; test_phones?: string[] }) => void; error: unknown;
+}) {
+  const [phones, setPhones] = useState(testPhones.join(', '));
+  const list = phones.split(',').map((p) => p.trim()).filter(Boolean).slice(0, 10);
+  return (
+    <Card title="KYC sending">
+      <p style={{ margin: 0 }}>
+        {live
+          ? 'On: invitations go to everyone invited.'
+          : 'Test mode: only leaders’ own sign-in emails and the test WhatsApp numbers below receive messages.'}
+      </p>
+      <p className="type-caption" style={{ margin: 0 }}>
+        Switch on only when the go-live checklist is done: privacy notice given, Meta (WhatsApp)
+        and Resend data processing terms filed, and the DPIA updated for invitee contacts. Every
+        change is recorded in the audit log.
+      </p>
+      <div>
+        <Button variant={live ? 'secondary' : 'primary'} disabled={busy} onClick={() => onChange({ live: !live })}>
+          {live ? 'Switch to test mode' : 'Switch KYC sending on'}
+        </Button>
+      </div>
+      <TextField
+        id="kyc-test-phones"
+        label="Test WhatsApp numbers"
+        hint="Up to 10, separated by commas (leaders' own phones, for trying the app)"
+        value={phones}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => setPhones(e.target.value)}
+      />
+      <div>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => onChange({ test_phones: list })}>
+          Save test numbers
+        </Button>
+      </div>
+      {error ? <Notice tone="danger">{friendlyError(error)}</Notice> : null}
+    </Card>
   );
 }
