@@ -2046,4 +2046,4 @@ Nothing above Info. No database change.
 
 **Checks:** `npm run db:test` on local Postgres: **1550 of 1550 checks pass** (unchanged by this review). R01 and R02 shown by hand on `gsquad_test` inside rolled-back transactions (R02 after adding the Coordinator's Maturity Purpose Head role, which the test block removes before migration 52's checks). Cross-church member, INSERT path and Operations Lead refusals also tried by hand. `npm run check` not re-run.
 
-**Fixes (same branch, before migration 52 was applied anywhere):** R01, R02, R04, R05 built into migration 52 and the screen; R03 accepted pending Paul's decision. `npm run db:test`: **1555 of 1555 checks passed**. `npm run check` passes (296 unit tests).
+**Fixes (same branch, before migration 52 was applied anywhere):** R01, R02, R04, R05 built into migration 52 and the screen; R03 accepted pending Paul's decision. `npm run db:test`: **1555 of 1555 checks passed**. `npm run check` passes (295 unit tests).
