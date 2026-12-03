@@ -7,6 +7,7 @@ import { hasRole, useMe } from '../auth/useMe';
 import { DASHBOARD_ROLES } from '../data/dashboards';
 import { ChurchDashboard } from './dashboard/ChurchDashboard';
 import { LoadingState } from '../components/LoadingState';
+import { AbsenceCard } from './dashboard/AbsenceCard';
 
 const { SectionHeading, Card, Notice, ValuesStrip } = TEC;
 
@@ -37,6 +38,8 @@ function Welcome() {
       <Notice tone="info" title="Early build">
         This is the first build of the app. Screens are added slice by slice; the sidebar shows what is coming.
       </Notice>
+      {/* Migration 50: time off is for every leader, dashboard or not. */}
+      <AbsenceCard />
       <Card title="Our core values">
         <ValuesStrip />
       </Card>

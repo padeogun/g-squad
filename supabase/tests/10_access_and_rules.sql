@@ -6328,6 +6328,239 @@ update public.app_feedback set created_at = now() - interval '13 months' where b
 select test.ok((select app.app_feedback_retention() = 1), 'R: feedback older than 12 months is deleted');
 select test.ok(not exists (select 1 from public.app_feedback where body = 'Suggestion number 1'), 'R: ... and is gone');
 
+-- ---------- Absence (time off) and proxies (migration 50) -------------------------------
+-- T: leaders book time off for their own lead to decide; a proxy is named; while an approved
+-- absence runs the proxy makes the absent leader's decisions, and only decisions.
+reset role; select test.login('');
+do $$
+declare a uuid := test.id('churchA'); v uuid; u text;
+begin
+  -- A second team in Purpose One, and fresh leaders for these checks.
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('P1'), 'Absence test team') returning id into v;
+  insert into test.ids values ('AbsT', v);
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('P1'), 'Absence test team two') returning id into v;
+  insert into test.ids values ('AbsT2', v);
+  foreach u in array array['abs_tl','abs_dep','abs_ph','abs_proxy','abs_tl2'] loop
+    v := gen_random_uuid();
+    insert into auth.users (id, email) values (v, u || '@example.org');
+    insert into public.app_users (id, church_id, display_name) values (v, a, initcap(u));
+    insert into test.ids values (u, v);
+  end loop;
+  insert into public.role_assignments (church_id, user_id, role, purpose_id, unit_id) values
+    (a, test.id('abs_tl'), 'unit_lead', null, test.id('AbsT')),
+    (a, test.id('abs_dep'), 'deputy_unit_lead', null, test.id('AbsT')),
+    (a, test.id('abs_ph'), 'purpose_head', test.id('P1'), null),
+    (a, test.id('abs_proxy'), 'newsletter_editor', null, null),
+    (a, test.id('abs_tl2'), 'unit_lead', null, test.id('AbsT2'));
+  -- abs_tl has a member record, so approved time off becomes a holiday.
+  insert into public.people (church_id, first_name, surname, date_joined) values (a, 'Abs', 'Teamlead', current_date - 100) returning id into v;
+  insert into test.ids values ('p_abs_tl', v);
+  update public.app_users set person_id = v where id = test.id('abs_tl');
+end $$;
+
+-- Routes: deputy -> Team Lead; Team Lead -> Purpose Head; Purpose Head -> Resident Pastor;
+-- a role with no team -> G-Squad Coordinator.
+select test.login('abs_dep'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 10, app.london_today() + 12, %L)', test.id('abs_proxy')),
+                  'T: a Deputy Team Lead books time off');
+select test.ok((select approver_role = 'unit_lead' and status = 'pending' from public.absences where user_id = test.id('abs_dep')),
+               'T: ... for their Team Lead to decide');
+select test.throws(format('select public.request_absence(app.london_today() + 11, app.london_today() + 14, %L)', test.id('abs_proxy')),
+                   'T: the same days cannot be booked twice');
+select test.throws(format('select public.request_absence(app.london_today() - 1, app.london_today() + 1, %L)', test.id('abs_proxy')),
+                   'T: time off cannot start in the past');
+select test.throws(format('select public.request_absence(app.london_today() + 30, app.london_today() + 31, %L)', test.id('abs_dep')),
+                   'T: a leader cannot be their own proxy');
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('abs_dep')),
+                   'T: nobody decides their own time off');
+select test.throws($q$insert into public.absences (user_id, starts_on, ends_on, proxy_user_id, approver_role) values (auth.uid(), current_date + 50, current_date + 51, auth.uid(), 'none')$q$,
+                   'T: time off is booked only through the booking function');
+reset role;
+select test.login('abs_ph'); set role authenticated;
+select test.ok((select not app.can_decide_absence((select id from public.absences where user_id = test.id('abs_dep')))),
+               'T: the Purpose Head does not decide a deputy''s time off');
+reset role;
+select test.login('abs_tl'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('abs_dep')),
+                  'T: the Team Lead approves their deputy''s time off');
+select test.lives(format('select public.request_absence(app.london_today() + 20, app.london_today() + 22, %L)', test.id('abs_dep')),
+                  'T: a Team Lead books time off (deputy as proxy)');
+select test.ok((select approver_role = 'purpose_head' and approver_purpose_ids = array[test.id('P1')] from public.absences where user_id = test.id('abs_tl')),
+               'T: ... for the Purpose Head of their team''s purpose');
+reset role;
+select test.login('abs_dep'); set role authenticated;
+select test.ok((select not app.can_decide_absence((select id from public.absences where user_id = test.id('abs_tl')))),
+               'T: a deputy does not decide their Team Lead''s time off');
+reset role;
+select test.login('abs_ph'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('abs_tl')),
+                  'T: the Purpose Head approves it');
+reset role; select test.login('');
+select test.ok((select h.starts_on = app.london_today() + 20 from public.absences a join public.holidays h on h.id = a.holiday_id
+                where a.user_id = test.id('abs_tl')), 'T: approved time off becomes a holiday, keeping them off the rota');
+select test.login('abs_tl'); set role authenticated;
+select test.lives(format('select public.cancel_absence((select id from public.absences where user_id = %L))', test.id('abs_tl')),
+                  'T: a leader cancels their own time off');
+reset role; select test.login('');
+select test.ok(not exists (select 1 from public.holidays where person_id = test.id('p_abs_tl')), 'T: ... and its holiday goes');
+select test.login('abs_proxy'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 40, app.london_today() + 41, %L)', test.id('abs_ph')),
+                  'T: a newsletter editor books time off');
+select test.ok((select approver_role = 'gsquad_coordinator' from public.absences where user_id = test.id('abs_proxy')),
+               'T: ... for the G-Squad Coordinator to decide');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 60, app.london_today() + 62, %L)', test.id('ops')),
+                  'T: the Resident Pastor books time off');
+select test.ok((select status = 'approved' and approver_role = 'none' from public.absences where user_id = test.id('rp')),
+               'T: ... recorded at once, with no one to approve');
+reset role;
+
+-- Acting: the Purpose Head is away today with abs_proxy as proxy.
+select test.login('abs_ph'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today(), app.london_today() + 3, %L)', test.id('abs_proxy')),
+                  'T: a Purpose Head books time off from today');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('abs_ph'), 'pending'),
+                  'T: the Resident Pastor approves it');
+reset role;
+select test.login('abs_tl2'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 5, app.london_today() + 6, %L)', test.id('abs_tl')),
+                  'T: another Team Lead in that purpose books time off');
+reset role;
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select count(*) = 1 from public.my_acting_for()), 'T: the proxy sees whom they are covering');
+select test.ok((select app.is_project_approver_acting('unit', test.id('AbsT')) and not app.is_project_approver('unit', test.id('AbsT'))),
+               'T: the proxy decides the purpose''s unit projects while covering');
+select test.ok((select not app.is_purpose_head_of_unit(test.id('AbsT'))),
+               'T: ... but gains no reading rights (one-to-ones, faith and safeguarding checks are unchanged)');
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('abs_tl2')),
+                   'P02: a proxy does not decide time off (that waits for the lead or the Resident Pastor)');
+-- P01: never the proxy's own work. abs_proxy owns a unit project in the purpose they cover.
+reset role; select test.login('');
+insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, owner_user_id)
+values (test.id('churchA'), 'unit', test.id('AbsT2'), 'Proxy''s own project', now() + interval '60 days', now() + interval '60 days 2 hours', 'submitted', test.id('abs_proxy')),
+       (test.id('churchA'), 'unit', test.id('AbsT2'), 'Someone else''s project', now() + interval '61 days', now() + interval '61 days 2 hours', 'submitted', test.id('abs_tl2'));
+insert into test.ids select 'prj_proxy_own', id from public.projects where name = 'Proxy''s own project';
+insert into test.ids select 'prj_other', id from public.projects where name = 'Someone else''s project';
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select not app.can_approve_project_acting(test.id('prj_proxy_own'))), 'P01: a proxy cannot approve their own project');
+select test.ok((select app.can_approve_project_acting(test.id('prj_other'))), 'P01: ... but can approve another leader''s in the purpose they cover');
+select test.ok((select (public.project_readiness(test.id('prj_other'))->>'approving_as_proxy')::boolean
+                       and not (public.project_readiness(test.id('prj_other'))->>'sees_safeguarding')::boolean),
+               'P09: the screen knows it is a proxy decision, without the safeguarding notes');
+reset role; select test.login('');
+insert into public.event_safeguarding (project_id, church_id, notes) values (test.id('prj_other'), test.id('churchA'), 'Children present; two adults per room');
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select not app.can_approve_project_acting(test.id('prj_other'))),
+               'P09: an event with safeguarding notes waits for its real approver');
+reset role;
+reset role;
+select test.login('abs_ph'); set role authenticated;
+select test.lives(format('select public.cancel_absence((select id from public.absences where user_id = %L and status = %L))', test.id('abs_ph'), 'approved'),
+                  'T: the Purpose Head comes back early (cancels)');
+reset role;
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select not app.is_project_approver_acting('unit', test.id('AbsT'))), 'T: the proxy''s acting rights end with the absence');
+reset role;
+
+-- P04 and P05: a hand-over ends when the absent leader's account is switched off, and the
+-- Resident Pastor can end approved time off early.
+select test.login('abs_ph'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 1, app.london_today() + 3, %L)', test.id('abs_proxy')),
+                  'T: the Purpose Head books more time off');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('abs_ph'), 'pending'),
+                  'T: ... approved');
+reset role; select test.login('');
+update public.absences set starts_on = app.london_today() where user_id = test.id('abs_ph') and status = 'approved';
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select count(*) = 1 from public.my_acting_for()), 'P04: the proxy covers while the account is on');
+reset role; select test.login('');
+update public.app_users set is_active = false where id = test.id('abs_ph');
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select count(*) = 0 from public.my_acting_for() ) and not app.acting_has_role('purpose_head'),
+               'P04: switching off the absent leader''s account ends the hand-over');
+reset role; select test.login('');
+update public.app_users set is_active = true where id = test.id('abs_ph');
+select test.login('ul_b'); set role authenticated;
+select test.throws(format('select public.revoke_absence((select id from public.absences where user_id = %L and status = %L))', test.id('abs_ph'), 'approved'),
+                   'P05: another leader cannot end someone''s time off');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.revoke_absence((select id from public.absences where user_id = %L and status = %L))', test.id('abs_ph'), 'approved'),
+                  'P05: the Resident Pastor can end approved time off early');
+reset role;
+select test.login('abs_proxy'); set role authenticated;
+select test.ok((select not app.acting_has_role('purpose_head')), 'P05: ... and the hand-over ends');
+reset role;
+
+-- P03: only the roles held when approved pass over; a changed route is refused.
+select test.login('abs_tl2'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 70, app.london_today() + 71, %L)', test.id('abs_proxy')),
+                  'T: a Team Lead books time off');
+reset role; select test.login('');
+insert into public.role_assignments (church_id, user_id, role, purpose_id) values (test.id('churchA'), test.id('abs_tl2'), 'purpose_head', test.id('P2'));
+select test.login('abs_ph'); set role authenticated;
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('abs_tl2'), 'pending'),
+                   'P03: a booking whose route changed (now a Purpose Head) is not approved');
+reset role; select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('abs_tl2') and role = 'purpose_head';
+
+-- P08: the proxy must hold a role; the Resident Pastor's proxy a senior one.
+select test.login('abs_tl'); set role authenticated;
+select test.throws(format('select public.request_absence(app.london_today() + 80, app.london_today() + 81, %L)', test.id('nobody')),
+                   'P08: a leader without a role cannot be a proxy');
+select test.throws(format('select public.request_absence(app.london_today() + 80, app.london_today() + 180, %L)', test.id('abs_dep')),
+                   'P08: at most 91 days at a time');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.throws(format('select public.request_absence(app.london_today() + 90, app.london_today() + 91, %L)', test.id('abs_proxy')),
+                   'P08: the Resident Pastor''s proxy must hold a senior role');
+reset role;
+
+-- P06: a proxy for the G-Squad Coordinator approves a serving request (not only declines).
+select test.login('coord'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today(), app.london_today() + 2, %L)', test.id('abs_proxy')),
+                  'P06: the G-Squad Coordinator books time off from today');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('coord'), 'pending'),
+                  'P06: ... approved');
+reset role; select test.login('');
+insert into public.people (church_id, first_name, surname, date_joined) values (test.id('churchA'), 'Serve', 'Request', current_date - 10);
+insert into public.unit_memberships (church_id, person_id, unit_id, status)
+select test.id('churchA'), id, test.id('AbsT'), 'pending_approval' from public.people where first_name = 'Serve' and surname = 'Request';
+-- Test set-up only: make it a waiting request (the guard would approve a first team at once).
+set session_replication_role = replica;
+update public.unit_memberships m set status = 'pending_approval' from public.people p where p.id = m.person_id and p.first_name = 'Serve';
+set session_replication_role = origin;
+insert into test.ids select 'serve_req', m.id from public.unit_memberships m join public.people p on p.id = m.person_id where p.first_name = 'Serve';
+select test.login('abs_proxy'); set role authenticated;
+select test.lives(format('select public.decide_serving_approval(%L, %L, true)', 'team', test.id('serve_req')),
+                  'P06: the proxy approves the request');
+reset role; select test.login('');
+select test.ok((select m.status = 'active' from public.unit_memberships m join public.people p on p.id = m.person_id where p.first_name = 'Serve'),
+               'P06: ... and it is approved');
+select test.ok(exists (select 1 from public.audit_log where action = 'acting_decision' and table_name = 'unit_memberships'),
+               'P07: a decision made as a proxy is logged as such');
+update public.absences set status = 'cancelled' where user_id = test.id('coord');
+
+-- Everyone sees all; another church sees none; signed-out visitors nothing.
+select test.login('ul_b'); set role authenticated;
+select test.ok((select count(*) >= 4 from public.absence_list(app.london_today() - 1)), 'T: any leader sees everyone''s time off');
+select test.ok((select bool_and(not can_decide) from public.absence_list(app.london_today() - 1)), 'T: ... but decides none of it');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.ok((select count(*) = 0 from public.absence_list(app.london_today() - 1)), 'T: another church sees none of it');
+reset role;
+select test.login('anon'); set role anon;
+select test.throws($q$select count(*) from public.absences$q$, 'T: signed-out visitors see nothing');
+select test.throws($q$select * from public.absence_counts()$q$, 'T: ... nor the counts');
+reset role; select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

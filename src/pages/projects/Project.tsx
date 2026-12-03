@@ -71,6 +71,8 @@ function ProjectPage({ p }: { p: ProjectRow }) {
   const r: Readiness | undefined = ready.data;
   const canManage = !!r?.can_manage;
   const canApprove = !!r?.can_approve;
+  // Migration 50: deciding only as a proxy for an absent leader; safeguarding notes stay hidden.
+  const approvingAsProxy = !!r?.approving_as_proxy;
   const isEvent = !!plan.data;
   // Migration 36: a maturity event (its type is marked, or its primary aim is Discipleship &
   // Maturity) counts towards members' maturity habits; the database decides the same way.
@@ -130,7 +132,7 @@ function ProjectPage({ p }: { p: ProjectRow }) {
           {p.is_event && !p.is_sunday_service && <FocusAreasCard p={p} canManage={canManage} />}
           {plan.isPending && <p>Loading the event plan…</p>}
           {plan.error && <Notice tone="danger">{friendlyError(plan.error)}</Notice>}
-          {plan.data && <EventPlanCard plan={plan.data} projectId={p.id} canManage={canManage} canApprove={canApprove} status={p.status} />}
+          {plan.data && <EventPlanCard plan={plan.data} projectId={p.id} canManage={canManage} canApprove={canApprove} seesSafeguarding={r?.sees_safeguarding ?? !approvingAsProxy} status={p.status} />}
           {/* A goal-based project has milestones, not an event plan (migration 37). */}
           {plan.data === null && !p.is_goal && <StartPlan projectId={p.id} status={p.status} canManage={canManage} onDone={refresh} />}
           {/* Migration 36: check-in at the event, and its planning committee. */}

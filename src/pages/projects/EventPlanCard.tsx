@@ -35,12 +35,15 @@ export function EventPlanCard({
   projectId,
   canManage,
   canApprove,
+  seesSafeguarding = true,
   status,
 }: {
   plan: EventPlan;
   projectId: string;
   canManage: boolean;
   canApprove: boolean;
+  // False when the approver is only a proxy (migration 50): they decide, but do not read these notes.
+  seesSafeguarding?: boolean;
   status: ProjectStatus;
 }) {
   const actions = useActions(projectId);
@@ -79,7 +82,7 @@ export function EventPlanCard({
                 <div id={`plan-sec-${s.no}`} className="app-plan-body">
                   <SectionForm key={plan.updated_at} section={s} plan={plan} projectId={projectId} canManage={canManage} />
                   {s.no === 5 && <BudgetDecision plan={plan} projectId={projectId} canManage={canManage} />}
-                  {s.no === 8 && <SafeguardingPanel projectId={projectId} canManage={canManage} canApprove={canApprove} />}
+                  {s.no === 8 && <SafeguardingPanel projectId={projectId} canManage={canManage} canApprove={canApprove && seesSafeguarding} />}
                   <ActionPoints section={s.no} projectId={projectId} canManage={canManage} items={(actions.data ?? []).filter((a) => a.section_no === s.no)} />
                 </div>
               )}

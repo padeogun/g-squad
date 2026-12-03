@@ -101,6 +101,10 @@ export interface Readiness {
   milestones?: { named: number; open: number } | null;
   can_manage: boolean;
   can_approve: boolean;
+  // Migration 50: true when the caller decides only as a proxy for an absent leader.
+  approving_as_proxy?: boolean;
+  // Migration 50 (review 53, P09): whether the caller may read the safeguarding notes.
+  sees_safeguarding?: boolean;
   // The caller would approve a project they own (allowed for the Operations Lead; flagged).
   self_approval: boolean;
 }

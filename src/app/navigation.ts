@@ -35,6 +35,8 @@ export const NAV: NavGroup[] = [
         roles: ['resident_pastor', 'purpose_head', 'gsquad_coordinator', 'unit_lead', 'deputy_unit_lead', 'operations_lead'],
       },
       { label: 'My Unit', path: '/my-unit', slice: 1, built: true },
+      // Migration 50: every leader books time off and sees who is away.
+      { label: 'Time off', path: '/absences', slice: 1, built: true },
       // Migration 35: counts only, for the roles that read the monthly report.
       {
         label: 'Maturity report',

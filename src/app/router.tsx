@@ -43,6 +43,7 @@ import { AuthConfirm } from '../pages/AuthConfirm';
 import { ImportAttendance } from '../pages/sunday/ImportAttendance';
 import { BackupRestore } from '../pages/admin/BackupRestore';
 import { KycInvite } from '../pages/teci/KycInvite';
+import { Absences } from '../pages/people/Absences';
 import { Feedback } from '../pages/admin/Feedback';
 
 export const router = createBrowserRouter([
@@ -94,6 +95,8 @@ export const router = createBrowserRouter([
           { path: '/admin/backup', element: <BackupRestore /> },
           // Migration 46: KYC session invites (TECi Coordinator / Operations Lead).
           { path: '/teci/invite', element: <KycInvite /> },
+          // Migration 50: time off for leaders, with proxies.
+          { path: '/absences', element: <Absences /> },
           // Migration 46: in-app feedback review (Ops Lead / Coordinator).
           { path: '/admin/feedback', element: <Feedback /> },
           ...PLACEHOLDER_ITEMS.map((i) => ({

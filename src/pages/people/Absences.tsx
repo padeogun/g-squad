@@ -1,0 +1,238 @@
+// -------------------------------------------------------------------------------------
+// Time off (/absences, migration 50). Every signed-in leader can:
+//   * book time off and name a proxy (a Team Lead's deputy is suggested first);
+//   * see who is away: purpose / team, person, period, proxy and status (all leaders see all);
+//   * decide time off waiting for them, or for a leader they are covering;
+//   * cancel their own time off.
+// The database decides every step (routes, who decides, acting as proxy); this screen only
+// shows what it allows. No reason is asked for: only dates (it could be health information).
+// -------------------------------------------------------------------------------------
+import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { TEC } from '../../design-system';
+import { friendlyError } from '../../data/errors';
+import { todayIso } from '../../data/sundays';
+import { LoadingState } from '../../components/LoadingState';
+import {
+  STATUS_WORDS,
+  isAwayOn,
+  periodLabel,
+  roleWords,
+  useAbsenceList,
+  useActingFor,
+  useCancelAbsence,
+  useRevokeAbsence,
+  useDecideAbsence,
+  useProxyOptions,
+  useRequestAbsence,
+  type AbsenceRow,
+} from '../../data/absences';
+
+const { SectionHeading, Card, Notice, Button, TextField, SelectField, DataTable, Chip, Segmented } = TEC;
+
+const VIEWS = ['Away now and coming up', 'Waiting for approval', 'Past 30 days'] as const;
+type View = (typeof VIEWS)[number];
+
+export function Absences() {
+  const list = useAbsenceList();
+  const acting = useActingFor();
+  const decide = useDecideAbsence();
+  const cancel = useCancelAbsence();
+  const revoke = useRevokeAbsence();
+  const [view, setView] = useState<View>(VIEWS[0]);
+  // Today in the browser, read once (render must not read the clock).
+  const [today] = useState(() => todayIso());
+
+  const rows = list.data ?? [];
+  const waitingForMe = rows.filter((a) => a.can_decide);
+  const mine = rows.filter((a) => a.mine && a.status !== 'cancelled');
+  const shown = useMemo(() => {
+    const all = list.data ?? [];
+    if (view === 'Waiting for approval') return all.filter((a) => a.status === 'pending');
+    if (view === 'Past 30 days') return all.filter((a) => a.ends_on < today && a.status === 'approved');
+    return all.filter((a) => a.ends_on >= today && a.status === 'approved');
+  }, [list.data, view, today]);
+
+  return (
+    <>
+      <SectionHeading eyebrow="People and Teams" title="Time off" rule>
+        Book time off for your own lead to approve, and name a proxy who covers your decisions
+        while you are away. Everyone in the leadership can see who is away.
+      </SectionHeading>
+
+      {(acting.data ?? []).map((a) => (
+        <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
+          Until {periodLabel(a.ends_on, a.ends_on)} you can make the decisions they would: time off, project and event
+          approvals, runs of show, goals and serving approvals. You do not see their restricted notes.
+        </Notice>
+      ))}
+
+      {waitingForMe.length > 0 && (
+        <Card title={`Waiting for your decision (${waitingForMe.length})`}>
+          <DataTable
+            columns={[
+              { key: 'who', label: 'Leader' },
+              { key: 'when', label: 'Period' },
+              { key: 'proxy', label: 'Proxy' },
+              { key: 'act', label: '' },
+            ]}
+            rows={waitingForMe.map((a) => ({
+              id: a.id,
+              who: <Who a={a} />,
+              when: periodLabel(a.starts_on, a.ends_on),
+              proxy: a.proxy_name ?? 'No proxy',
+              act: (
+                <div className="app-inline-row">
+                  <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, approve: true })}>
+                    Approve
+                  </Button>
+                  <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, approve: false })}>
+                    Decline
+                  </Button>
+                </div>
+              ),
+            }))}
+          />
+          {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
+        </Card>
+      )}
+
+      <BookTimeOff today={today} />
+
+      {mine.length > 0 && (
+        <Card title="My time off">
+          <DataTable
+            columns={[
+              { key: 'when', label: 'Period' },
+              { key: 'proxy', label: 'Proxy' },
+              { key: 'status', label: 'Status' },
+              { key: 'act', label: '' },
+            ]}
+            rows={mine.map((a) => ({
+              id: a.id,
+              when: periodLabel(a.starts_on, a.ends_on),
+              proxy: a.proxy_name ?? 'No proxy',
+              status: <StatusChip a={a} today={today} />,
+              act: a.can_cancel ? (
+                <Button size="sm" variant="quiet" disabled={cancel.isPending} onClick={() => cancel.mutate(a.id)}>
+                  Cancel
+                </Button>
+              ) : null,
+            }))}
+          />
+          {cancel.isError && <Notice tone="danger">{friendlyError(cancel.error)}</Notice>}
+        </Card>
+      )}
+
+      <Card title="Who is away">
+        <Segmented label="Show" options={[...VIEWS]} value={view} onChange={(v) => setView(v as View)} />
+        {list.isPending && <LoadingState />}
+        {list.isError && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
+        {list.data && shown.length === 0 && <p className="type-caption">Nobody to show.</p>}
+        {shown.length > 0 && (
+          <div className="app-table-scroll">
+            <DataTable
+              columns={[
+                { key: 'place', label: 'Purpose / Team' },
+                { key: 'who', label: 'Leader' },
+                { key: 'when', label: 'Period' },
+                { key: 'proxy', label: 'Proxy' },
+                { key: 'status', label: 'Status' },
+                { key: 'act', label: '' },
+              ]}
+              rows={shown.map((a) => ({
+                id: a.id,
+                place: [a.purposes, a.teams].filter(Boolean).join(' / ') || 'Church-wide',
+                who: <Who a={a} />,
+                when: periodLabel(a.starts_on, a.ends_on),
+                // The proxy's account may since have been deleted (the link is cleared).
+                proxy: !a.proxy_name ? 'No proxy' : a.i_am_proxy ? `${a.proxy_name} (you)` : a.proxy_name,
+                status: <StatusChip a={a} today={today} />,
+                // Review 53 (P05): end approved time off early, e.g. to take a hand-over back.
+                act: a.can_revoke ? (
+                  <Button size="sm" variant="quiet" disabled={revoke.isPending} onClick={() => revoke.mutate(a.id)}>
+                    End early
+                  </Button>
+                ) : null,
+              }))}
+            />
+          </div>
+        )}
+        {revoke.isError && <Notice tone="danger">{friendlyError(revoke.error)}</Notice>}
+      </Card>
+    </>
+  );
+}
+
+// The leader's name and roles.
+function Who({ a }: { a: AbsenceRow }) {
+  return (
+    <div>
+      <span>{a.person_name}</span>
+      {a.roles && <span className="type-caption" style={{ display: 'block' }}>{roleWords(a.roles)}</span>}
+    </div>
+  );
+}
+
+// Status in words (never colour alone); "Away now" while approved time off is running.
+function StatusChip({ a, today }: { a: AbsenceRow; today: string }) {
+  if (isAwayOn(a, today)) return <Chip tone="warn">Away now</Chip>;
+  const tone = a.status === 'approved' ? 'ok' : a.status === 'pending' ? 'info' : 'neutral';
+  return (
+    <Chip tone={tone}>
+      {STATUS_WORDS[a.status] ?? a.status}
+      {a.status === 'pending' ? ` (${a.decider})` : ''}
+    </Chip>
+  );
+}
+
+// Booking form: first day, last day and a proxy (the Team Lead's deputy suggested first).
+function BookTimeOff({ today }: { today: string }) {
+  const proxies = useProxyOptions();
+  const book = useRequestAbsence();
+  const [starts, setStarts] = useState('');
+  const [ends, setEnds] = useState('');
+  const [proxy, setProxy] = useState('');
+  const options = proxies.data ?? [];
+  // Default proxy: the Team Lead's deputy, when they have one (Paul, 3 Dec 2026).
+  const chosen = proxy || options.find((o) => o.is_my_deputy)?.user_id || '';
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!starts || !ends || !chosen) return;
+    book.mutate({ starts, ends, proxy: chosen }, { onSuccess: () => { setStarts(''); setEnds(''); setProxy(''); } });
+  }
+
+  return (
+    <Card title="Book time off">
+      <form className="app-form" onSubmit={submit} noValidate>
+        <div className="tec-fields">
+          <TextField id="abs-start" label="First day" type="date" min={today} required value={starts}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setStarts(e.target.value)} />
+          <TextField id="abs-end" label="Last day" type="date" min={starts || today} required value={ends}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setEnds(e.target.value)} />
+          <SelectField
+            id="abs-proxy"
+            label="Proxy while you are away"
+            hint="They make your decisions while you are away (not your restricted notes)"
+            value={chosen}
+            onChange={(e: ChangeEvent<HTMLSelectElement>) => setProxy(e.target.value)}
+            options={[
+              { value: '', label: 'Choose a leader' },
+              ...options.map((o) => ({ value: o.user_id, label: o.is_my_deputy ? `${o.display_name} (your deputy)` : o.display_name })),
+            ]}
+          />
+        </div>
+        <p className="type-caption" style={{ margin: 0 }}>
+          No reason is needed. Your own lead approves it; approved time off keeps you off the rota.
+        </p>
+        <div>
+          <Button type="submit" variant="primary" disabled={book.isPending || !starts || !ends || !chosen}>
+            {book.isPending ? 'Booking…' : 'Book time off'}
+          </Button>
+        </div>
+        {book.isError && <Notice tone="danger">{friendlyError(book.error)}</Notice>}
+        {book.isSuccess && <Notice tone="ok">Booked. It shows below as waiting until your lead decides.</Notice>}
+      </form>
+    </Card>
+  );
+}
