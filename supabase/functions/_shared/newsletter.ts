@@ -379,34 +379,10 @@ export async function batchKey(issueId: string, recipientIds: string[]): Promise
   return `gsquad-${issueId}-${hex}`;
 }
 
-// SECURITY REVIEW 18 (Y10): reads a request body up to `max` bytes and gives up beyond that,
-// instead of reading the whole body into memory first (both functions are open to anyone).
-// Returns null when the body is too large.
-export async function readLimited(req: Request, max: number): Promise<string | null> {
-  const declared = Number(req.headers.get('Content-Length') ?? '0');
-  if (Number.isFinite(declared) && declared > max) return null;
-  if (!req.body) return '';
-  const reader = req.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  const all = new Uint8Array(size);
-  let at = 0;
-  for (const c of chunks) {
-    all.set(c, at);
-    at += c.byteLength;
-  }
-  return new TextDecoder().decode(all);
-}
+// readLimited and validFrom live in ./http.ts (plain request helpers shared by every Edge
+// Function, with no Unicode escapes, so a function can be deployed without this whole file);
+// re-exported here so existing imports keep working unchanged.
+export { readLimited, validFrom } from './http.ts';
 
 // The one-click unsubscribe headers (RFC 8058) for a member's email.
 export function unsubscribeHeaders(functionsUrl: string, token: string): Record<string, string> {
@@ -419,11 +395,4 @@ export function unsubscribeHeaders(functionsUrl: string, token: string): Record<
 // Email link tokens: 32 to 256 URL-safe characters (as public.redeem_email_link checks).
 export function isToken(t: unknown): t is string {
   return typeof t === 'string' && t.length >= 32 && t.length <= 256 && /^[A-Za-z0-9_-]+$/.test(t);
-}
-
-// The "From" address must look like `Name <address@domain>` or a bare address.
-export function validFrom(v: string | undefined): string | null {
-  if (!v) return null;
-  const s = v.trim();
-  return /^([^<>\r\n]{1,80} )?<?[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+>?$/.test(s) ? s : null;
 }
