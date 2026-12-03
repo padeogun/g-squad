@@ -12,7 +12,7 @@ export type Database = {
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"category": string,"church_id": string,"created_at"?: string,"id"?: string,"page_path"?: string | null,"submitted_by": string
+                    "body": string,"category": string,"church_id"?: string,"created_at"?: string,"id"?: string,"page_path"?: string | null,"submitted_by"?: string
                   }
                   Update: {
                     "body"?: string,"category"?: string,"church_id"?: string,"created_at"?: string,"id"?: string,"page_path"?: string | null,"submitted_by"?: string
@@ -666,7 +666,7 @@ isOneToOne: false
                   }
                   ComputedFields: never
                   Insert: {
-                    "channels": (string)[],"church_id": string,"created_at"?: string,"created_by": string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name": string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id": string,"sent_at"?: string | null,"status"?: string
+                    "channels": (string)[],"church_id"?: string,"created_at"?: string,"created_by"?: string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name": string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id": string,"sent_at"?: string | null,"status"?: string
                   }
                   Update: {
                     "channels"?: (string)[],"church_id"?: string,"created_at"?: string,"created_by"?: string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name"?: string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id"?: string,"sent_at"?: string | null,"status"?: string

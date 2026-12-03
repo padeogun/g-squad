@@ -17,11 +17,10 @@
 //   WHATSAPP_PHONE_ID    Meta Cloud API phone number ID
 //   WHATSAPP_TEMPLATE_ID Optional: approved template name; plain text is used without it
 //   WHATSAPP_TEMPLATE_LANG Optional: BCP-47 language code for the template (default: en)
-//   APP_URL              Optional; the app's public URL
 //   ALLOWED_ORIGINS      Optional; comma-separated allowed browser origins
 // -------------------------------------------------------------------------------------
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { corsHeaders, defaultOrigins, parseOrigins, PRODUCTION_ORIGINS, validFrom } from '../invite-leader/logic.ts';
+import { corsHeaders, defaultOrigins, parseOrigins, validFrom } from '../invite-leader/logic.ts';
 import { readLimited } from '../_shared/newsletter.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
@@ -32,7 +31,6 @@ const FROM        = validFrom(Deno.env.get('KYC_FROM') ?? Deno.env.get('NEWSLETT
 const WA_TOKEN    = Deno.env.get('WHATSAPP_TOKEN') ?? '';
 const WA_PHONE_ID = Deno.env.get('WHATSAPP_PHONE_ID') ?? '';
 const ALLOWED     = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
-const APP_URL     = parseOrigins(Deno.env.get('APP_URL'), PRODUCTION_ORIGINS)[0];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
