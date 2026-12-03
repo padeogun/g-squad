@@ -15,7 +15,7 @@ export interface KycProject {
   name: string;
   starts_at: string | null;
   ends_at: string | null;
-  project_type_id: string | null;
+  type_id: string | null;
 }
 
 export interface KycInvitation {
@@ -51,10 +51,6 @@ export interface InviteeInput {
   channels: ('email' | 'whatsapp')[];
 }
 
-// Migration 46 adds new tables and columns not yet in database.types.ts.
-// Use this alias until `npm run db:types` is re-run after applying the migration.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const db = supabase as any;
 
 // ---- Additional types ------------------------------------------------------------
 
@@ -97,7 +93,7 @@ export const useKycProjects = () =>
     queryKey: ['kyc-projects'],
     queryFn: async () => {
       // First get all project type IDs marked as KYC.
-      const { data: types, error: typeErr } = await db
+      const { data: types, error: typeErr } = await supabase
         .from('project_types')
         .select('id')
         .eq('is_teci_kyc', true);
@@ -105,10 +101,10 @@ export const useKycProjects = () =>
       if (!types || types.length === 0) return [];
 
       const typeIds = (types as { id: string }[]).map((t) => t.id);
-      const { data, error } = await db
+      const { data, error } = await supabase
         .from('projects')
-        .select('id, name, starts_at, ends_at, project_type_id')
-        .in('project_type_id', typeIds)
+        .select('id, name, starts_at, ends_at, type_id')
+        .in('type_id', typeIds)
         .eq('is_sunday_service', false)
         .order('starts_at', { ascending: false });
       if (error) throw error;
@@ -122,7 +118,7 @@ export const useKycInvitations = (projectId: string | undefined) =>
     queryKey: ['kyc-invitations', projectId],
     enabled: !!projectId,
     queryFn: async () => {
-      const { data, error } = await db
+      const { data, error } = await supabase
         .from('kyc_invitations')
         .select('*')
         .eq('project_id', projectId!)
@@ -159,7 +155,7 @@ export const useSendKycInvites = () => {
         status:         'pending' as const,
       }));
 
-      const { data: inserted, error: insErr } = await db
+      const { data: inserted, error: insErr } = await supabase
         .from('kyc_invitations')
         .insert(rows)
         .select('id');

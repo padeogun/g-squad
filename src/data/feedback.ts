@@ -5,9 +5,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 
-// app_feedback not yet in database.types.ts (migration 46); cast until db:types is re-run.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const db = supabase as any;
 
 export type FeedbackCategory = 'bug' | 'suggestion' | 'question' | 'other';
 
@@ -27,7 +24,7 @@ export const useFeedbackList = () =>
   useQuery({
     queryKey: ['app-feedback'],
     queryFn: async () => {
-      const { data, error } = await db
+      const { data, error } = await supabase
         .from('app_feedback')
         .select('*')
         .order('created_at', { ascending: false });
@@ -48,7 +45,7 @@ export const useSubmitFeedback = () => {
       body: string;
       pagePath: string;
     }) => {
-      const { error } = await db.from('app_feedback').insert({
+      const { error } = await supabase.from('app_feedback').insert({
         category,
         body,
         page_path: pagePath,
