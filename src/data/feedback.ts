@@ -57,3 +57,9 @@ export const useSubmitFeedback = () => {
     },
   });
 };
+
+// The page address without record ids (a person's or event's id can sit in the path), so
+// feedback never carries a link to someone's record (review 51, K10).
+export function safePagePath(path: string): string {
+  return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ':id').slice(0, 200);
+}

@@ -662,14 +662,14 @@ isOneToOne: false
                   ]
                 },"kyc_invitations": {
                   Row: {
-                    "channels": (string)[],"church_id": string,"created_at": string,"created_by": string,"error_detail": string | null,"id": string,"invitee_email": string | null,"invitee_name": string,"invitee_phone": string | null,"person_id": string | null,"project_id": string,"sent_at": string | null,"status": string
+                    "attempts": number,"attended_at": string | null,"attended_by": string | null,"channels": (string)[],"channels_sent": (string)[],"church_id": string,"claimed_at": string | null,"created_at": string,"created_by": string,"error_detail": string | null,"id": string,"invitee_email": string | null,"invitee_name": string,"invitee_phone": string | null,"person_id": string | null,"project_id": string,"sent_at": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "channels": (string)[],"church_id"?: string,"created_at"?: string,"created_by"?: string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name": string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id": string,"sent_at"?: string | null,"status"?: string
+                    "attempts"?: number,"attended_at"?: string | null,"attended_by"?: string | null,"channels": (string)[],"channels_sent"?: (string)[],"church_id"?: string,"claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name": string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id": string,"sent_at"?: string | null,"status"?: string
                   }
                   Update: {
-                    "channels"?: (string)[],"church_id"?: string,"created_at"?: string,"created_by"?: string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name"?: string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id"?: string,"sent_at"?: string | null,"status"?: string
+                    "attempts"?: number,"attended_at"?: string | null,"attended_by"?: string | null,"channels"?: (string)[],"channels_sent"?: (string)[],"church_id"?: string,"claimed_at"?: string | null,"created_at"?: string,"created_by"?: string,"error_detail"?: string | null,"id"?: string,"invitee_email"?: string | null,"invitee_name"?: string,"invitee_phone"?: string | null,"person_id"?: string | null,"project_id"?: string,"sent_at"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {
@@ -696,6 +696,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"kyc_settings": {
+                  Row: {
+                    "church_id": string,"live": boolean,"switched_at": string | null,"switched_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"live"?: boolean,"switched_at"?: string | null,"switched_by"?: string | null
+                  }
+                  Update: {
+                    "church_id"?: string,"live"?: boolean,"switched_at"?: string | null,"switched_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "kyc_settings_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: true
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
     }
                   ]
                 },"leadership_notices": {
@@ -2218,8 +2238,14 @@ isOneToOne: false
 "import_service_attendance":
 { Args: { "p_rows": Json }; Returns: number
                            },
+"kyc_claim_send":
+{ Args: { "p_invitation_id": string }; Returns: Json
+                           },
 "kyc_duplicate_check":
 { Args: { "p_contacts": Json }; Returns: Json
+                           },
+"kyc_record_attended":
+{ Args: { "p_first_name"?: string,"p_invitation_id": string,"p_surname"?: string }; Returns: Json
                            },
 "leaders_carrying_too_much":
 { Args: Record<PropertyKey, never>; Returns: {

@@ -235,7 +235,7 @@ Deno.serve(async (req) => {
   // which the browser-side rules deliberately do not allow.
   const { data: inv, error: invErr } = await asCaller
     .from('kyc_invitations')
-    .select('id, church_id, project_id, invitee_name, invitee_email, invitee_phone, channels, status')
+    .select('id, church_id, project_id, invitee_name, invitee_email, invitee_phone, channels, channels_sent, status')
     .eq('id', invId)
     .maybeSingle();
   if (invErr || !inv) return json(404, { error: 'Invitation not found' }, cors);
@@ -245,6 +245,27 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  // Claim it in the database (migration 49) before sending anything. In one step this
+  // refuses a second send at the same time, enforces "one resend only", works out which
+  // channels are still to send (a resend repeats only what failed) and, until the Resident
+  // Pastor switches KYC sending on, keeps only leaders' own addresses and numbers.
+  const { data: claimData, error: claimErr } = await admin.rpc('kyc_claim_send', { p_invitation_id: invId });
+  if (claimErr) return json(500, { error: 'Could not start sending' }, cors);
+  const claim = (claimData ?? {}) as { ok?: boolean; reason?: string; channels?: string[]; held?: string[] };
+  if (!claim.ok) {
+    const why: Record<string, [number, string]> = {
+      already_sent:    [200, 'Already sent'],
+      in_progress:     [409, 'This invitation is being sent now'],
+      no_resends_left: [409, 'This invitation has already been resent once'],
+      test_mode:       [409, 'Not sent: KYC sending is in test mode until the Resident Pastor switches it on (only leaders\' own addresses and numbers receive messages)'],
+      nothing_to_send: [409, 'Nothing left to send'],
+      not_found:       [404, 'Invitation not found'],
+    };
+    const [code, message] = why[claim.reason ?? ''] ?? [409, 'Not sent'];
+    if (claim.reason === 'already_sent') return json(200, { already_sent: true }, cors);
+    return json(code, { error: message, reason: claim.reason }, cors);
+  }
+
   const { data: project } = await asCaller
     .from('projects')
     .select('name, starts_at')
@@ -253,8 +274,12 @@ Deno.serve(async (req) => {
 
   const projectName    = (project as { name?: string } | null)?.name ?? 'Know Your Church';
   const projectStartsAt: string | null = (project as { starts_at?: string } | null)?.starts_at ?? null;
-  const channels: string[] = Array.isArray(inv.channels) ? inv.channels : [];
+  // Only the channels the claim allowed; channels held back in test mode are not attempted.
+  const channels: string[] = Array.isArray(claim.channels) ? claim.channels : [];
+  const held: string[] = Array.isArray(claim.held) ? claim.held : [];
+  const alreadySent: string[] = Array.isArray(inv.channels_sent) ? inv.channels_sent : [];
   const errors: string[] = [];
+  const sentNow: string[] = [];
 
   if (channels.includes('email')) {
     const err = (!RESEND_KEY || !FROM)
@@ -262,7 +287,7 @@ Deno.serve(async (req) => {
       : !inv.invitee_email
       ? 'No email address on this invitation'
       : await sendEmail(inv.invitee_email, inv.invitee_name, projectName, projectStartsAt);
-    if (err) errors.push(`email: ${err}`);
+    if (err) errors.push(`email: ${err}`); else sentNow.push('email');
   }
 
   if (channels.includes('whatsapp')) {
@@ -271,17 +296,21 @@ Deno.serve(async (req) => {
       : !inv.invitee_phone
       ? 'No phone number on this invitation'
       : await sendWhatsApp(inv.invitee_phone, inv.invitee_name, projectName);
-    if (err) errors.push(`whatsapp: ${err}`);
+    if (err) errors.push(`whatsapp: ${err}`); else sentNow.push('whatsapp');
   }
+  for (const h of held) errors.push(`${h}: held back (test mode)`);
 
-  const failed = errors.length;
-  const total  = channels.length;
-  const status = failed === 0 ? 'sent' : failed === total ? 'failed' : 'partial';
+  // Overall state across all the invitation's channels, counting what went earlier.
+  const allSent = [...new Set([...alreadySent, ...sentNow])];
+  const wanted  = Array.isArray(inv.channels) ? inv.channels : [];
+  const status  = allSent.length === 0 ? 'failed' : wanted.every((c) => allSent.includes(c)) ? 'sent' : 'partial';
 
   await admin.from('kyc_invitations').update({
     status,
-    sent_at:      status !== 'failed' ? new Date().toISOString() : null,
-    error_detail: errors.length ? errors.join('; ').slice(0, 500) : null,
+    channels_sent: allSent,
+    claimed_at:    null,
+    sent_at:       sentNow.length ? new Date().toISOString() : undefined,
+    error_detail:  errors.length ? errors.join('; ').slice(0, 500) : null,
   }).eq('id', invId);
 
   if (status === 'failed') return json(502, { error: errors.join('; ') }, cors);

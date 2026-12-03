@@ -73,7 +73,8 @@ export const NAV: NavGroup[] = [
         path: '/teci/invite',
         slice: 3,
         built: true,
-        roles: ['teci_coordinator', 'operations_lead'] as const,
+        // The Resident Pastor sees only the switch for real sending (migration 49).
+        roles: ['teci_coordinator', 'operations_lead', 'resident_pastor'] as const,
       },
       // Team Leads hold them; the Purpose Head, Coordinator and Resident Pastor read them.
       {

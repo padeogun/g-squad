@@ -6172,6 +6172,108 @@ select test.throws($q$select count(*) from public.kyc_invitations$q$, 'K01: sign
 select test.throws($q$select public.kyc_duplicate_check('[]'::jsonb)$q$, 'K13: ... nor to the duplicate check');
 reset role; select test.login('');
 
+-- ---------- KYC sending rules, go-live switch, TECi Stage 1, feedback limits (migration 49)
+-- R: one resend only and only for failed channels; nothing to non-leaders until the Resident
+-- Pastor switches KYC sending on; attendance gives Stage 1 without lowering or duplicating.
+reset role; select test.login('');
+-- A future session (for "not started yet"), and four invitations at the Bible study (started).
+insert into public.projects (church_id, level, name, starts_at, ends_at, status, is_event, owner_user_id)
+values (test.id('churchA'), 'church', 'KYC session next month', now() + interval '30 days', now() + interval '30 days 2 hours', 'approved', true, test.id('ops'));
+insert into test.ids select 'kycFuture', id from public.projects where name = 'KYC session next month';
+insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_email, channels, created_by) values
+  (test.id('churchA'), test.id('evBible'), 'Leader Ops', 'ops@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('evBible'), 'Outside Person', 'outside@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('evBible'), 'Brand New', 'brandnew@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('kycFuture'), 'Too Early', 'early@example.org', array['email'], test.id('teci'));
+insert into test.ids select 'inv_' || split_part(invitee_email, '@', 1), id from public.kyc_invitations
+ where invitee_email in ('ops@example.org','outside@example.org','brandnew@example.org','early@example.org');
+
+-- Test mode (switch off): a leader's own address goes, anyone else's is held back unused.
+select test.ok((select (public.kyc_claim_send(test.id('inv_ops'))->>'ok')::boolean), 'R: in test mode a leader''s own address may be sent');
+select test.ok((select public.kyc_claim_send(test.id('inv_outside'))->>'reason' = 'test_mode'), 'R: ... another address is held back');
+select test.ok((select attempts = 0 and status = 'pending' from public.kyc_invitations where id = test.id('inv_outside')),
+               'R: ... and uses no attempt');
+select test.ok((select public.kyc_claim_send(test.id('inv_ops'))->>'reason' = 'in_progress'), 'R: a second call while sending is refused');
+-- The first send fails; one resend is allowed, then no more.
+update public.kyc_invitations set status = 'failed', claimed_at = null where id = test.id('inv_ops');
+select test.ok((select (public.kyc_claim_send(test.id('inv_ops'))->>'attempt')::int = 2), 'R: one resend is allowed');
+update public.kyc_invitations set status = 'failed', claimed_at = null where id = test.id('inv_ops');
+select test.ok((select public.kyc_claim_send(test.id('inv_ops'))->>'reason' = 'no_resends_left'), 'R: ... and no second resend');
+-- A partly sent invitation resends only what failed.
+update public.kyc_invitations set channels = array['email','whatsapp'], invitee_phone = '07700900222', channels_sent = array['whatsapp'],
+       status = 'partial', attempts = 1, claimed_at = null where id = test.id('inv_outside');
+update public.kyc_settings set live = true where church_id = test.id('churchA');
+select test.ok((select public.kyc_claim_send(test.id('inv_outside'))->'channels' = '["email"]'::jsonb),
+               'R: a resend sends only the channel that failed (switch on)');
+reset role;
+
+-- Only the Resident Pastor switches sending on.
+select test.login('ops'); set role authenticated;
+with u as (update public.kyc_settings set live = false returning 1)
+select test.ok((select count(*) = 0 from u), 'R: the Operations Lead cannot switch KYC sending');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives($q$update public.kyc_settings set live = false$q$, 'R: the Resident Pastor can');
+select test.ok((select switched_by = test.id('rp') from public.kyc_settings), 'R: ... and who did it is stamped');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.kyc_settings), 'R: a Team Lead does not see the switch');
+select test.throws(format('select public.kyc_record_attended(%L)', test.id('inv_brandnew')), 'R: ... nor records attendance');
+select test.throws(format('select public.kyc_claim_send(%L)', test.id('inv_brandnew')), 'R: the claim is for the sending function only');
+reset role;
+
+-- Attendance and TECi Stage 1.
+select test.login('teci'); set role authenticated;
+select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_early'), 'Too', 'Early'),
+                   'R: attendance waits until the session has started');
+select test.throws(format('select public.kyc_record_attended(%L)', test.id('inv_brandnew')),
+                   'R: a new contact needs a first name and surname');
+select test.ok((select public.kyc_record_attended(test.id('inv_brandnew'), 'Brand', 'New')->>'outcome' = 'added'),
+               'R: a new contact is added');
+select test.ok((select s.stage_no = 1 and p.teci_verified_at is not null from public.people p join public.teci_stages s on s.id = p.teci_stage_id
+                where lower(p.email) = 'brandnew@example.org'), 'R: ... at TECi Stage 1, verified by the TECi Coordinator');
+select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_brandnew'), 'Brand', 'New'),
+                   'R: attendance is recorded once');
+reset role; select test.login('');
+-- The same person invited again by phone only: linked, not added twice.
+update public.people set phones = array['07700900333'] where lower(email) = 'brandnew@example.org';
+insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_phone, channels, created_by)
+values (test.id('churchA'), test.id('evBible'), 'B New', '07700900333', array['whatsapp'], test.id('teci'));
+insert into test.ids select 'inv_again', id from public.kyc_invitations where invitee_phone = '07700900333';
+select test.login('teci'); set role authenticated;
+select test.ok((select public.kyc_record_attended(test.id('inv_again'), 'B', 'New')->>'outcome' = 'linked_existing'),
+               'R: a returning contact is linked to their record, not duplicated');
+select test.ok((select count(*) = 1 from public.people where lower(email) = 'brandnew@example.org'), 'R: ... still one person');
+reset role; select test.login('');
+-- Someone already further on keeps their stage.
+update public.people set teci_stage_id = (select id from public.teci_stages where church_id = test.id('churchA') and stage_no = 2)
+ where id = test.id('p4');
+insert into public.kyc_invitations (church_id, project_id, person_id, invitee_name, invitee_email, channels, created_by)
+values (test.id('churchA'), test.id('evBible'), test.id('p4'), 'Dee again', 'dee@example.org', array['email'], test.id('teci'));
+insert into test.ids select 'inv_dee', id from public.kyc_invitations where invitee_name = 'Dee again';
+select test.login('teci'); set role authenticated;
+select test.ok((select public.kyc_record_attended(test.id('inv_dee'))->>'outcome' = 'already_in_teci'),
+               'R: someone already in TECi is recognised');
+select test.ok((select s.stage_no = 2 from public.people p join public.teci_stages s on s.id = p.teci_stage_id where p.id = test.id('p4')),
+               'R: ... and their stage is never lowered');
+select test.ok((select jsonb_array_length(public.kyc_duplicate_check('[{"email":"dee@example.org"}]'::jsonb)) = 1
+                    and (public.kyc_duplicate_check('[{"email":"dee@example.org"}]'::jsonb)->0->>'in_unit')::boolean),
+               'R: the duplicate check says the person is in a team');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.throws(format('select public.kyc_record_attended(%L)', test.id('inv_dee')), 'R: another church cannot record it');
+reset role;
+
+-- Feedback: ten a day, and kept a year.
+select test.login('ul_b'); set role authenticated;
+select test.lives($q$insert into public.app_feedback (category, body) select 'suggestion', 'Suggestion number ' || g from generate_series(1, 10) g$q$,
+                  'R: ten pieces of feedback in a day are fine');
+select test.throws($q$insert into public.app_feedback (category, body) values ('other', 'The eleventh one today')$q$, 'R: ... the eleventh is refused');
+reset role; select test.login('');
+update public.app_feedback set created_at = now() - interval '13 months' where body = 'Suggestion number 1';
+select test.ok((select app.app_feedback_retention() = 1), 'R: feedback older than 12 months is deleted');
+select test.ok(not exists (select 1 from public.app_feedback where body = 'Suggestion number 1'), 'R: ... and is gone');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;
