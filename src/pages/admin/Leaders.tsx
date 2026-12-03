@@ -7,6 +7,8 @@
 // Decisions of 23 Oct 2026 (migration 22): one Team Lead per team (no co-leads); a Deputy Team
 // Lead per team is view-only; the G-Squad Coordinator and Operations Lead functions are given
 // only to someone who already holds Purpose Head or Resident Pastor.
+// Migration 52: the Resident Pastor or G-Squad Coordinator links a login to its member record
+// ("Member record" column), which is how the app knows who is in the Maturity Purpose.
 // This screen mirrors those rules in what it offers, and shows the database's message if a
 // change is refused anyway.
 // -------------------------------------------------------------------------------------
@@ -28,6 +30,8 @@ import {
   type AppRole,
 } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { LINKERS, useLinkedPeople } from '../../data/linkedMember';
+import { LinkedMember } from './LinkedMember';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
 
@@ -98,6 +102,12 @@ export function Leaders() {
       return new Set(data.map((d) => d.user_id));
     },
   });
+
+  // Migration 52: names of the member records linked to logins, and who may change links.
+  const linkedIds = useMemo(() => (leaders.data ?? []).map((l) => l.person_id).filter((x): x is string => !!x), [leaders.data]);
+  const linkedPeople = useLinkedPeople(linkedIds);
+  const canLink = hasRole(me.data, ...LINKERS);
+  const isResidentPastor = hasRole(me.data, 'resident_pastor');
 
   const unitMap = byId(units.data);
   const purposeMap = byId(purposes.data);
@@ -251,6 +261,7 @@ export function Leaders() {
             columns={[
               { key: 'name', label: 'Name' },
               { key: 'roles', label: 'Roles' },
+              { key: 'member', label: 'Member record' },
               { key: 'status', label: 'Account' },
               { key: 'actions', label: 'Actions' },
             ]}
@@ -287,6 +298,16 @@ export function Leaders() {
                       </span>
                     ))}
                   </div>
+                ),
+                // Migration 52: never your own; the Resident Pastor's login only by the Resident Pastor.
+                member: (
+                  <LinkedMember
+                    userId={l.id}
+                    displayName={l.display_name}
+                    personId={l.person_id}
+                    personName={l.person_id ? linkedPeople.data?.get(l.person_id) : undefined}
+                    canLink={canLink && !isMe && (isResidentPastor || !theirRoles.some((r) => r.role === 'resident_pastor'))}
+                  />
                 ),
                 // SECURITY REVIEW 41 C02: a switched-off account still holding two also stops
                 // go-live, so it is marked as well.
