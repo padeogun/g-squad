@@ -23,12 +23,14 @@ import {
   STARTER_ROLES,
   STATUS_LABEL,
   STATUS_TONE,
+  TEAM_KEEPER_ROLES,
   useIssues,
   useRecipientCount,
   useSettings,
 } from '../../data/newsletter';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { NewsletterTeam } from './NewsletterTeam';
 
 const { SectionHeading, Card, Notice, Button, DataTable, Chip, SelectField, Checkbox } = TEC;
 
@@ -112,6 +114,8 @@ export function Issues() {
           />
         )}
       </Card>
+
+      <NewsletterTeam canKeep={hasRole(me.data, ...TEAM_KEEPER_ROLES)} />
 
       {hasRole(me.data, 'gsquad_coordinator', 'operations_lead', 'resident_pastor') && <SendingSettings />}
     </>

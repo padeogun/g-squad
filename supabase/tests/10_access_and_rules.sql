@@ -629,9 +629,9 @@ select test.lives(format('insert into public.role_assignments (user_id, role, un
                   'F01: Ops Lead still assigns Unit Leads to other people');
 reset role;
 select test.login('rp'); set role authenticated;
-select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('editor'), 'teci_coordinator'),
+select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('editor'), 'pastoral_lead'),
                   'F01: Resident Pastor grants a faith-reading role');
-select test.lives(format('update public.role_assignments set is_active = false where user_id = %L and role = %L', test.id('editor'), 'teci_coordinator'),
+select test.lives(format('update public.role_assignments set is_active = false where user_id = %L and role = %L', test.id('editor'), 'pastoral_lead'),
                   'F01: Resident Pastor removes it again');
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('rp'), 'pastoral_lead'),
                    'F01: Resident Pastor cannot change their own roles either');
@@ -1196,9 +1196,9 @@ select test.lives(format('insert into public.role_assignments (user_id, role, un
                          test.id('newlead'), 'unit_lead', test.id('A6')),
                   'S1: Coordinator makes the new leader a Unit Lead');
 -- Migration 18: the Coordinator now gives and removes senior roles, except the Resident Pastor role.
-select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'teci_coordinator'),
+select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'pastoral_lead'),
                   'M18: Coordinator gives a senior role');
-select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('newlead'), 'teci_coordinator'),
+select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('newlead'), 'pastoral_lead'),
                   'M18: Coordinator removes a senior role');
 -- Migration 22: the Operations Lead function is held by a Purpose Head or the Resident Pastor.
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
@@ -6560,6 +6560,122 @@ select test.login('anon'); set role anon;
 select test.throws($q$select count(*) from public.absences$q$, 'T: signed-out visitors see nothing');
 select test.throws($q$select * from public.absence_counts()$q$, 'T: ... nor the counts');
 reset role; select test.login('');
+
+-- ---------- Role rules and the newsletter team (migration 51) -------------------------
+-- (Earlier F01/M18 checks now give the Pastoral Lead role: TECi Coordinator is a Maturity role.)
+reset role; select test.login('');
+insert into public.purposes (church_id, name) values (test.id('churchA'), 'Maturity');
+insert into test.ids select 'PM', id from public.purposes where name = 'Maturity';
+insert into public.units (church_id, purpose_id, name, regular_monthly_need) values (test.id('churchA'), test.id('PM'), 'Media and newsletter', 0);
+insert into test.ids select 'AM', id from public.units where name = 'Media and newsletter';
+insert into public.role_assignments (church_id, user_id, role, purpose_id) values (test.id('churchA'), test.id('coord'), 'purpose_head', test.id('PM'));
+insert into public.people (church_id, first_name, surname, date_joined) values (test.id('churchA'), 'Matty', 'Writer', current_date - 30);
+insert into test.ids select 'p_mat', id from public.people where first_name = 'Matty';
+insert into public.unit_memberships (church_id, person_id, unit_id, status) values (test.id('churchA'), test.id('p_mat'), test.id('AM'), 'active');
+set session_replication_role = replica;
+update public.unit_memberships set status = 'active' where person_id = test.id('p_mat');
+update public.app_users set person_id = test.id('p_mat') where id = test.id('finance');
+set session_replication_role = origin;
+select test.ok((select app.maturity_purpose_ids(test.id('churchA')) = array[test.id('PM')]), 'R51: the Maturity Purpose is the one the G-Squad Coordinator heads');
+
+-- Finance: the Resident Pastor's alone, and only to a Purpose Head.
+select test.login('coord'); set role authenticated;
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('ph'), 'finance'),
+                   'R51: the Coordinator cannot give the finance function');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('editor'), 'finance'),
+                   'R51: finance cannot go to someone who is not a Purpose Head');
+select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('ph'), 'finance'),
+                  'R51: the Resident Pastor gives finance to a Purpose Head');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws(format('update public.role_assignments set is_active = false where user_id = %L and role = %L', test.id('ph'), 'purpose_head'),
+                   'R51: their last Purpose Head role cannot go while they hold finance');
+select test.throws(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('ph'), 'finance'),
+                   'R51: nor can the Coordinator remove finance');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('ph'), 'finance'),
+                  'R51: the Resident Pastor removes it');
+
+-- TECi Coordinator and Newsletter Editor: Maturity members or the Maturity Purpose Head.
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('ul_a'), 'newsletter_editor'),
+                   'R51: the Newsletter Editor role does not go to someone outside Maturity');
+select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('finance'), 'newsletter_editor'),
+                  'R51: it goes to a member serving in a Maturity team');
+reset role;
+
+-- Their time off goes to the Maturity Purpose Head.
+select test.login('teci'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 100, app.london_today() + 101, %L)', test.id('ph')),
+                  'R51: the TECi Coordinator books time off');
+reset role; select test.login('');
+select test.ok((select approver_role = 'purpose_head' and approver_purpose_ids = array[test.id('PM')] from public.absences where user_id = test.id('teci')),
+               'R51: ... routed to the Maturity Purpose Head');
+select test.login('coord'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('teci')),
+                  'R51: ... who approves it');
+reset role;
+
+-- The Operations Lead is the Deputy Resident Pastor.
+select test.login('rp'); set role authenticated;
+select test.ok((select is_my_deputy from public.absence_proxy_options() where user_id = test.id('ops')),
+               'R51: the Operations Lead is suggested first as the Resident Pastor''s proxy');
+reset role;
+select test.login('pastoral'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 5, app.london_today() + 6, %L)', test.id('ph')),
+                  'R51: the Pastoral Lead books time off (decided by the Resident Pastor)');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('pastoral')),
+                   'R51: the Operations Lead cannot decide it while the Resident Pastor is here');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today(), app.london_today() + 7, %L)', test.id('ops')),
+                  'R51: the Resident Pastor goes away');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('pastoral')),
+                  'R51: ... and the Deputy Resident Pastor decides it');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'absence_decided'
+                       and (detail->>'as_deputy_resident_pastor')::boolean),
+               'R51: ... recorded as the Deputy Resident Pastor''s decision');
+select test.login('ops'); set role authenticated;
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('teci'), 'approved'),
+                   'R51: the Deputy decides only what would go to the Resident Pastor');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.cancel_absence((select id from public.absences where user_id = %L and status = %L and starts_on = app.london_today()))', test.id('rp'), 'approved'),
+                  'R51: the Resident Pastor comes back');
+reset role;
+
+-- The newsletter team: named members, no access; kept by editors and the Coordinator.
+select test.login('finance'); set role authenticated;
+select test.ok((select count(*) = 1 from public.newsletter_member_search('Matt')), 'R51: an editor finds a serving member as they type');
+select test.ok((select count(*) = 0 from public.newsletter_member_search('M')), 'R51: ... only from two letters');
+select test.lives(format('select public.add_newsletter_team_member(%L, %L)', test.id('p_mat'), 'Photos'), 'R51: ... and adds them');
+select test.throws(format('select public.add_newsletter_team_member(%L, %L)', test.id('p_mat'), 'Photos'), 'R51: not twice');
+select test.throws(format('select public.add_newsletter_team_member(%L, null)', test.id('p_abs_tl')), 'R51: only members serving in a team');
+select test.throws('insert into public.newsletter_team (person_id) values (gen_random_uuid())', 'R51: no direct writes');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) = 1 and bool_and(still_serving) from public.newsletter_team_list()), 'R51: the Operations Lead sees the team');
+select test.throws(format('select public.add_newsletter_team_member(%L, null)', test.id('p1')), 'R51: ... but does not keep it');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.newsletter_team_list()) and (select count(*) = 0 from public.newsletter_team)
+               and (select count(*) = 0 from public.newsletter_member_search('Matt')), 'R51: a Team Lead sees none of it');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.ok((select count(*) = 0 from public.newsletter_team_list()), 'R51: another church sees none');
+reset role; select test.login('');
+update public.people set status = 'left', date_left = current_date where id = test.id('p_mat');
+select test.ok(not exists (select 1 from public.newsletter_team where person_id = test.id('p_mat')), 'R51: a member who leaves comes off the team');
+
+-- Tidy up for the checks below.
+delete from public.role_assignments where user_id = test.id('coord') and role = 'purpose_head' and purpose_id = test.id('PM');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
