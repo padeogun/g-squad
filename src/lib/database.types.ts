@@ -6,7 +6,39 @@ export type Database = {
   
   "public": {
           Tables: {
-            "app_feedback": {
+            "absences": {
+                  Row: {
+                    "approver_purpose_ids": (string)[],"approver_role": string,"approver_unit_ids": (string)[],"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"ends_on": string,"holiday_id": string | null,"id": string,"proxy_user_id": string,"starts_on": string,"status": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approver_purpose_ids"?: (string)[],"approver_role": string,"approver_unit_ids"?: (string)[],"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"ends_on": string,"holiday_id"?: string | null,"id"?: string,"proxy_user_id": string,"starts_on": string,"status"?: string,"user_id": string
+                  }
+                  Update: {
+                    "approver_purpose_ids"?: (string)[],"approver_role"?: string,"approver_unit_ids"?: (string)[],"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"ends_on"?: string,"holiday_id"?: string | null,"id"?: string,"proxy_user_id"?: string,"starts_on"?: string,"status"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "absences_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "absences_proxy_user_id_fkey"
+      columns: ["proxy_user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "absences_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"app_feedback": {
                   Row: {
                     "body": string,"category": string,"church_id": string,"created_at": string,"id": string,"page_path": string | null,"submitted_by": string
                   }
@@ -2130,13 +2162,31 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "anonymise_person":
+            "absence_counts":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "away_today": number,"starting_soon": number,"waiting_for_me": number
+            }[]
+                           },
+"absence_list":
+{ Args: { "p_from"?: string }; Returns: {
+              "can_cancel": boolean,"can_decide": boolean,"decider": string,"ends_on": string,"i_am_proxy": boolean,"id": string,"mine": boolean,"person_name": string,"proxy_name": string,"purposes": string,"roles": string,"starts_on": string,"status": string,"teams": string
+            }[]
+                           },
+"absence_proxy_options":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "display_name": string,"is_my_deputy": boolean,"user_id": string
+            }[]
+                           },
+"anonymise_person":
 { Args: { "p_person": string }; Returns: undefined
                            },
 "baptism_counts":
 { Args: { "p_month": string }; Returns: {
               "holy_spirit_baptisms": number,"water_baptisms": number
             }[]
+                           },
+"cancel_absence":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "capacity_calendar":
 { Args: { "p_year": number }; Returns: {
@@ -2159,6 +2209,9 @@ isOneToOne: false
                            },
 "create_sunday_service":
 { Args: { "p_date": string,"p_ends"?: string,"p_site"?: string,"p_starts"?: string,"p_theme"?: string }; Returns: string
+                           },
+"decide_absence":
+{ Args: { "p_approve": boolean,"p_id": string }; Returns: undefined
                            },
 "decide_serving_approval":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string }; Returns: undefined
@@ -2266,6 +2319,11 @@ isOneToOne: false
               "active_volunteers": number,"holy_spirit_baptisms": number,"inactive": number,"new_members": number,"occasional": number,"one_to_ones_done": number,"people_baptised_water": number
             }[]
                            },
+"my_acting_for":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "display_name": string,"ends_on": string,"user_id": string
+            }[]
+                           },
 "newsletter_celebrations":
 { Args: { "p_issue_month": string }; Returns: {
               "day": number,"display_name": string,"kind": string,"month": number
@@ -2337,6 +2395,9 @@ isOneToOne: false
                            },
 "reorder_segments":
 { Args: { "p_grid": string,"p_segments": (string)[] }; Returns: undefined
+                           },
+"request_absence":
+{ Args: { "p_ends": string,"p_proxy": string,"p_starts": string }; Returns: string
                            },
 "restore_service_attendance":
 { Args: { "p_rows": Json }; Returns: number
