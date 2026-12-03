@@ -602,6 +602,14 @@
   border-top: 1px solid var(--line);
 }
 .app-hbar-period:first-child { padding-top: 0; border-top: 0; }
+/* Actual date shown below the period name ("This Week", etc.) inside an hbar cluster. */
+.app-hbar-period-date {
+  display: block;
+  font: 400 10px/14px var(--font-sans);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--ink-muted);
+}
 
 /* Colour overrides for specific series within .app-hbar. */
 .app-hbar-fill.female  { background: var(--chart-female); }
@@ -657,10 +665,19 @@
   font-size: 10px;
   color: var(--ink-muted);
   text-align: center;
-  white-space: nowrap;
+  white-space: normal;       /* "This Week Last Year" needs to wrap */
+  word-break: break-word;
+  line-height: 1.3;
   padding-top: var(--space-1);
   border-top: 1px solid var(--line);
   width: 100%;
+}
+/* Actual date shown below the period name in a vbar label. */
+.app-vbar-label-date {
+  display: block;
+  font-size: 9px;
+  opacity: 0.7;
+  margin-top: 1px;
 }
 
 /* Legend row for chart colour keys. */
@@ -684,30 +701,58 @@
   flex-shrink: 0;
 }
 
-/* Comparison KPI grid: 3 columns × n rows of label+value pairs. */
-.app-comparison-kpis {
+/* Excel-style KPI comparison table: label col | This Week | Last Week | This Week Last Year.
+   4-column grid; header row + 3 data rows = 16 cells total. */
+.app-kpi-table {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0;
+  grid-template-columns: auto repeat(3, 1fr);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
-.app-comparison-kpi {
-  padding: var(--space-3) var(--space-2);
-  border-right: 1px solid var(--line);
+.app-kpi-th {
+  background: var(--surface-tint);
+  padding: var(--space-2) var(--space-3);
+  font: 600 11px/16px var(--font-display);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  text-align: center;
   border-bottom: 1px solid var(--line);
 }
-.app-comparison-kpi:nth-child(3n) { border-right: 0; }
-.app-comparison-kpi:nth-last-child(-n+3) { border-bottom: 0; }
-.app-comparison-kpi-label {
-  font-size: 11px;
+.app-kpi-th-label { text-align: left; }
+.app-kpi-th:not(:first-child) { border-left: 1px solid var(--line); }
+.app-kpi-th-date {
+  display: block;
+  font: 400 10px/14px var(--font-sans);
+  text-transform: none;
+  letter-spacing: 0;
   color: var(--ink-muted);
-  margin: 0 0 2px;
-  line-height: 1.3;
+  margin-top: 2px;
 }
-.app-comparison-kpi-val {
-  font: 700 22px/1 var(--font-display);
+.app-kpi-label {
+  padding: var(--space-3);
+  font-size: 12px;
+  font-weight: 600;
   color: var(--ink);
-  font-variant-numeric: tabular-nums;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
 }
+.app-kpi-td {
+  padding: var(--space-3);
+  text-align: center;
+  border-left: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  font: 700 22px/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* Remove bottom border from the last data row (last 4 of 16 cells). */
+.app-kpi-table > :nth-last-child(-n+4) { border-bottom: 0; }
 
 /* Three-column chart row (Adult / Junior / Teenz side by side on wide screens). */
 .app-chart-row {
@@ -725,9 +770,9 @@
 @media (max-width: 700px) {
   .app-chart-row  { grid-template-columns: 1fr; }
   .app-chart-row-sm { grid-template-columns: 1fr; }
-  .app-comparison-kpis { grid-template-columns: 1fr; }
-  .app-comparison-kpi { border-right: 0; border-bottom: 1px solid var(--line); }
-  .app-comparison-kpi:last-child { border-bottom: 0; }
+  .app-kpi-table { grid-template-columns: 1fr repeat(3, minmax(56px, 1fr)); }
+  .app-kpi-th, .app-kpi-label, .app-kpi-td { padding: var(--space-2); }
+  .app-kpi-td { font-size: 18px; }
   .app-vbar-bar { max-width: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {

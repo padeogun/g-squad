@@ -214,30 +214,45 @@ const shortDate = (iso: string) =>
 const sec = (rows: AttendanceRow[], s: Section) => rows.find((r) => r.section === s);
 const n = (v: number | null | undefined) => v ?? 0;
 
-// KPI comparison grid: Total / In-person / Online × three periods.
+// KPI comparison table — mirrors the Excel "Combined Service Attendance" column headers.
+// 4-column grid: metric label | This Week | Last Week | This Week Last Year
 function KpiGrid({
-  tThis, tLast, tYear, thisLabel, lastLabel, yearLabel,
+  tThis, tLast, tYear, thisDate, lastDate, yearDate,
 }: {
   tThis: ServiceTotals; tLast: ServiceTotals; tYear: ServiceTotals;
-  thisLabel: string; lastLabel: string; yearLabel: string;
+  thisDate: string; lastDate: string; yearDate: string;
 }) {
-  const kpi = (label: string, val: number | null) => (
-    <div className="app-comparison-kpi">
-      <p className="app-comparison-kpi-label">{label}</p>
-      <span className="app-comparison-kpi-val">{val === null ? '—' : val.toLocaleString('en-GB')}</span>
-    </div>
-  );
+  const val = (v: number | null) => (v === null ? '—' : v.toLocaleString('en-GB'));
+  const total = (t: ServiceTotals) =>
+    t.inPerson !== null || t.online !== null ? (t.inPerson ?? 0) + (t.online ?? 0) : null;
   return (
-    <div className="app-comparison-kpis">
-      {kpi(`Total — ${thisLabel}`, tThis.inPerson !== null || tThis.online !== null ? (tThis.inPerson ?? 0) + (tThis.online ?? 0) : null)}
-      {kpi(`Total — ${lastLabel}`, tLast.inPerson !== null || tLast.online !== null ? (tLast.inPerson ?? 0) + (tLast.online ?? 0) : null)}
-      {kpi(`Total — ${yearLabel}`, tYear.inPerson !== null || tYear.online !== null ? (tYear.inPerson ?? 0) + (tYear.online ?? 0) : null)}
-      {kpi(`In person — ${thisLabel}`, tThis.inPerson)}
-      {kpi(`In person — ${lastLabel}`, tLast.inPerson)}
-      {kpi(`In person — ${yearLabel}`, tYear.inPerson)}
-      {kpi(`Online — ${thisLabel}`, tThis.online)}
-      {kpi(`Online — ${lastLabel}`, tLast.online)}
-      {kpi(`Online — ${yearLabel}`, tYear.online)}
+    <div className="app-kpi-table app-attend-chart" role="table" aria-label="Attendance comparison">
+      {/* Header row */}
+      <div className="app-kpi-th app-kpi-th-label" role="columnheader" />
+      <div className="app-kpi-th" role="columnheader">
+        This Week<span className="app-kpi-th-date">{shortDate(thisDate)}</span>
+      </div>
+      <div className="app-kpi-th" role="columnheader">
+        Last Week<span className="app-kpi-th-date">{shortDate(lastDate)}</span>
+      </div>
+      <div className="app-kpi-th" role="columnheader">
+        This Week Last Year<span className="app-kpi-th-date">{shortDate(yearDate)}</span>
+      </div>
+      {/* Total Attendance */}
+      <div className="app-kpi-label" role="rowheader">Total Attendance</div>
+      <div className="app-kpi-td" role="cell">{val(total(tThis))}</div>
+      <div className="app-kpi-td" role="cell">{val(total(tLast))}</div>
+      <div className="app-kpi-td" role="cell">{val(total(tYear))}</div>
+      {/* In-Church */}
+      <div className="app-kpi-label" role="rowheader">In-Church</div>
+      <div className="app-kpi-td" role="cell">{val(tThis.inPerson)}</div>
+      <div className="app-kpi-td" role="cell">{val(tLast.inPerson)}</div>
+      <div className="app-kpi-td" role="cell">{val(tYear.inPerson)}</div>
+      {/* Online */}
+      <div className="app-kpi-label" role="rowheader">Online</div>
+      <div className="app-kpi-td" role="cell">{val(tThis.online)}</div>
+      <div className="app-kpi-td" role="cell">{val(tLast.online)}</div>
+      <div className="app-kpi-td" role="cell">{val(tYear.online)}</div>
     </div>
   );
 }
@@ -264,7 +279,7 @@ function HBarChart({
   series,
 }: {
   title: string;
-  periods: { label: string; row: AttendanceRow | undefined }[];
+  periods: { label: string; subLabel?: string; row: AttendanceRow | undefined }[];
   series: { key: keyof AttendanceRow; label: string; colorClass?: string }[];
 }) {
   // Global max across all periods and series, for a consistent scale.
@@ -278,7 +293,10 @@ function HBarChart({
       <div className="app-hbar app-attend-chart">
         {periods.map((p) => (
           <div key={p.label}>
-            <div className="app-hbar-period">{p.label}</div>
+            <div className="app-hbar-period">
+              {p.label}
+              {p.subLabel && <span className="app-hbar-period-date">{p.subLabel}</span>}
+            </div>
             {series.map((s) => (
               <HBar key={String(s.key)} label={s.label} value={n(p.row?.[s.key] as number | null)} max={max} colorClass={s.colorClass} />
             ))}
@@ -297,7 +315,7 @@ function VBarChart({
   series,
 }: {
   title: string;
-  periods: { label: string; row: AttendanceRow | undefined }[];
+  periods: { label: string; subLabel?: string; row: AttendanceRow | undefined }[];
   series: { key: keyof AttendanceRow; colorClass?: string; legendLabel: string }[];
 }) {
   const allVals = periods.flatMap((p) => series.map((s) => n(p.row?.[s.key] as number | null)));
@@ -326,7 +344,10 @@ function VBarChart({
                 );
               })}
             </div>
-            <div className="app-vbar-label">{p.label}</div>
+            <div className="app-vbar-label">
+              {p.label}
+              {p.subLabel && <span className="app-vbar-label-date">{p.subLabel}</span>}
+            </div>
           </div>
         ))}
       </div>
@@ -357,30 +378,26 @@ function ComparisonReport({
   thisWeek: AttendanceRow[]; lastWeek: AttendanceRow[]; lastYear: AttendanceRow[];
   tThis: ServiceTotals; tLast: ServiceTotals; tYear: ServiceTotals;
 }) {
-  const thisLabel = shortDate(date);
-  const lastLabel = shortDate(lastWeekDate);
-  const yearLabel = shortDate(lastYearDate);
-
-  // Section rows for each period.
+  // Fixed dimension labels — match the Excel "Combined Service Attendance" column headings.
   const periods = (section: Section) => [
-    { label: thisLabel, row: sec(thisWeek, section) },
-    { label: lastLabel, row: sec(lastWeek, section) },
-    { label: yearLabel, row: sec(lastYear, section) },
+    { label: 'This Week',           subLabel: shortDate(date),         row: sec(thisWeek, section) },
+    { label: 'Last Week',           subLabel: shortDate(lastWeekDate),  row: sec(lastWeek, section) },
+    { label: 'This Week Last Year', subLabel: shortDate(lastYearDate),  row: sec(lastYear, section) },
   ];
 
   return (
     <Card title="Weekly comparison">
       <p className="type-caption" style={{ margin: '0 0 var(--space-4)' }}>
-        {`${thisLabel} vs ${lastLabel} vs ${yearLabel} (same day last year). A dash means the section wasn't entered.`}
+        {`This Week: ${shortDate(date)} · Last Week: ${shortDate(lastWeekDate)} · This Week Last Year: ${shortDate(lastYearDate)} (same weekday last year). A dash means the section wasn't entered.`}
       </p>
 
-      {/* KPI summary grid */}
-      <KpiGrid tThis={tThis} tLast={tLast} tYear={tYear} thisLabel={thisLabel} lastLabel={lastLabel} yearLabel={yearLabel} />
+      {/* KPI summary table — mirrors the Excel header */}
+      <KpiGrid tThis={tThis} tLast={tLast} tYear={tYear} thisDate={date} lastDate={lastWeekDate} yearDate={lastYearDate} />
 
-      {/* Horizontal bar charts: Adult / Junior Church / Teenz Nation */}
+      {/* Horizontal bar charts: Adult / Junior Church / Teens (Excel order) */}
       <div className="app-chart-row" style={{ marginTop: 'var(--space-5)' }}>
         <HBarChart
-          title="Adult church"
+          title="Adult Church Attendance"
           periods={periods('service_experience')}
           series={[
             { key: 'males',   label: 'Men' },
@@ -389,7 +406,7 @@ function ComparisonReport({
           ]}
         />
         <HBarChart
-          title="Junior Church"
+          title="Junior Church Attendance"
           periods={periods('junior_church')}
           series={[
             { key: 'males',           label: 'Boys' },
@@ -399,7 +416,7 @@ function ComparisonReport({
           ]}
         />
         <HBarChart
-          title="Teenz Nation"
+          title="Teens Church Attendance"
           periods={periods('teenz_nation')}
           series={[
             { key: 'males',           label: 'Boys' },
@@ -410,10 +427,10 @@ function ComparisonReport({
         />
       </div>
 
-      {/* Vertical bar charts: Guests / Converts / Cars */}
+      {/* Vertical bar charts: Guests / Converts / Cars (Excel order) */}
       <div className="app-chart-row-sm">
         <VBarChart
-          title="Guests"
+          title="Guest Attendance"
           periods={periods('assimilation')}
           series={[
             { key: 'males',   legendLabel: 'Male guests' },
@@ -429,7 +446,7 @@ function ComparisonReport({
           ]}
         />
         <VBarChart
-          title="Cars"
+          title="Car(s)"
           periods={periods('service_experience')}
           series={[{ key: 'cars', legendLabel: 'Cars' }]}
         />
