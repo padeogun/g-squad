@@ -132,7 +132,7 @@ function ProjectPage({ p }: { p: ProjectRow }) {
           {p.is_event && !p.is_sunday_service && <FocusAreasCard p={p} canManage={canManage} />}
           {plan.isPending && <p>Loading the event plan…</p>}
           {plan.error && <Notice tone="danger">{friendlyError(plan.error)}</Notice>}
-          {plan.data && <EventPlanCard plan={plan.data} projectId={p.id} canManage={canManage} canApprove={canApprove} seesSafeguarding={!approvingAsProxy} status={p.status} />}
+          {plan.data && <EventPlanCard plan={plan.data} projectId={p.id} canManage={canManage} canApprove={canApprove} seesSafeguarding={r?.sees_safeguarding ?? !approvingAsProxy} status={p.status} />}
           {/* A goal-based project has milestones, not an event plan (migration 37). */}
           {plan.data === null && !p.is_goal && <StartPlan projectId={p.id} status={p.status} canManage={canManage} onDone={refresh} />}
           {/* Migration 36: check-in at the event, and its planning committee. */}

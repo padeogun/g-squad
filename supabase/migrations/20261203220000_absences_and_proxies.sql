@@ -22,7 +22,23 @@
 --   * All leaders see all absences (purpose/team, person, period, proxy).
 --   * No reason is recorded (it could be health information); only the dates.
 --   * An approved absence also creates a holiday (when the leader has a member record and no
---     holiday overlaps), so the rota keeps them off; cancelling removes that holiday.
+--     holiday overlaps), so the rota keeps them off; cancelling removes the days not yet taken.
+--
+-- Security review 53 changes (built in before this migration was first applied):
+--   P01 a proxy never decides their own work: not a project they own or whose team they
+--       lead, not a run of show they edit, not a goal they keep; nor an event with
+--       safeguarding notes (they cannot read them). Proxy decisions are logged (P07).
+--   P02 a proxy never decides time off (acting is for the other decisions), and nobody
+--       decides time off that names them as proxy.
+--   P03 the roles handed over are recorded when time off is approved; only those (if still
+--       held) pass to the proxy, and a decision is refused if the route changed since booking.
+--   P04 switching off the absent leader's account ends the hand-over.
+--   P05 the Resident Pastor or the original decider can end approved time off early.
+--   P06 a proxy for the G-Squad Coordinator can approve serving requests, not only decline.
+--   P08 the proxy must hold a leader role (a senior one for the Resident Pastor); at most
+--       90 days per booking.
+--   P10 two-part (church, account) links; a deleted proxy account only clears the proxy;
+--       time off cannot be decided after it has ended; kept 12 months after it ends.
 -- -------------------------------------------------------------------------------------
 
 -- Today in London (absences are whole days).
@@ -34,10 +50,11 @@ as $$ select (now() at time zone 'Europe/London')::date $$;
 create table public.absences (
   id                   uuid primary key default gen_random_uuid(),
   church_id            uuid not null default app.current_church_id() references public.churches(id) on delete restrict,
-  user_id              uuid not null references public.app_users(id) on delete cascade,
+  user_id              uuid not null,
   starts_on            date not null,
   ends_on              date not null,
-  proxy_user_id        uuid not null references public.app_users(id) on delete restrict,
+  -- Null only if the proxy's account is later deleted (P10); booking always needs one.
+  proxy_user_id        uuid,
   status               text not null default 'pending' check (status in ('pending','approved','declined','cancelled')),
   -- Who decides, worked out when it is booked (app.absence_route).
   approver_role        text not null check (approver_role in ('none','resident_pastor','purpose_head','unit_lead','gsquad_coordinator')),
@@ -46,9 +63,13 @@ create table public.absences (
   decided_by           uuid references auth.users(id),
   decided_at           timestamptz,
   holiday_id           uuid,
+  -- P03: the leader's decision roles when approved; only these pass to the proxy.
+  handed_roles         jsonb not null default '[]',
   created_at           timestamptz not null default now(),
   unique (church_id, id),
-  check (ends_on >= starts_on and ends_on - starts_on <= 180),
+  check (ends_on >= starts_on and ends_on - starts_on <= 90),
+  foreign key (church_id, user_id) references public.app_users (church_id, id) on delete cascade,
+  foreign key (church_id, proxy_user_id) references public.app_users (church_id, id) on delete set null (proxy_user_id),
   check (proxy_user_id <> user_id),
   -- One booking at a time for the same days (cancelled and declined ones don't count).
   exclude using gist (user_id with =, daterange(starts_on, ends_on, '[]') with &&)
@@ -77,11 +98,38 @@ as $$
   select ra.role, ra.unit_id, ra.purpose_id, a.user_id
   from public.absences a
   join public.app_users me on me.id = (select auth.uid()) and me.is_active and me.church_id = a.church_id
+  -- P04: only while the absent leader's own account is switched on.
+  join public.app_users away on away.id = a.user_id and away.is_active
   join public.role_assignments ra on ra.user_id = a.user_id and ra.church_id = a.church_id and ra.is_active
   where a.proxy_user_id = (select auth.uid())
     and a.status = 'approved'
     and app.london_today() between a.starts_on and a.ends_on
     and ra.role in ('resident_pastor', 'purpose_head', 'unit_lead', 'operations_lead', 'gsquad_coordinator')
+    -- P03: only roles handed over when the time off was approved (and still held).
+    and exists (select 1 from jsonb_array_elements(a.handed_roles) h
+                where h->>'role' = ra.role::text
+                  and (h->>'unit_id') is not distinct from ra.unit_id::text
+                  and (h->>'purpose_id') is not distinct from ra.purpose_id::text)
+$$;
+
+-- The decision roles a leader holds now (recorded when their time off is approved).
+create or replace function app.absence_snapshot(p_user uuid) returns jsonb
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('role', ra.role, 'unit_id', ra.unit_id, 'purpose_id', ra.purpose_id)), '[]'::jsonb)
+  from public.role_assignments ra
+  where ra.user_id = p_user and ra.is_active
+    and ra.role in ('resident_pastor', 'purpose_head', 'unit_lead', 'operations_lead', 'gsquad_coordinator')
+$$;
+
+-- P07: a decision that passes only because the caller covers an absent leader is logged.
+create or replace function app.log_acting(p_table text, p_record uuid, p_what text) returns void
+language sql volatile security definer set search_path = ''
+as $$
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  values (app.current_church_id(), (select auth.uid()), 'acting_decision', p_table, p_record,
+          jsonb_build_object('decision', p_what,
+            'for', (select coalesce(jsonb_agg(distinct x.for_user), '[]'::jsonb) from app.acting_assignments() x)))
 $$;
 
 create or replace function app.acting_has_role(r public.app_role) returns boolean
@@ -96,43 +144,65 @@ as $$
 $$;
 
 -- Decision checks with acting: the real check, or the same check for a leader the caller covers.
-create or replace function app.is_project_approver_acting(p_level public.project_level, p_unit uuid) returns boolean
+-- P01: never for the caller's own project, nor a team they lead.
+create or replace function app.is_project_approver_acting(p_level public.project_level, p_unit uuid, p_owner uuid default null) returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select app.is_project_approver(p_level, p_unit)
-      or (p_level = 'church' and app.acting_has_role('operations_lead'))
-      or (p_level = 'unit' and app.acting_purpose_head_of_unit(p_unit))
+      or (p_owner is distinct from (select auth.uid())
+          and not (p_unit is not null and app.sees_unit(p_unit))
+          and ((p_level = 'church' and app.acting_has_role('operations_lead'))
+               or (p_level = 'unit' and app.acting_purpose_head_of_unit(p_unit))))
+$$;
+
+-- A project's decider, acting included (P01, P09): goal-based projects by the Resident
+-- Pastor; never the caller's own; never an event with safeguarding notes through acting.
+create or replace function app.can_approve_project_acting(p_project uuid) returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select coalesce((
+    select case when p.is_goal then app.has_role('resident_pastor')
+                else app.is_project_approver(p.level, p.unit_id) end
+        or (not exists (select 1 from public.event_safeguarding s where s.project_id = p.id and coalesce(btrim(s.notes), '') <> '')
+            and case when p.is_goal then app.acting_has_role('resident_pastor') and p.owner_user_id is distinct from (select auth.uid())
+                     else app.is_project_approver_acting(p.level, p.unit_id, p.owner_user_id) end)
+    from public.projects p where p.id = p_project and p.church_id = app.current_church_id()), false)
 $$;
 
 create or replace function app.can_approve_run_of_show_acting(p_grid uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
+  -- P01: never a grid the caller edits.
   select app.can_approve_run_of_show(p_grid)
-      or coalesce((select case when g.is_sunday then app.acting_has_role('resident_pastor')
-                               else app.is_project_approver_acting(p.level, p.unit_id) end
+      or (not app.can_edit_run_of_show(p_grid) and coalesce((select case when g.is_sunday then app.acting_has_role('resident_pastor')
+                               else app.is_project_approver_acting(p.level, p.unit_id, p.owner_user_id) end
                    from public.service_grids g join public.projects p on p.id = g.project_id
-                   where g.id = p_grid and g.church_id = app.current_church_id()), false)
+                   where g.id = p_grid and g.church_id = app.current_church_id()), false))
 $$;
 
 -- As app.can_decide_goal, with the team's own leaders still never deciding (J02).
 create or replace function app.can_decide_goal_acting(p_unit uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select app.can_decide_goal(p_unit) or case
+  -- P01: never a goal the caller keeps.
+  select app.can_decide_goal(p_unit) or (not app.can_keep_goal(p_unit) and case
     when p_unit is null then app.acting_has_role('resident_pastor')
     when app.sees_unit(p_unit) then false
     else app.acting_has_role('resident_pastor')
       or app.acting_purpose_head_of_unit(p_unit)
       or (app.acting_has_role('operations_lead') and app.team_lead_heads_purpose(p_unit))
-  end
+  end)
 $$;
 
 revoke all on function app.london_today(), app.acting_assignments(), app.acting_has_role(public.app_role),
-  app.acting_purpose_head_of_unit(uuid), app.is_project_approver_acting(public.project_level, uuid),
-  app.can_approve_run_of_show_acting(uuid), app.can_decide_goal_acting(uuid) from public, anon;
+  app.acting_purpose_head_of_unit(uuid), app.is_project_approver_acting(public.project_level, uuid, uuid),
+  app.can_approve_project_acting(uuid), app.can_approve_run_of_show_acting(uuid), app.can_decide_goal_acting(uuid),
+  app.absence_snapshot(uuid), app.log_acting(text, uuid, text) from public, anon;
 grant execute on function app.london_today(), app.acting_assignments(), app.acting_has_role(public.app_role),
-  app.acting_purpose_head_of_unit(uuid), app.is_project_approver_acting(public.project_level, uuid),
-  app.can_approve_run_of_show_acting(uuid), app.can_decide_goal_acting(uuid) to authenticated, service_role;
+  app.acting_purpose_head_of_unit(uuid), app.is_project_approver_acting(public.project_level, uuid, uuid),
+  app.can_approve_project_acting(uuid), app.can_approve_run_of_show_acting(uuid), app.can_decide_goal_acting(uuid),
+  app.log_acting(text, uuid, text) to authenticated, service_role;
+revoke all on function app.absence_snapshot(uuid) from authenticated;
 
 -- ---------------------------------------------------------------- who decides an absence
 create or replace function app.absence_route(p_user uuid)
@@ -164,21 +234,20 @@ begin
 end $$;
 revoke all on function app.absence_route(uuid) from public, anon, authenticated;
 
--- May the caller decide this absence? Never their own; the Resident Pastor (or their proxy)
--- may decide any waiting request.
+-- May the caller decide this absence? Their own lead decides; the Resident Pastor may decide
+-- any waiting request (so nothing is stuck).
 create or replace function app.can_decide_absence(p_id uuid) returns boolean
 language sql stable security definer set search_path = ''
 as $$
+  -- P02: never one's own, never time off naming the caller as proxy, and a proxy's acting
+  -- rights do not decide time off. P10: not after it has ended.
   select coalesce((
-    select a.user_id <> (select auth.uid()) and a.status = 'pending' and (
-         app.has_role('resident_pastor') or app.acting_has_role('resident_pastor')
-      or (a.approver_role = 'gsquad_coordinator' and (app.has_role('gsquad_coordinator') or app.acting_has_role('gsquad_coordinator')))
-      or (a.approver_role = 'purpose_head' and (
-            exists (select 1 from unnest(a.approver_purpose_ids) p where app.is_purpose_head_of(p))
-         or exists (select 1 from app.acting_assignments() x where x.role = 'purpose_head' and x.purpose_id = any (a.approver_purpose_ids))))
-      or (a.approver_role = 'unit_lead' and (
-            exists (select 1 from unnest(a.approver_unit_ids) u where app.is_unit_lead_of(u))
-         or exists (select 1 from app.acting_assignments() x where x.role = 'unit_lead' and x.unit_id = any (a.approver_unit_ids))))
+    select a.user_id <> (select auth.uid()) and a.proxy_user_id is distinct from (select auth.uid())
+       and a.status = 'pending' and a.ends_on >= app.london_today() and (
+         app.has_role('resident_pastor')
+      or (a.approver_role = 'gsquad_coordinator' and app.has_role('gsquad_coordinator'))
+      or (a.approver_role = 'purpose_head' and exists (select 1 from unnest(a.approver_purpose_ids) p where app.is_purpose_head_of(p)))
+      or (a.approver_role = 'unit_lead' and exists (select 1 from unnest(a.approver_unit_ids) u where app.is_unit_lead_of(u)))
     )
     from public.absences a where a.id = p_id and a.church_id = app.current_church_id()), false)
 $$;
@@ -208,6 +277,26 @@ begin
 end $$;
 revoke all on function app.absence_holiday(uuid) from public, anon, authenticated;
 
+-- P10: ending time off removes only the holiday days not yet taken (from today on).
+create or replace function app.absence_end_holiday(p_absence uuid) returns void
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare
+  h public.holidays;
+  v_today date := app.london_today();
+begin
+  select hh.* into h from public.holidays hh join public.absences a on a.holiday_id = hh.id where a.id = p_absence;
+  if h.id is null then return; end if;
+  if h.starts_on >= v_today then
+    delete from public.holidays where id = h.id;
+  elsif h.ends_on >= v_today then
+    update public.holidays set ends_on = v_today - 1 where id = h.id;
+  end if;
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  values (h.church_id, (select auth.uid()), 'absence_holiday_ended', 'holidays', h.id, jsonb_build_object('absence', p_absence));
+end $$;
+revoke all on function app.absence_end_holiday(uuid) from public, anon, authenticated;
+
 -- ---------------------------------------------------------------- booking and deciding
 create or replace function public.request_absence(p_starts date, p_ends date, p_proxy uuid)
 returns uuid
@@ -228,8 +317,8 @@ begin
   if p_starts < app.london_today() then
     raise exception 'Time off cannot start in the past' using errcode = '22023';
   end if;
-  if p_ends - p_starts > 180 then
-    raise exception 'Book at most six months at a time' using errcode = '22023';
+  if p_ends - p_starts > 90 then
+    raise exception 'Book at most 91 days at a time' using errcode = '22023';
   end if;
   if p_proxy is null or p_proxy = v_me
      or not exists (select 1 from public.app_users where id = p_proxy and church_id = v_church and is_active) then
@@ -239,14 +328,23 @@ begin
   if r.approver_role is null then
     raise exception 'Only leaders with a role book time off here' using errcode = '42501';
   end if;
+  -- P08: the proxy must be a leader with a role; for the Resident Pastor, a senior one.
+  if not exists (select 1 from public.role_assignments ra where ra.user_id = p_proxy and ra.is_active
+                 and (r.approver_role <> 'none'
+                      or ra.role in ('purpose_head','operations_lead','gsquad_coordinator','pastoral_lead'))) then
+    raise exception '%', case when r.approver_role = 'none'
+      then 'Choose a Purpose Head, the Operations Lead, the G-Squad Coordinator or the Pastoral Lead as proxy'
+      else 'Choose a leader who holds a role as your proxy' end using errcode = '22023';
+  end if;
   begin
     insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status,
-                                 approver_role, approver_purpose_ids, approver_unit_ids, decided_by, decided_at)
+                                 approver_role, approver_purpose_ids, approver_unit_ids, decided_by, decided_at, handed_roles)
     values (v_church, v_me, p_starts, p_ends, p_proxy,
             case when r.approver_role = 'none' then 'approved' else 'pending' end,
             r.approver_role, r.purpose_ids, r.unit_ids,
             case when r.approver_role = 'none' then v_me end,
-            case when r.approver_role = 'none' then now() end)
+            case when r.approver_role = 'none' then now() end,
+            case when r.approver_role = 'none' then app.absence_snapshot(v_me) else '[]'::jsonb end)
     returning id into v_id;
   exception when exclusion_violation then
     raise exception 'You already have time off booked for some of these days' using errcode = '23P01';
@@ -254,7 +352,8 @@ begin
   if r.approver_role = 'none' then perform app.absence_holiday(v_id); end if;
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
   values (v_church, v_me, 'absence_requested', 'absences', v_id,
-          jsonb_build_object('starts_on', p_starts, 'ends_on', p_ends, 'route', r.approver_role));
+          jsonb_build_object('starts_on', p_starts, 'ends_on', p_ends, 'route', r.approver_role, 'proxy', p_proxy,
+                             'holiday', (select holiday_id from public.absences where id = v_id)));
   return v_id;
 end $$;
 
@@ -264,26 +363,31 @@ language plpgsql volatile security definer set search_path = ''
 as $$
 declare
   v_church uuid := app.current_church_id();
+  a public.absences;
+  r record;
 begin
   if p_approve is null then raise exception 'Say whether it is approved' using errcode = '22023'; end if;
-  perform 1 from public.absences where id = p_id and church_id = v_church for update;
+  select * into a from public.absences where id = p_id and church_id = v_church for update;
   if not found then raise exception 'Time off not found' using errcode = 'P0002'; end if;
   if not app.can_decide_absence(p_id) then
     raise exception 'You cannot decide this time off (it is decided by the leader''s own lead)' using errcode = '42501';
   end if;
+  -- P03: refuse if the leader's roles (and so the route) changed since they booked.
+  select * into r from app.absence_route(a.user_id);
+  if p_approve and (r.approver_role is distinct from a.approver_role
+       or coalesce(r.purpose_ids, '{}') is distinct from a.approver_purpose_ids
+       or coalesce(r.unit_ids, '{}') is distinct from a.approver_unit_ids) then
+    raise exception 'Their roles have changed since this was booked; ask them to book again' using errcode = '22023';
+  end if;
   update public.absences
      set status = case when p_approve then 'approved' else 'declined' end,
-         decided_by = (select auth.uid()), decided_at = now()
+         decided_by = (select auth.uid()), decided_at = now(),
+         handed_roles = case when p_approve then app.absence_snapshot(a.user_id) else '[]'::jsonb end
    where id = p_id;
   if p_approve then perform app.absence_holiday(p_id); end if;
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
   values (v_church, (select auth.uid()), 'absence_decided', 'absences', p_id,
-          jsonb_build_object('approved', p_approve,
-                             'as_proxy', not (app.has_role('resident_pastor') or exists (
-                               select 1 from public.absences a where a.id = p_id and (
-                                 (a.approver_role = 'gsquad_coordinator' and app.has_role('gsquad_coordinator'))
-                                 or exists (select 1 from unnest(a.approver_purpose_ids) p where app.is_purpose_head_of(p))
-                                 or exists (select 1 from unnest(a.approver_unit_ids) u where app.is_unit_lead_of(u)))))));
+          jsonb_build_object('approved', p_approve, 'holiday', (select holiday_id from public.absences where id = p_id)));
 end $$;
 
 -- The leader cancels their own booking (waiting, or approved and not yet over).
@@ -302,9 +406,32 @@ begin
     raise exception 'This time off can no longer be cancelled' using errcode = '22023';
   end if;
   update public.absences set status = 'cancelled' where id = p_id;
-  if a.holiday_id is not null then delete from public.holidays where id = a.holiday_id; end if;
+  perform app.absence_end_holiday(p_id);
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
   values (a.church_id, (select auth.uid()), 'absence_cancelled', 'absences', p_id, '{}'::jsonb);
+end $$;
+
+-- P05: the Resident Pastor, or whoever approved it, can end approved time off early (for
+-- example to take a hand-over back). Logged.
+create or replace function public.revoke_absence(p_id uuid)
+returns void
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare
+  a public.absences;
+begin
+  select * into a from public.absences where id = p_id and church_id = app.current_church_id() for update;
+  if not found then raise exception 'Time off not found' using errcode = 'P0002'; end if;
+  if not (app.has_role('resident_pastor') or a.decided_by = (select auth.uid())) or a.user_id = (select auth.uid()) then
+    raise exception 'Only the Resident Pastor or the leader who approved it can end this time off' using errcode = '42501';
+  end if;
+  if a.status <> 'approved' or a.ends_on < app.london_today() then
+    raise exception 'Only approved time off that has not ended can be ended' using errcode = '22023';
+  end if;
+  update public.absences set status = 'cancelled' where id = p_id;
+  perform app.absence_end_holiday(p_id);
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  values (a.church_id, (select auth.uid()), 'absence_revoked', 'absences', p_id, '{}'::jsonb);
 end $$;
 
 -- ---------------------------------------------------------------- what the screens read
@@ -312,7 +439,7 @@ end $$;
 create or replace function public.absence_list(p_from date default null)
 returns table (id uuid, person_name text, teams text, purposes text, roles text,
                starts_on date, ends_on date, status text, proxy_name text, decider text,
-               mine boolean, i_am_proxy boolean, can_decide boolean, can_cancel boolean)
+               mine boolean, i_am_proxy boolean, can_decide boolean, can_cancel boolean, can_revoke boolean)
 language sql stable security definer set search_path = ''
 as $$
   select a.id, u.display_name,
@@ -328,10 +455,12 @@ as $$
       when 'purpose_head' then 'Purpose Head' when 'unit_lead' then 'Team Lead' when 'gsquad_coordinator' then 'G-Squad Coordinator' end,
     a.user_id = (select auth.uid()), a.proxy_user_id = (select auth.uid()),
     app.can_decide_absence(a.id),
-    a.user_id = (select auth.uid()) and a.status in ('pending','approved') and a.ends_on >= app.london_today()
+    a.user_id = (select auth.uid()) and a.status in ('pending','approved') and a.ends_on >= app.london_today(),
+    a.user_id <> (select auth.uid()) and a.status = 'approved' and a.ends_on >= app.london_today()
+      and (app.has_role('resident_pastor') or a.decided_by = (select auth.uid()))
   from public.absences a
   join public.app_users u on u.id = a.user_id
-  join public.app_users p on p.id = a.proxy_user_id
+  left join public.app_users p on p.id = a.proxy_user_id
   where a.church_id = app.current_church_id()
     and exists (select 1 from public.app_users me where me.id = (select auth.uid()) and me.is_active)
     and a.ends_on >= coalesce(p_from, app.london_today() - 30)
@@ -362,7 +491,7 @@ as $$
   select a.user_id, u.display_name, a.ends_on
   from public.absences a join public.app_users u on u.id = a.user_id
   join public.app_users me on me.id = (select auth.uid()) and me.is_active and me.church_id = a.church_id
-  where a.proxy_user_id = (select auth.uid()) and a.status = 'approved'
+  where a.proxy_user_id = (select auth.uid()) and a.status = 'approved' and u.is_active
     and app.london_today() between a.starts_on and a.ends_on
 $$;
 
@@ -377,16 +506,39 @@ as $$
             where mine.user_id = (select auth.uid()) and mine.role = 'unit_lead' and mine.is_active and dep.user_id = u.id)
   from public.app_users u
   where u.church_id = app.current_church_id() and u.is_active and u.id <> (select auth.uid())
+    and exists (select 1 from public.role_assignments ra where ra.user_id = u.id and ra.is_active)
     and exists (select 1 from public.app_users me where me.id = (select auth.uid()) and me.is_active)
   order by 3 desc, 2
 $$;
 
 revoke all on function public.request_absence(date, date, uuid), public.decide_absence(uuid, boolean),
-  public.cancel_absence(uuid), public.absence_list(date), public.absence_counts(), public.my_acting_for(),
+  public.cancel_absence(uuid), public.revoke_absence(uuid), public.absence_list(date), public.absence_counts(), public.my_acting_for(),
   public.absence_proxy_options() from public, anon;
 grant execute on function public.request_absence(date, date, uuid), public.decide_absence(uuid, boolean),
-  public.cancel_absence(uuid), public.absence_list(date), public.absence_counts(), public.my_acting_for(),
+  public.cancel_absence(uuid), public.revoke_absence(uuid), public.absence_list(date), public.absence_counts(), public.my_acting_for(),
   public.absence_proxy_options() to authenticated;
+
+-- P10: time off is kept 12 months after it ends, then deleted nightly (DPIA).
+create or replace function app.absence_retention() returns integer
+language plpgsql security definer set search_path = ''
+as $$
+declare n integer;
+begin
+  delete from public.absences where ends_on < app.london_today() - interval '12 months';
+  get diagnostics n = row_count;
+  return n;
+end $$;
+revoke all on function app.absence_retention() from public, anon, authenticated;
+grant execute on function app.absence_retention() to service_role;
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('gsquad-absence-retention', '55 2 * * *', 'select app.absence_retention()');
+  else
+    raise notice 'pg_cron is not available: app.absence_retention() is not scheduled';
+  end if;
+end $$;
 
 -- ---------------------------------------------------------------- acting at the decision points
 -- Re-created from their current definitions; the only changes are marked "Migration 50".
@@ -458,9 +610,9 @@ begin
   -- leadership team, for church projects; the unit's Purpose Head for unit projects.
   -- Migration 37 (decision of 27 Nov 2026): a goal-based project at any level is decided by
   -- the Resident Pastor, with the leadership, usually in the year plan.
-  -- Migration 50: a proxy covering an approved absence decides as the absent leader would.
-  v_is_approver := case when old.is_goal then app.has_role('resident_pastor') or app.acting_has_role('resident_pastor')
-                        else app.is_project_approver_acting(old.level, old.unit_id) end;
+  -- Migration 50: a proxy covering an approved absence decides as the absent leader would
+  -- (never their own project, a team they lead, or an event with safeguarding notes).
+  v_is_approver := app.can_approve_project_acting(old.id);
 
   -- Non-managers (approvers) may only change the status, the shortfall action and their note.
   -- Migration 37: is_special_sunday too; app.project_kind_guard lets only the Resident Pastor
@@ -564,9 +716,14 @@ begin
       raise exception 'Change the level or unit on its own first; the new approver then decides' using errcode = '42501';
     end if;
     -- Migration 37: goal-based projects by the Resident Pastor; others as before.
-    if not (case when new.is_goal then app.has_role('resident_pastor') or app.acting_has_role('resident_pastor')
-                 else app.is_project_approver_acting(new.level, new.unit_id) end) then
+    -- Migration 50: acting included (the level and unit are unchanged here, so old.id fits).
+    if not app.can_approve_project_acting(old.id) then
       raise exception 'You cannot approve this project' using errcode = '42501';
+    end if;
+    -- Migration 50 (review 53, P07): a decision made only as a proxy is logged.
+    if not (case when new.is_goal then app.has_role('resident_pastor')
+                 else app.is_project_approver(new.level, new.unit_id) end) then
+      perform app.log_acting('projects', new.id, new.status::text);
     end if;
     -- R6: shortfall needs a recorded action.
     v_short := app.project_shortfall(new.id);
@@ -661,7 +818,7 @@ begin
     raise exception 'Project not found' using errcode = '42501';
   end if;
   if not (app.can_manage_project(p.id)
-          or app.is_project_approver_acting(p.level, p.unit_id)
+          or app.can_approve_project_acting(p.id)
           or app.has_any_role(array['resident_pastor','purpose_head','gsquad_coordinator','unit_lead',
                                     'deputy_unit_lead','operations_lead']::public.app_role[])) then
     raise exception 'Not allowed' using errcode = '42501';
@@ -713,11 +870,11 @@ begin
         'named', (select count(*) from public.project_milestones m where m.project_id = p.id),
         'open', (select count(*) from public.project_milestones m where m.project_id = p.id and m.done_on is null)) end,
     -- Migration 37: a goal-based project is decided by the Resident Pastor.
-    'can_approve', case when p.is_goal then app.has_role('resident_pastor') or app.acting_has_role('resident_pastor')
-                        else app.is_project_approver_acting(p.level, p.unit_id) end,
-    -- Migration 50: deciding only as a proxy (safeguarding notes are not shown to a proxy).
-    'approving_as_proxy', case when p.is_goal then not app.has_role('resident_pastor') and app.acting_has_role('resident_pastor')
-                               else not app.is_project_approver(p.level, p.unit_id) and app.is_project_approver_acting(p.level, p.unit_id) end,
+    'can_approve', app.can_approve_project_acting(p.id),
+    -- Migration 50: deciding only as a proxy, and whether the safeguarding notes may be read.
+    'approving_as_proxy', app.can_approve_project_acting(p.id) and not (case when p.is_goal then app.has_role('resident_pastor')
+                                                                             else app.is_project_approver(p.level, p.unit_id) end),
+    'sees_safeguarding', app.can_see_safeguarding(p.id),
     'self_approval', case when p.is_goal then false
                           else app.is_project_approver(p.level, p.unit_id) and p.owner_user_id = (select auth.uid()) end
   );
@@ -763,8 +920,12 @@ begin
   -- Approval: Resident Pastor only, from a finalised grid.
   if new.status = 'approved' and old.status <> 'approved' then
     -- MIGRATION 32: the Resident Pastor for a Sunday; the event's approver for an event.
+    -- Migration 50: or a proxy covering that approver (never for a grid they edit).
     if not app.can_approve_run_of_show_acting(new.id) then
       raise exception 'Only the Resident Pastor approves a Sunday grid, and the event''s approver its run of show' using errcode = '42501';
+    end if;
+    if not app.can_approve_run_of_show(new.id) then
+      perform app.log_acting('service_grids', new.id, 'approved');
     end if;
     if old.status <> 'finalised' then
       raise exception 'Finalise the grid before approval' using errcode = '23514';
@@ -840,7 +1001,12 @@ begin
     return old;
   end if;
   v_keeper := app.can_keep_goal(new.unit_id);
+  -- Migration 50: or a proxy covering the decider (never for a goal they keep); logged.
   v_decider := app.can_decide_goal_acting(new.unit_id);
+  if tg_op = 'UPDATE' and new.status is distinct from old.status and v_decider and not v_keeper
+     and not app.can_decide_goal(new.unit_id) then
+    perform app.log_acting('goals', new.id, new.status::text);
+  end if;
   if tg_op = 'INSERT' then
     if not v_keeper then
       raise exception 'Church goals are entered by the Resident Pastor or the Operations Lead; team goals are drafted by the team''s Team Lead' using errcode = '42501';
@@ -968,8 +1134,13 @@ AS $function$
 declare
   v_row record;
 begin
+  -- Migration 50: or a proxy covering the Coordinator (logged).
   if not (app.has_role('gsquad_coordinator') or app.acting_has_role('gsquad_coordinator')) then
     raise exception 'Only the G-Squad Coordinator decides these requests' using errcode = '42501';
+  end if;
+  if not app.has_role('gsquad_coordinator') then
+    perform app.log_acting(case when p_kind = 'team' then 'unit_memberships' else 'assignments' end, p_id,
+                           case when p_approve then 'approved' else 'declined' end);
   end if;
   if p_approve is null or p_kind not in ('team', 'project') then
     raise exception 'Say which request and whether it is approved' using errcode = '22023';
@@ -1066,6 +1237,177 @@ begin
   left join public.assignments a on a.id = d.record_id and d.detail->>'kind' = 'project'
   left join public.app_users au on au.id = d.actor_id
   order by 3 desc, 9 desc nulls last;
+end $function$;
+
+CREATE OR REPLACE FUNCTION app.membership_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_live int;
+  v_max int;
+begin
+  if app.is_system() then return new; end if;
+
+  if tg_op = 'UPDATE' and (new.person_id <> old.person_id or new.unit_id <> old.unit_id or new.church_id <> old.church_id) then
+    raise exception 'Person and unit of a membership cannot be changed; end it and add a new one' using errcode = '42501';
+  end if;
+
+  -- SECURITY REVIEW 23 (R05): one team change at a time per person, so two teams adding the
+  -- same person at the same moment cannot both count the other as not yet there.
+  perform pg_advisory_xact_lock(hashtextextended('gsquad-teams:' || new.person_id::text, 0));
+  select s.units_before_approval into v_max from public.church_settings s where s.church_id = new.church_id;
+  select count(*) into v_live from public.unit_memberships m
+  where m.person_id = new.person_id and m.status = 'active' and m.id <> new.id;
+
+  if tg_op = 'INSERT' then
+    new.approved_by := null;
+    if v_live >= v_max then
+      if app.has_role('gsquad_coordinator') then
+        new.status := 'active';
+        new.approved_by := (select auth.uid());
+      else
+        new.status := 'pending_approval';     -- waits for the G-Squad Coordinator
+        perform app.audit('serving_approval_requested', 'unit_memberships', new.id,
+                          jsonb_build_object('kind', 'team', 'person_id', new.person_id, 'unit_id', new.unit_id));
+      end if;
+    elsif new.status = 'pending_approval' then
+      new.status := 'active';
+    end if;
+    return new;
+  end if;
+
+  -- UPDATE: approving a pending membership is for the G-Squad Coordinator only.
+  if old.status = 'pending_approval' and new.status = 'active' then
+    -- Migration 50 (review 53, P06): or a proxy covering the Coordinator, deciding through
+    -- public.decide_serving_approval (which marks the request).
+    if not (app.has_role('gsquad_coordinator') or (current_setting('gsquad.serving_decision', true) = new.id::text and app.acting_has_role('gsquad_coordinator'))) then
+      raise exception 'The G-Squad Coordinator must approve joining another team' using errcode = '42501';
+    end if;
+    new.approved_by := (select auth.uid());
+  elsif new.approved_by is distinct from old.approved_by then
+    raise exception 'approved_by is set automatically' using errcode = '42501';
+  end if;
+  -- SECURITY REVIEW 23 (R03): only the Coordinator decides a waiting request. Others may
+  -- withdraw it (end it): the team's lead, who asked, or the Operations Lead. Before, the
+  -- Resident Pastor, who may update memberships (migration 7), could end a waiting request,
+  -- which declines it, although the Resident Pastor is kept in the loop read-only.
+  -- SECURITY REVIEW 23 (R04): a withdrawal is logged, so it does not just vanish from the list.
+  if old.status = 'pending_approval' and new.status = 'ended'
+     and current_setting('gsquad.serving_decision', true) is distinct from new.id::text then
+    if not (app.is_unit_lead_of(new.unit_id) or app.has_role('operations_lead')) then
+      raise exception 'The G-Squad Coordinator decides this request; the team''s lead can withdraw it' using errcode = '42501';
+    end if;
+    perform app.audit('serving_approval_decided', 'unit_memberships', new.id,
+                      jsonb_build_object('kind', 'team', 'decision', 'withdrawn', 'person_id', new.person_id, 'unit_id', new.unit_id));
+  end if;
+  -- Re-activating an ended membership counts as joining again.
+  if old.status = 'ended' and new.status = 'active' and v_live >= v_max and not app.has_role('gsquad_coordinator') then
+    new.status := 'pending_approval';
+    perform app.audit('serving_approval_requested', 'unit_memberships', new.id,
+                      jsonb_build_object('kind', 'team', 'person_id', new.person_id, 'unit_id', new.unit_id));
+  end if;
+  -- ended_on follows status.
+  if new.status = 'ended' and new.ended_on is null then new.ended_on := current_date; end if;
+  if new.status <> 'ended' then new.ended_on := null; end if;
+  return new;
+end $function$;
+
+CREATE OR REPLACE FUNCTION app.assignment_spread_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_max int;
+  v_other int;
+begin
+  if app.is_system() then return new; end if;
+
+  -- SECURITY REVIEW 23 (R02): app.project_spread_recheck (below) moves bookings on a project
+  -- whose dates changed, or which came back from cancelled, into "waiting". It marks the one
+  -- project it is working on with the transaction-local gsquad.spread_recheck setting (set only
+  -- inside that trigger function; set_config is not reachable through the API, as
+  -- gsquad.plan_resubmit in project_guard). Only that move, and nothing else, is accepted here.
+  if tg_op = 'UPDATE' and old.status = 'planned' and new.status = 'pending_approval'
+     and current_setting('gsquad.spread_recheck', true) = new.project_id::text
+     and (to_jsonb(new) - array['status', 'updated_at']) = (to_jsonb(old) - array['status', 'updated_at']) then
+    return new;
+  end if;
+
+  -- Only the database puts a booking into "waiting for approval", and only the Coordinator's
+  -- decision (or the Team Lead withdrawing it, which cancels it) takes it out.
+  if new.status = 'pending_approval' and (tg_op = 'INSERT' or old.status <> 'pending_approval') then
+    raise exception 'Book the person; the database decides whether approval is needed' using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' and old.status = 'pending_approval' then
+    if new.status = 'pending_approval' then
+      if (new.project_id, new.unit_id, new.serve_date, new.church_role_id)
+         is distinct from (old.project_id, old.unit_id, old.serve_date, old.church_role_id) then
+        raise exception 'Withdraw this request and book again' using errcode = '23514';
+      end if;
+      return new;
+    end if;
+    -- Migration 50 (review 53, P06): or a proxy covering the Coordinator, deciding through
+    -- public.decide_serving_approval (which marks the request).
+    if new.status <> 'cancelled' and not (app.has_role('gsquad_coordinator') or (current_setting('gsquad.serving_decision', true) = new.id::text and app.acting_has_role('gsquad_coordinator'))) then
+      raise exception 'The G-Squad Coordinator approves serving on another overlapping project' using errcode = '42501';
+    end if;
+    -- SECURITY REVIEW 23 (R04): a request withdrawn by the Team Lead or the Operations Lead is
+    -- logged, so the Coordinator (and the Resident Pastor) see it was withdrawn and by whom,
+    -- rather than it silently leaving the list. The Coordinator's own decision is logged by
+    -- public.decide_serving_approval, which marks the request it is deciding.
+    if new.status = 'cancelled' and current_setting('gsquad.serving_decision', true) is distinct from new.id::text then
+      perform app.audit('serving_approval_decided', 'assignments', new.id,
+                        jsonb_build_object('kind', 'project', 'decision', 'withdrawn', 'person_id', new.person_id,
+                                           'project_id', new.project_id, 'unit_id', new.unit_id));
+    end if;
+    return new;   -- approved (re-checked by the guards before this one) or withdrawn
+  end if;
+
+  -- A booking that newly puts the person on this project.
+  -- SECURITY REVIEW 23 (R01): "served" counts as well as "planned". Before, a slot added (or
+  -- brought back from cancelled) straight as served, on or after the day, skipped the check,
+  -- so a third overlapping event could be recorded without the Coordinator.
+  if new.status not in ('planned', 'served')
+     or (tg_op = 'UPDATE' and old.status in ('planned', 'served') and new.project_id = old.project_id) then
+    return new;
+  end if;
+  -- SECURITY REVIEW 23 (R05): one serving request at a time per person. The hours lock taken by
+  -- app.assignment_guard is per month, but overlapping projects can span months, so two
+  -- bookings for different months at the same moment could each count one other project and
+  -- both pass. Re-entrant and held to the end of the transaction.
+  perform pg_advisory_xact_lock(hashtextextended('gsquad-spread:' || new.person_id::text, 0));
+  if app.is_sunday_project(new.project_id) then return new; end if;
+  if exists (select 1 from public.assignments a
+             where a.person_id = new.person_id and a.project_id = new.project_id and a.id <> new.id
+               and a.status in ('planned', 'served')) then
+    return new;   -- already serving on this project (another day or role)
+  end if;
+  v_max := coalesce((select s.projects_before_approval from public.church_settings s where s.church_id = new.church_id), 2);
+  v_other := app.overlapping_projects(new.person_id, new.project_id);
+  if v_other >= v_max then
+    if new.status = 'served' and not app.has_role('gsquad_coordinator') then
+      -- SECURITY REVIEW 23 (R01): a record of serving cannot wait for approval; book first.
+      raise exception 'Serving on another event at the same time needs the G-Squad Coordinator''s approval: book the person first'
+        using errcode = '42501';
+    end if;
+    if app.has_role('gsquad_coordinator') then
+      perform app.audit('serving_approval_decided', 'assignments', new.id,
+                        jsonb_build_object('kind', 'project', 'decision', 'approved', 'direct', true,
+                                           'person_id', new.person_id, 'project_id', new.project_id,
+                                           'unit_id', new.unit_id, 'overlapping', v_other));
+    else
+      new.status := 'pending_approval';
+      perform app.audit('serving_approval_requested', 'assignments', new.id,
+                        jsonb_build_object('kind', 'project', 'person_id', new.person_id, 'project_id', new.project_id,
+                                           'unit_id', new.unit_id, 'overlapping', v_other));
+    end if;
+  end if;
+  return new;
 end $function$;
 
 -- Table rules that make decisions: the acting checks too (reads are unchanged).

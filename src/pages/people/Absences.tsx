@@ -20,6 +20,7 @@ import {
   useAbsenceList,
   useActingFor,
   useCancelAbsence,
+  useRevokeAbsence,
   useDecideAbsence,
   useProxyOptions,
   useRequestAbsence,
@@ -36,6 +37,7 @@ export function Absences() {
   const acting = useActingFor();
   const decide = useDecideAbsence();
   const cancel = useCancelAbsence();
+  const revoke = useRevokeAbsence();
   const [view, setView] = useState<View>(VIEWS[0]);
   // Today in the browser, read once (render must not read the clock).
   const [today] = useState(() => todayIso());
@@ -77,7 +79,7 @@ export function Absences() {
               id: a.id,
               who: <Who a={a} />,
               when: periodLabel(a.starts_on, a.ends_on),
-              proxy: a.proxy_name,
+              proxy: a.proxy_name ?? 'No proxy',
               act: (
                 <div className="app-inline-row">
                   <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, approve: true })}>
@@ -108,7 +110,7 @@ export function Absences() {
             rows={mine.map((a) => ({
               id: a.id,
               when: periodLabel(a.starts_on, a.ends_on),
-              proxy: a.proxy_name,
+              proxy: a.proxy_name ?? 'No proxy',
               status: <StatusChip a={a} today={today} />,
               act: a.can_cancel ? (
                 <Button size="sm" variant="quiet" disabled={cancel.isPending} onClick={() => cancel.mutate(a.id)}>
@@ -135,18 +137,27 @@ export function Absences() {
                 { key: 'when', label: 'Period' },
                 { key: 'proxy', label: 'Proxy' },
                 { key: 'status', label: 'Status' },
+                { key: 'act', label: '' },
               ]}
               rows={shown.map((a) => ({
                 id: a.id,
                 place: [a.purposes, a.teams].filter(Boolean).join(' / ') || 'Church-wide',
                 who: <Who a={a} />,
                 when: periodLabel(a.starts_on, a.ends_on),
-                proxy: a.i_am_proxy ? `${a.proxy_name} (you)` : a.proxy_name,
+                // The proxy's account may since have been deleted (the link is cleared).
+                proxy: !a.proxy_name ? 'No proxy' : a.i_am_proxy ? `${a.proxy_name} (you)` : a.proxy_name,
                 status: <StatusChip a={a} today={today} />,
+                // Review 53 (P05): end approved time off early, e.g. to take a hand-over back.
+                act: a.can_revoke ? (
+                  <Button size="sm" variant="quiet" disabled={revoke.isPending} onClick={() => revoke.mutate(a.id)}>
+                    End early
+                  </Button>
+                ) : null,
               }))}
             />
           </div>
         )}
+        {revoke.isError && <Notice tone="danger">{friendlyError(revoke.error)}</Notice>}
       </Card>
     </>
   );

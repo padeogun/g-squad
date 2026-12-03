@@ -127,6 +127,13 @@ export const useDecideAbsence = () =>
     if (error) throw error;
   });
 
+// Review 53 (P05): the Resident Pastor, or whoever approved it, ends approved time off early.
+export const useRevokeAbsence = () =>
+  useAbsenceMutation(async (id: string) => {
+    const { error } = await supabase.rpc('revoke_absence', { p_id: id });
+    if (error) throw error;
+  });
+
 export const useCancelAbsence = () =>
   useAbsenceMutation(async (id: string) => {
     const { error } = await supabase.rpc('cancel_absence', { p_id: id });
