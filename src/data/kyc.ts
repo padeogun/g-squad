@@ -10,8 +10,9 @@
 //   * Sending: one invitation per call to the send-kyc-invite Edge Function, which claims it
 //     in the database first (one resend only, failed channels only, test mode until the
 //     Resident Pastor switches KYC sending on).
-//   * Attendance: kyc_record_attended gives TECi Stage 1 (never lowering a stage, linking
-//     rather than duplicating someone already on record).
+//   * Attendance (TECi Coordinator only): kyc_record_attended gives TECi Stage 1, never
+//     lowering a stage. A new contact who matches someone on record (their email, or a phone
+//     only one person has) is shown by name for the coordinator to confirm (review 52, M01).
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
@@ -132,19 +133,19 @@ export const useKycLive = () =>
   useQuery({
     queryKey: ['kyc-settings'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('kyc_settings').select('live, switched_at').maybeSingle();
+      const { data, error } = await supabase.from('kyc_settings').select('live, switched_at, test_phones').maybeSingle();
       if (error) throw error;
-      return { live: data?.live ?? false, switchedAt: data?.switched_at ?? null };
+      return { live: data?.live ?? false, switchedAt: data?.switched_at ?? null, testPhones: data?.test_phones ?? [] };
     },
   });
 
 export function useSetKycLive() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (live: boolean) => {
+    mutationFn: async (patch: { live?: boolean; test_phones?: string[] }) => {
       // Refused by the database for anyone but the Resident Pastor; .select().single()
       // turns "no row changed" into an error.
-      const { error } = await supabase.from('kyc_settings').update({ live }).not('church_id', 'is', null).select('live').single();
+      const { error } = await supabase.from('kyc_settings').update(patch).not('church_id', 'is', null).select('live').single();
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['kyc-settings'] }),
@@ -228,6 +229,7 @@ export async function checkKycDuplicates(contacts: { email?: string; phone?: str
 
 // What recording attendance did, in words for the screen.
 export const ATTENDED_OUTCOME: Record<string, string> = {
+  confirm: 'Waiting for you to confirm the match',
   stage_set: 'Recorded at TECi Stage 1',
   added: 'Added to the system at TECi Stage 1',
   linked_existing: 'Matched to their existing record',
@@ -237,14 +239,17 @@ export const ATTENDED_OUTCOME: Record<string, string> = {
 export const useRecordAttended = (projectId: string | undefined) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { invitationId: string; firstName?: string; surname?: string }) => {
+    mutationFn: async (v: { invitationId: string; firstName?: string; surname?: string; confirmPerson?: string; addNew?: boolean }) => {
       const { data, error } = await supabase.rpc('kyc_record_attended', {
         p_invitation_id: v.invitationId,
         p_first_name: v.firstName,
         p_surname: v.surname,
+        p_confirm_person: v.confirmPerson,
+        p_add_new: v.addNew ?? false,
       });
       if (error) throw error;
-      return data as unknown as { person_id: string; outcome: string };
+      // outcome 'confirm': nothing recorded yet; name is the person they may be.
+      return data as unknown as { person_id: string; outcome: string; name?: string };
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['kyc-invitations', projectId] });

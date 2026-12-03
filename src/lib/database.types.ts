@@ -700,14 +700,14 @@ isOneToOne: false
                   ]
                 },"kyc_settings": {
                   Row: {
-                    "church_id": string,"live": boolean,"switched_at": string | null,"switched_by": string | null
+                    "church_id": string,"live": boolean,"switched_at": string | null,"switched_by": string | null,"test_phones": (string)[]
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id": string,"live"?: boolean,"switched_at"?: string | null,"switched_by"?: string | null
+                    "church_id": string,"live"?: boolean,"switched_at"?: string | null,"switched_by"?: string | null,"test_phones"?: (string)[]
                   }
                   Update: {
-                    "church_id"?: string,"live"?: boolean,"switched_at"?: string | null,"switched_by"?: string | null
+                    "church_id"?: string,"live"?: boolean,"switched_at"?: string | null,"switched_by"?: string | null,"test_phones"?: (string)[]
                   }
                   Relationships: [
                     {
@@ -2244,8 +2244,11 @@ isOneToOne: false
 "kyc_duplicate_check":
 { Args: { "p_contacts": Json }; Returns: Json
                            },
+"kyc_finish_send":
+{ Args: { "p_error": string,"p_invitation_id": string,"p_sent": (string)[],"p_token": string }; Returns: string
+                           },
 "kyc_record_attended":
-{ Args: { "p_first_name"?: string,"p_invitation_id": string,"p_surname"?: string }; Returns: Json
+{ Args: { "p_add_new"?: boolean,"p_confirm_person"?: string,"p_first_name"?: string,"p_invitation_id": string,"p_surname"?: string }; Returns: Json
                            },
 "leaders_carrying_too_much":
 { Args: Record<PropertyKey, never>; Returns: {

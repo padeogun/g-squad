@@ -6175,18 +6175,26 @@ reset role; select test.login('');
 -- ---------- KYC sending rules, go-live switch, TECi Stage 1, feedback limits (migration 49)
 -- R: one resend only and only for failed channels; nothing to non-leaders until the Resident
 -- Pastor switches KYC sending on; attendance gives Stage 1 without lowering or duplicating.
+-- (Security review 52 changes: M01-M08.)
 reset role; select test.login('');
--- A future session (for "not started yet"), and four invitations at the Bible study (started).
-insert into public.projects (church_id, level, name, starts_at, ends_at, status, is_event, owner_user_id)
-values (test.id('churchA'), 'church', 'KYC session next month', now() + interval '30 days', now() + interval '30 days 2 hours', 'approved', true, test.id('ops'));
+-- A KYC session type, one session that has started and one next month.
+insert into public.project_types (church_id, name, is_teci_kyc) values (test.id('churchA'), 'Know Your Church', true);
+insert into test.ids select 'tKyc', id from public.project_types where church_id = test.id('churchA') and name = 'Know Your Church';
+insert into public.projects (church_id, level, name, type_id, starts_at, ends_at, status, is_event, owner_user_id) values
+  (test.id('churchA'), 'church', 'KYC session last week', test.id('tKyc'), now() - interval '7 days', now() - interval '7 days' + interval '2 hours', 'approved', true, test.id('ops')),
+  (test.id('churchA'), 'church', 'KYC session next month', test.id('tKyc'), now() + interval '30 days', now() + interval '30 days 2 hours', 'approved', true, test.id('ops'));
+insert into test.ids select 'kycPast', id from public.projects where name = 'KYC session last week';
 insert into test.ids select 'kycFuture', id from public.projects where name = 'KYC session next month';
 insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_email, channels, created_by) values
-  (test.id('churchA'), test.id('evBible'), 'Leader Ops', 'ops@example.org', array['email'], test.id('teci')),
-  (test.id('churchA'), test.id('evBible'), 'Outside Person', 'outside@example.org', array['email'], test.id('teci')),
-  (test.id('churchA'), test.id('evBible'), 'Brand New', 'brandnew@example.org', array['email'], test.id('teci')),
-  (test.id('churchA'), test.id('kycFuture'), 'Too Early', 'early@example.org', array['email'], test.id('teci'));
+  (test.id('churchA'), test.id('kycPast'), 'Leader Ops', 'ops@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('kycPast'), 'Outside Person', 'outside@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('kycPast'), 'Brand New', 'brandnew@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('kycFuture'), 'Too Early', 'early@example.org', array['email'], test.id('teci')),
+  (test.id('churchA'), test.id('evBible'), 'Wrong Event', 'wrong@example.org', array['email'], test.id('teci'));
 insert into test.ids select 'inv_' || split_part(invitee_email, '@', 1), id from public.kyc_invitations
- where invitee_email in ('ops@example.org','outside@example.org','brandnew@example.org','early@example.org');
+ where invitee_email in ('ops@example.org','outside@example.org','brandnew@example.org','early@example.org','wrong@example.org');
+select test.throws($q$insert into public.kyc_invitations (project_id, invitee_name, invitee_email, channels) values ((select id from public.projects limit 1), 'X', 'not-an-email', array['email'])$q$,
+                   'M07: an invitee email must look like one');
 
 -- Test mode (switch off): a leader's own address goes, anyone else's is held back unused.
 select test.ok((select (public.kyc_claim_send(test.id('inv_ops'))->>'ok')::boolean), 'R: in test mode a leader''s own address may be sent');
@@ -6194,20 +6202,34 @@ select test.ok((select public.kyc_claim_send(test.id('inv_outside'))->>'reason' 
 select test.ok((select attempts = 0 and status = 'pending' from public.kyc_invitations where id = test.id('inv_outside')),
                'R: ... and uses no attempt');
 select test.ok((select public.kyc_claim_send(test.id('inv_ops'))->>'reason' = 'in_progress'), 'R: a second call while sending is refused');
--- The first send fails; one resend is allowed, then no more.
-update public.kyc_invitations set status = 'failed', claimed_at = null where id = test.id('inv_ops');
+-- M04: only the claim that made a send can record its result.
+select test.ok((select public.kyc_finish_send(test.id('inv_ops'), now() - interval '1 hour', array['email'], null) = 'stale'),
+               'M04: a result with the wrong claim token is ignored');
+select test.ok((select public.kyc_finish_send(test.id('inv_ops'), (select claimed_at from public.kyc_invitations where id = test.id('inv_ops')), '{}', 'email: failed') = 'failed'),
+               'M04: ... the right token records it');
 select test.ok((select (public.kyc_claim_send(test.id('inv_ops'))->>'attempt')::int = 2), 'R: one resend is allowed');
 update public.kyc_invitations set status = 'failed', claimed_at = null where id = test.id('inv_ops');
 select test.ok((select public.kyc_claim_send(test.id('inv_ops'))->>'reason' = 'no_resends_left'), 'R: ... and no second resend');
+-- M04: a last attempt left 'sending' (crash) is closed off, not stuck.
+update public.kyc_invitations set status = 'sending', claimed_at = now() - interval '20 minutes' where id = test.id('inv_ops');
+select test.ok((select public.kyc_claim_send(test.id('inv_ops'))->>'reason' = 'no_resends_left'), 'M04: an interrupted last attempt is refused');
+select test.ok((select status = 'failed' from public.kyc_invitations where id = test.id('inv_ops')), 'M04: ... and marked failed');
+-- M03: WhatsApp in test mode only to the Resident Pastor's test list (digits compared).
+update public.kyc_invitations set channels = array['whatsapp'], invitee_phone = '+44 7700 900444' where id = test.id('inv_outside');
+select test.ok((select public.kyc_claim_send(test.id('inv_outside'))->>'reason' = 'test_mode'), 'M03: a number not on the test list is held back');
+update public.kyc_settings set test_phones = array['07700900444', '447700900444'] where church_id = test.id('churchA');
+select test.ok((select (public.kyc_claim_send(test.id('inv_outside'))->>'ok')::boolean), 'M03: ... one on the list may be sent');
 -- A partly sent invitation resends only what failed.
-update public.kyc_invitations set channels = array['email','whatsapp'], invitee_phone = '07700900222', channels_sent = array['whatsapp'],
+update public.kyc_invitations set channels = array['email','whatsapp'], channels_sent = array['whatsapp'],
        status = 'partial', attempts = 1, claimed_at = null where id = test.id('inv_outside');
 update public.kyc_settings set live = true where church_id = test.id('churchA');
 select test.ok((select public.kyc_claim_send(test.id('inv_outside'))->'channels' = '["email"]'::jsonb),
                'R: a resend sends only the channel that failed (switch on)');
+select test.ok((select public.kyc_finish_send(test.id('inv_outside'), (select claimed_at from public.kyc_invitations where id = test.id('inv_outside')), array['email'], null) = 'sent'),
+               'M04: ... and the channels add up to sent');
 reset role;
 
--- Only the Resident Pastor switches sending on.
+-- Only the Resident Pastor switches sending on, and it is logged.
 select test.login('ops'); set role authenticated;
 with u as (update public.kyc_settings set live = false returning 1)
 select test.ok((select count(*) = 0 from u), 'R: the Operations Lead cannot switch KYC sending');
@@ -6215,17 +6237,29 @@ reset role;
 select test.login('rp'); set role authenticated;
 select test.lives($q$update public.kyc_settings set live = false$q$, 'R: the Resident Pastor can');
 select test.ok((select switched_by = test.id('rp') from public.kyc_settings), 'R: ... and who did it is stamped');
-reset role;
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'kyc_sending_switched' and actor_id = test.id('rp')),
+               'M08: ... and written to the audit log');
 select test.login('ul_a'); set role authenticated;
 select test.ok((select count(*) = 0 from public.kyc_settings), 'R: a Team Lead does not see the switch');
 select test.throws(format('select public.kyc_record_attended(%L)', test.id('inv_brandnew')), 'R: ... nor records attendance');
 select test.throws(format('select public.kyc_claim_send(%L)', test.id('inv_brandnew')), 'R: the claim is for the sending function only');
 reset role;
 
--- Attendance and TECi Stage 1.
+-- Attendance and TECi Stage 1 (TECi Coordinator only, sent invitations, KYC sessions).
+reset role; select test.login('');
+update public.kyc_invitations set status = 'sent', channels_sent = channels where id in (test.id('inv_brandnew'), test.id('inv_early'), test.id('inv_wrong'));
+select test.login('ops'); set role authenticated;
+select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_brandnew'), 'Brand', 'New'),
+                   'M05: the Operations Lead does not record attendance (TECi stages are the TECi Coordinator''s)');
+reset role;
 select test.login('teci'); set role authenticated;
 select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_early'), 'Too', 'Early'),
                    'R: attendance waits until the session has started');
+select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_wrong'), 'Wrong', 'Event'),
+                   'M06: attendance only for KYC sessions');
+select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_ops'), 'Leader', 'Ops'),
+                   'M06: ... and only for invitations that were sent');
 select test.throws(format('select public.kyc_record_attended(%L)', test.id('inv_brandnew')),
                    'R: a new contact needs a first name and surname');
 select test.ok((select public.kyc_record_attended(test.id('inv_brandnew'), 'Brand', 'New')->>'outcome' = 'added'),
@@ -6235,21 +6269,38 @@ select test.ok((select s.stage_no = 1 and p.teci_verified_at is not null from pu
 select test.throws(format('select public.kyc_record_attended(%L, %L, %L)', test.id('inv_brandnew'), 'Brand', 'New'),
                    'R: attendance is recorded once');
 reset role; select test.login('');
--- The same person invited again by phone only: linked, not added twice.
+-- M01: the same person invited again by phone only: shown for confirmation, then linked.
 update public.people set phones = array['07700900333'] where lower(email) = 'brandnew@example.org';
-insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_phone, channels, created_by)
-values (test.id('churchA'), test.id('evBible'), 'B New', '07700900333', array['whatsapp'], test.id('teci'));
-insert into test.ids select 'inv_again', id from public.kyc_invitations where invitee_phone = '07700900333';
+insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_phone, channels, created_by, status, channels_sent)
+values (test.id('churchA'), test.id('kycPast'), 'B New', '07700 900333', array['whatsapp'], test.id('teci'), 'pending', '{}');
+update public.kyc_invitations set status = 'sent', channels_sent = channels where invitee_name = 'B New';
+insert into test.ids select 'inv_again', id from public.kyc_invitations where invitee_name = 'B New';
 select test.login('teci'); set role authenticated;
-select test.ok((select public.kyc_record_attended(test.id('inv_again'), 'B', 'New')->>'outcome' = 'linked_existing'),
-               'R: a returning contact is linked to their record, not duplicated');
-select test.ok((select count(*) = 1 from public.people where lower(email) = 'brandnew@example.org'), 'R: ... still one person');
+select test.ok((select public.kyc_record_attended(test.id('inv_again'), 'B', 'New')->>'outcome' = 'confirm'),
+               'M01: a match is shown for confirmation, not linked silently');
+select test.ok((select attended_at is null from public.kyc_invitations where id = test.id('inv_again')), 'M01: ... nothing is recorded yet');
+select test.ok((select public.kyc_record_attended(test.id('inv_again'), 'B', 'New',
+                  (select id from public.people where lower(email) = 'brandnew@example.org'))->>'outcome' = 'linked_existing'),
+               'M01: once confirmed, they are linked, not added twice');
+select test.ok((select count(*) = 1 from public.people where lower(email) = 'brandnew@example.org'), 'M01: ... still one person');
+reset role; select test.login('');
+-- M01: a phone shared by two people is not a match; the coordinator may add them as new.
+update public.people set phones = array['07700900555'] where id = test.id('p4');
+update public.people set phones = array['07700900555'] where lower(email) = 'brandnew@example.org';
+insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_phone, channels, created_by)
+values (test.id('churchA'), test.id('kycPast'), 'Teen Child', '07700900555', array['whatsapp'], test.id('teci'));
+update public.kyc_invitations set status = 'sent', channels_sent = channels where invitee_name = 'Teen Child';
+insert into test.ids select 'inv_teen', id from public.kyc_invitations where invitee_name = 'Teen Child';
+select test.login('teci'); set role authenticated;
+select test.ok((select public.kyc_record_attended(test.id('inv_teen'), 'Teen', 'Child')->>'outcome' = 'added'),
+               'M01: a phone shared by two people matches no one; the invitee is added as themselves');
 reset role; select test.login('');
 -- Someone already further on keeps their stage.
 update public.people set teci_stage_id = (select id from public.teci_stages where church_id = test.id('churchA') and stage_no = 2)
  where id = test.id('p4');
 insert into public.kyc_invitations (church_id, project_id, person_id, invitee_name, invitee_email, channels, created_by)
-values (test.id('churchA'), test.id('evBible'), test.id('p4'), 'Dee again', 'dee@example.org', array['email'], test.id('teci'));
+values (test.id('churchA'), test.id('kycPast'), test.id('p4'), 'Dee again', 'dee@example.org', array['email'], test.id('teci'));
+update public.kyc_invitations set status = 'sent', channels_sent = channels where invitee_name = 'Dee again';
 insert into test.ids select 'inv_dee', id from public.kyc_invitations where invitee_name = 'Dee again';
 select test.login('teci'); set role authenticated;
 select test.ok((select public.kyc_record_attended(test.id('inv_dee'))->>'outcome' = 'already_in_teci'),
@@ -6264,12 +6315,15 @@ select test.login('b_ops'); set role authenticated;
 select test.throws(format('select public.kyc_record_attended(%L)', test.id('inv_dee')), 'R: another church cannot record it');
 reset role;
 
--- Feedback: ten a day, and kept a year.
+-- Feedback: ten a day, the database's own time, kept a year.
 select test.login('ul_b'); set role authenticated;
-select test.lives($q$insert into public.app_feedback (category, body) select 'suggestion', 'Suggestion number ' || g from generate_series(1, 10) g$q$,
+select test.lives($q$insert into public.app_feedback (category, body, created_at) select 'suggestion', 'Suggestion number ' || g, now() - interval '2 days' from generate_series(1, 10) g$q$,
                   'R: ten pieces of feedback in a day are fine');
-select test.throws($q$insert into public.app_feedback (category, body) values ('other', 'The eleventh one today')$q$, 'R: ... the eleventh is refused');
+select test.throws($q$insert into public.app_feedback (category, body) values ('other', 'The eleventh one today')$q$,
+                   'R: ... the eleventh is refused (M02: even when the first ten were back-dated)');
 reset role; select test.login('');
+select test.ok((select count(*) = 10 from public.app_feedback where body like 'Suggestion number %' and created_at > now() - interval '1 hour'),
+               'M02: the database sets the time feedback was sent');
 update public.app_feedback set created_at = now() - interval '13 months' where body = 'Suggestion number 1';
 select test.ok((select app.app_feedback_retention() = 1), 'R: feedback older than 12 months is deleted');
 select test.ok(not exists (select 1 from public.app_feedback where body = 'Suggestion number 1'), 'R: ... and is gone');

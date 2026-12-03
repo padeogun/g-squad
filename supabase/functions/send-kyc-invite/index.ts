@@ -235,7 +235,7 @@ Deno.serve(async (req) => {
   // which the browser-side rules deliberately do not allow.
   const { data: inv, error: invErr } = await asCaller
     .from('kyc_invitations')
-    .select('id, church_id, project_id, invitee_name, invitee_email, invitee_phone, channels, channels_sent, status')
+    .select('id, church_id, project_id, invitee_name, invitee_email, invitee_phone, channels, status')
     .eq('id', invId)
     .maybeSingle();
   if (invErr || !inv) return json(404, { error: 'Invitation not found' }, cors);
@@ -251,13 +251,14 @@ Deno.serve(async (req) => {
   // Pastor switches KYC sending on, keeps only leaders' own addresses and numbers.
   const { data: claimData, error: claimErr } = await admin.rpc('kyc_claim_send', { p_invitation_id: invId });
   if (claimErr) return json(500, { error: 'Could not start sending' }, cors);
-  const claim = (claimData ?? {}) as { ok?: boolean; reason?: string; channels?: string[]; held?: string[] };
+  const claim = (claimData ?? {}) as { ok?: boolean; reason?: string; channels?: string[]; held?: string[]; token?: string };
   if (!claim.ok) {
     const why: Record<string, [number, string]> = {
       already_sent:    [200, 'Already sent'],
       in_progress:     [409, 'This invitation is being sent now'],
       no_resends_left: [409, 'This invitation has already been resent once'],
-      test_mode:       [409, 'Not sent: KYC sending is in test mode until the Resident Pastor switches it on (only leaders\' own addresses and numbers receive messages)'],
+      test_mode:       [409, 'Not sent: KYC sending is in test mode until the Resident Pastor switches it on (only leaders\' own emails and the test WhatsApp numbers receive messages)'],
+      daily_limit:     [429, 'The daily limit of 200 KYC messages has been reached; the rest can be sent tomorrow'],
       nothing_to_send: [409, 'Nothing left to send'],
       not_found:       [404, 'Invitation not found'],
     };
@@ -277,7 +278,6 @@ Deno.serve(async (req) => {
   // Only the channels the claim allowed; channels held back in test mode are not attempted.
   const channels: string[] = Array.isArray(claim.channels) ? claim.channels : [];
   const held: string[] = Array.isArray(claim.held) ? claim.held : [];
-  const alreadySent: string[] = Array.isArray(inv.channels_sent) ? inv.channels_sent : [];
   const errors: string[] = [];
   const sentNow: string[] = [];
 
@@ -300,18 +300,17 @@ Deno.serve(async (req) => {
   }
   for (const h of held) errors.push(`${h}: held back (test mode)`);
 
-  // Overall state across all the invitation's channels, counting what went earlier.
-  const allSent = [...new Set([...alreadySent, ...sentNow])];
-  const wanted  = Array.isArray(inv.channels) ? inv.channels : [];
-  const status  = allSent.length === 0 ? 'failed' : wanted.every((c) => allSent.includes(c)) ? 'sent' : 'partial';
-
-  await admin.from('kyc_invitations').update({
-    status,
-    channels_sent: allSent,
-    claimed_at:    null,
-    sent_at:       sentNow.length ? new Date().toISOString() : undefined,
-    error_detail:  errors.length ? errors.join('; ').slice(0, 500) : null,
-  }).eq('id', invId);
+  // Record the result for THIS claim only (review 52, M04): the database adds the channels
+  // that went to those sent before and works out the overall status; a stale call changes
+  // nothing.
+  const { data: finished, error: finishErr } = await admin.rpc('kyc_finish_send', {
+    p_invitation_id: invId,
+    p_token: claim.token ?? '',
+    p_sent: sentNow,
+    p_error: errors.length ? errors.join('; ') : '',
+  });
+  if (finishErr) return json(500, { error: 'Sent, but the result could not be saved' }, cors);
+  const status = String(finished ?? 'failed');
 
   if (status === 'failed') return json(502, { error: errors.join('; ') }, cors);
   return json(200, { status }, cors);

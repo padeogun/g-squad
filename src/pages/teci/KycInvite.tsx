@@ -92,7 +92,9 @@ export function KycInvite() {
   const resend = useResendKycInvite(projectId || undefined);
   const attended = useRecordAttended(projectId || undefined);
   // Attendance for a new contact asks for first name and surname before they are added.
-  const [attendFor, setAttendFor] = useState<{ id: string; firstName: string; surname: string } | null>(null);
+  const [attendFor, setAttendFor] = useState<{ id: string; firstName: string; surname: string; addNew?: boolean } | null>(null);
+  // A possible match for a new contact, waiting for the TECi Coordinator to confirm (M01).
+  const [confirmFor, setConfirmFor] = useState<{ id: string; personId: string; name: string; invitee: string } | null>(null);
   const [attendNote, setAttendNote] = useState<Record<string, string>>({});
   // The time the page opened: enough to tell whether a session has started.
   const [openedAt] = useState(() => Date.now());
@@ -103,6 +105,8 @@ export function KycInvite() {
 
   const allowed = hasRole(me.data, 'teci_coordinator', 'operations_lead');
   const isPastor = hasRole(me.data, 'resident_pastor');
+  // Only the TECi Coordinator records attendance (they alone set TECi stages; review 52, M05).
+  const isTeci = hasRole(me.data, 'teci_coordinator');
 
   if (me.isPending) return <LoadingState />;
   if (!allowed && isPastor) {
@@ -110,7 +114,13 @@ export function KycInvite() {
     return (
       <>
         <SectionHeading eyebrow="People and Teams" title="KYC invites" rule />
-        <LiveSwitch live={live.data?.live ?? false} busy={setLive.isPending} onChange={(v) => setLive.mutate(v)} error={setLive.error} />
+        <LiveSwitch
+          live={live.data?.live ?? false}
+          testPhones={live.data?.testPhones ?? []}
+          busy={setLive.isPending}
+          onChange={(patch) => setLive.mutate(patch)}
+          error={setLive.error}
+        />
       </>
     );
   }
@@ -257,8 +267,8 @@ export function KycInvite() {
       {live.data && !live.data.live && (
         <Notice tone="warn" title="Test mode">
           Until the Resident Pastor switches KYC sending on (after the go-live checklist), only
-          leaders&rsquo; own sign-in emails and phone numbers receive messages. Other invitations
-          are saved and held back, ready to send once sending is on.
+          leaders&rsquo; own sign-in emails and the Resident Pastor&rsquo;s test WhatsApp numbers
+          receive messages. Other invitations are saved and held back, ready to send once sending is on.
         </Notice>
       )}
 
@@ -362,6 +372,10 @@ export function KycInvite() {
 
             {tab === 'new' && (
               <form className="app-form" onSubmit={(e) => void addNewContact(e)} noValidate>
+                <p className="type-caption" style={{ margin: 0 }}>
+                  Only add people who have agreed to be contacted about Know Your Church. Their details
+                  are kept 12 months; if they attend, they get a G-Squad record at TECi Stage 1.
+                </p>
                 <div className="tec-fields">
                   <TextField
                     id="new-name"
@@ -551,16 +565,28 @@ export function KycInvite() {
                     <AttendedCell
                       inv={inv}
                       started={sessionStarted}
+                      canRecord={isTeci}
                       busy={attended.isPending}
                       note={attendNote[inv.id]}
                       onMark={() => {
-                        if (inv.person_id) {
-                          attended.mutate({ invitationId: inv.id }, {
-                            onSuccess: (r) => setAttendNote((n) => ({ ...n, [inv.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' })),
-                          });
-                        } else {
-                          setAttendFor({ id: inv.id, ...splitName(inv.invitee_name) });
-                        }
+                        const names = splitName(inv.invitee_name);
+                        // First ask the database: it records an existing person straight away,
+                        // or names a possible match to confirm, or asks for the new person's name.
+                        // No names on this first call: a new contact with no match comes back
+                        // asking for their name, so the coordinator checks it before anyone is added.
+                        attended.mutate({ invitationId: inv.id }, {
+                          onSuccess: (r) => {
+                            if (r.outcome === 'confirm' && r.name) {
+                              setConfirmFor({ id: inv.id, personId: r.person_id, name: r.name, invitee: inv.invitee_name });
+                            } else {
+                              setAttendNote((n) => ({ ...n, [inv.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' }));
+                            }
+                          },
+                          onError: () => {
+                            // A new contact with no match needs their name checked first.
+                            if (!inv.person_id) setAttendFor({ id: inv.id, ...names });
+                          },
+                        });
                       }}
                     />
                   ),
@@ -570,7 +596,43 @@ export function KycInvite() {
             {resend.data && resend.data.status !== 'sent' && resend.data.message && (
               <Notice tone="warn" title="Resend">{resend.data.message}</Notice>
             )}
-            {attended.isError && <Notice tone="danger" title="Attendance not recorded">{friendlyError(attended.error)}</Notice>}
+            {attended.isError && !attendFor && <Notice tone="danger" title="Attendance not recorded">{friendlyError(attended.error)}</Notice>}
+            {confirmFor && (
+              <Notice tone="warn" title="Is this the same person?">
+                <p style={{ margin: 0 }}>
+                  {confirmFor.invitee}&rsquo;s contact details match <strong>{confirmFor.name}</strong>, who is
+                  already on record. If it is the same person, their record is used (no duplicate).
+                </p>
+                <div className="app-inline-row" style={{ marginTop: 'var(--space-2)' }}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={attended.isPending}
+                    onClick={() => {
+                      const c = confirmFor;
+                      attended.mutate({ invitationId: c.id, confirmPerson: c.personId }, {
+                        onSuccess: (r) => {
+                          setAttendNote((n) => ({ ...n, [c.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' }));
+                          setConfirmFor(null);
+                        },
+                      });
+                    }}
+                  >
+                    Yes, same person
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setAttendFor({ id: confirmFor.id, ...splitName(confirmFor.invitee), addNew: true });
+                      setConfirmFor(null);
+                    }}
+                  >
+                    No, add them as a new person
+                  </Button>
+                </div>
+              </Notice>
+            )}
             {attendFor && (
               <form
                 className="app-form"
@@ -578,7 +640,7 @@ export function KycInvite() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   const f = attendFor;
-                  attended.mutate({ invitationId: f.id, firstName: f.firstName, surname: f.surname }, {
+                  attended.mutate({ invitationId: f.id, firstName: f.firstName, surname: f.surname, addNew: f.addNew }, {
                     onSuccess: (r) => {
                       setAttendNote((n) => ({ ...n, [f.id]: ATTENDED_OUTCOME[r.outcome] ?? 'Recorded' }));
                       setAttendFor(null);
@@ -630,9 +692,11 @@ function StatusCell({ inv, busy, onResend }: { inv: KycInvitation; busy: boolean
 }
 
 // Attendance: a button once the session has started; then what was recorded.
-function AttendedCell({ inv, started, busy, note, onMark }: { inv: KycInvitation; started: boolean; busy: boolean; note?: string; onMark: () => void }) {
+function AttendedCell({ inv, started, canRecord, busy, note, onMark }: { inv: KycInvitation; started: boolean; canRecord: boolean; busy: boolean; note?: string; onMark: () => void }) {
   if (inv.attended_at) return <Chip tone="ok">{note ?? 'Attended'}</Chip>;
   if (!started) return <span className="type-caption">After the session</span>;
+  if (inv.status !== 'sent' && inv.status !== 'partial') return <span className="type-caption">Not sent</span>;
+  if (!canRecord) return <span className="type-caption">TECi Coordinator records</span>;
   return (
     <Button variant="quiet" size="sm" disabled={busy} onClick={onMark} aria-label={`Mark ${inv.invitee_name} as attended`}>
       Mark attended
@@ -640,22 +704,41 @@ function AttendedCell({ inv, started, busy, note, onMark }: { inv: KycInvitation
   );
 }
 
-// The Resident Pastor's switch for real sending (Paul's go-live checklist first).
-function LiveSwitch({ live, busy, onChange, error }: { live: boolean; busy: boolean; onChange: (v: boolean) => void; error: unknown }) {
+// The Resident Pastor's switch for real sending (Paul's go-live checklist first), and the
+// WhatsApp numbers that may receive test messages before then (review 52, M03).
+function LiveSwitch({ live, testPhones, busy, onChange, error }: {
+  live: boolean; testPhones: string[]; busy: boolean;
+  onChange: (patch: { live?: boolean; test_phones?: string[] }) => void; error: unknown;
+}) {
+  const [phones, setPhones] = useState(testPhones.join(', '));
+  const list = phones.split(',').map((p) => p.trim()).filter(Boolean).slice(0, 10);
   return (
     <Card title="KYC sending">
       <p style={{ margin: 0 }}>
         {live
           ? 'On: invitations go to everyone invited.'
-          : 'Test mode: only leaders’ own sign-in emails and phone numbers receive messages.'}
+          : 'Test mode: only leaders’ own sign-in emails and the test WhatsApp numbers below receive messages.'}
       </p>
       <p className="type-caption" style={{ margin: 0 }}>
         Switch on only when the go-live checklist is done: privacy notice given, Meta (WhatsApp)
-        and Resend data processing terms filed, and the DPIA updated for invitee contacts.
+        and Resend data processing terms filed, and the DPIA updated for invitee contacts. Every
+        change is recorded in the audit log.
       </p>
       <div>
-        <Button variant={live ? 'secondary' : 'primary'} disabled={busy} onClick={() => onChange(!live)}>
+        <Button variant={live ? 'secondary' : 'primary'} disabled={busy} onClick={() => onChange({ live: !live })}>
           {live ? 'Switch to test mode' : 'Switch KYC sending on'}
+        </Button>
+      </div>
+      <TextField
+        id="kyc-test-phones"
+        label="Test WhatsApp numbers"
+        hint="Up to 10, separated by commas (leaders' own phones, for trying the app)"
+        value={phones}
+        onChange={(e: ChangeEvent<HTMLInputElement>) => setPhones(e.target.value)}
+      />
+      <div>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={() => onChange({ test_phones: list })}>
+          Save test numbers
         </Button>
       </div>
       {error ? <Notice tone="danger">{friendlyError(error)}</Notice> : null}
