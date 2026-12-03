@@ -1072,6 +1072,38 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"newsletter_team": {
+                  Row: {
+                    "added_by": string | null,"church_id": string,"contribution": string | null,"created_at": string,"id": string,"person_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "added_by"?: string | null,"church_id"?: string,"contribution"?: string | null,"created_at"?: string,"id"?: string,"person_id": string
+                  }
+                  Update: {
+                    "added_by"?: string | null,"church_id"?: string,"contribution"?: string | null,"created_at"?: string,"id"?: string,"person_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "newsletter_team_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "newsletter_team_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: true
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "newsletter_team_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: true
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    }
+                  ]
                 },"one_to_one_answers": {
                   Row: {
                     "answer": string,"church_id": string,"created_at": string,"id": string,"one_to_one_id": string,"prompt_id": string,"updated_at": string
@@ -2177,6 +2209,9 @@ isOneToOne: false
               "display_name": string,"is_my_deputy": boolean,"user_id": string
             }[]
                            },
+"add_newsletter_team_member":
+{ Args: { "p_contribution"?: string,"p_person": string }; Returns: string
+                           },
 "anonymise_person":
 { Args: { "p_person": string }; Returns: undefined
                            },
@@ -2345,6 +2380,11 @@ isOneToOne: false
               "item": string,"label": string,"total": number
             }[]
                            },
+"newsletter_member_search":
+{ Args: { "p_q": string }; Returns: {
+              "display_name": string,"person_id": string
+            }[]
+                           },
 "newsletter_next_recipients":
 { Args: { "p_issue": string,"p_limit"?: number }; Returns: {
               "email": string,"first_name": string,"links": Json,"person_id": string
@@ -2366,6 +2406,11 @@ isOneToOne: false
                            },
 "newsletter_send_content":
 { Args: { "p_issue": string }; Returns: Json
+                           },
+"newsletter_team_list":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "contribution": string,"display_name": string,"id": string,"still_serving": boolean
+            }[]
                            },
 "newsletter_test_send":
 { Args: { "p_issue": string }; Returns: (string)[]
@@ -2389,6 +2434,9 @@ isOneToOne: false
                            },
 "redeem_email_link":
 { Args: { "p_token": string }; Returns: string
+                           },
+"remove_newsletter_team_member":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "remove_person_pathway":
 { Args: { "p_entry": string }; Returns: undefined

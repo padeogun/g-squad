@@ -6,7 +6,7 @@
 // when and to whom it is sent. These hooks read and write through it; the helpers at the
 // bottom only decide which buttons to offer, and are unit-tested.
 // -------------------------------------------------------------------------------------
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
 import { REACTIONS, type IssueContent } from '../../supabase/functions/_shared/newsletter.ts';
@@ -250,4 +250,57 @@ export function heldForSendNow(
 ): boolean {
   if (issue.status !== 'approved' || issue.send_now_at || !issue.send_on || !issue.pastor_approved_at) return false;
   return Date.parse(issue.pastor_approved_at) > londonInstant(issue.send_on, sendHour);
+}
+
+// ---- the newsletter team (migration 51) -----------------------------------------------
+// G-Squad members named as the editor's team: no account and no access to the app. The
+// editor cannot read member records, so names come from definer functions that return
+// the name (and, while searching, team names) only.
+export const TEAM_KEEPER_ROLES: AppRole[] = ['newsletter_editor', 'gsquad_coordinator'];
+
+export const useNewsletterTeam = () =>
+  useQuery({
+    queryKey: ['newsletter', 'team'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('newsletter_team_list');
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+// Search as you type: nothing is asked for until two letters are typed.
+export const useNewsletterMemberSearch = (term: string) => {
+  const q = term.trim();
+  return useQuery({
+    queryKey: ['newsletter', 'team-search', q],
+    enabled: q.length >= 2,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('newsletter_member_search', { p_q: q });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+};
+
+export function useNewsletterTeamChange() {
+  const qc = useQueryClient();
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['newsletter'] });
+  const add = useMutation({
+    mutationFn: async (v: { personId: string; contribution: string }) => {
+      const { error } = await supabase.rpc('add_newsletter_team_member', {
+        p_person: v.personId,
+        p_contribution: v.contribution.trim() || undefined,
+      });
+      if (error) throw error;
+    },
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('remove_newsletter_team_member', { p_id: id });
+      if (error) throw error;
+    },
+    onSuccess: refresh,
+  });
+  return { add, remove };
 }
