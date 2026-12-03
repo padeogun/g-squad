@@ -42,6 +42,8 @@ import { EmailLink } from '../pages/EmailLink';
 import { AuthConfirm } from '../pages/AuthConfirm';
 import { ImportAttendance } from '../pages/sunday/ImportAttendance';
 import { BackupRestore } from '../pages/admin/BackupRestore';
+import { KycInvite } from '../pages/teci/KycInvite';
+import { Feedback } from '../pages/admin/Feedback';
 
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignIn /> },
@@ -90,6 +92,10 @@ export const router = createBrowserRouter([
           { path: '/newsletter/:id', element: <Issue /> },
           { path: '/admin/forms/:formId', element: <ReferenceForm /> },
           { path: '/admin/backup', element: <BackupRestore /> },
+          // Migration 46: KYC session invites (TECi Coordinator / Operations Lead).
+          { path: '/teci/invite', element: <KycInvite /> },
+          // Migration 46: in-app feedback review (Ops Lead / Coordinator).
+          { path: '/admin/feedback', element: <Feedback /> },
           ...PLACEHOLDER_ITEMS.map((i) => ({
             path: i.path,
             element: <ComingSoon title={i.label} slice={i.slice} />,

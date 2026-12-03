@@ -67,6 +67,14 @@ export const NAV: NavGroup[] = [
         built: true,
         roles: ['teci_coordinator', 'gsquad_coordinator', 'resident_pastor', 'operations_lead'],
       },
+      // Migration 46: send WhatsApp / email invites to KYC sessions.
+      {
+        label: 'KYC invites',
+        path: '/teci/invite',
+        slice: 3,
+        built: true,
+        roles: ['teci_coordinator', 'operations_lead'] as const,
+      },
       // Team Leads hold them; the Purpose Head, Coordinator and Resident Pastor read them.
       {
         label: 'One-to-ones',
@@ -126,6 +134,14 @@ export const NAV: NavGroup[] = [
       {
         label: 'Backup and restore',
         path: '/admin/backup',
+        slice: 2,
+        built: true,
+        roles: ['operations_lead', 'gsquad_coordinator'] as const,
+      },
+      // Migration 46: in-app feedback review.
+      {
+        label: 'App feedback',
+        path: '/admin/feedback',
         slice: 2,
         built: true,
         roles: ['operations_lead', 'gsquad_coordinator'] as const,

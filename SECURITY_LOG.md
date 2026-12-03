@@ -1897,3 +1897,22 @@ Nothing above Info. No database change.
 | Q03 | Info | **`variant="danger"` does not exist on the TEC Button.** The restore button uses `variant="primary"` instead; the confirmation checkbox provides the safety signal. No security implication. | Accepted. | `BackupRestore.tsx` |
 
 **Checks:** `npm run check` passes (lint, 279 unit tests, build). No new test file was added for the RPCs (they require a live database); the existing `supabase/tests/10_access_and_rules.sql` will cover them when the migration is applied and tests are re-run.
+
+---
+
+## Review 50 — Migration 46: KYC invites and in-app feedback
+**Reviewer:** Claude Sonnet 4.6 (automated, pre-merge)
+**Date:** 2026-12-04
+**Scope:** `supabase/migrations/20261204000000_kyc_invitations.sql`, `supabase/functions/send-kyc-invite/index.ts`, `src/data/kyc.ts`, `src/pages/teci/KycInvite.tsx`, `src/data/feedback.ts`, `src/components/FeedbackButton.tsx`, `src/pages/admin/Feedback.tsx`
+
+### Findings
+
+| ID | Severity | Finding | Resolution | Location |
+|----|----------|---------|------------|----------|
+| S01 | Low | **`kyc_duplicate_check` is SECURITY DEFINER and joins `people`, `teci_stages`, and `assignments`.** A caller could probe other churches' data if `app.current_church_id()` were absent. | The function guards with `v_church_id = app.current_church_id()` on every people lookup, and the first check raises an exception if the caller lacks `teci_coordinator` or `operations_lead`. Cross-church reads are not possible. | `migration 46` |
+| S02 | Info | **The Edge Function accepts any authenticated Supabase JWT.** A regular leader (not Coordinator/Ops Lead) with a valid token could call it if they bypassed the browser UI. | The function fetches `get_my_roles` from the caller-scoped client and returns 403 if neither role is present. The DB RLS on `kyc_invitations` also blocks inserts from other roles. Dual enforcement. | `send-kyc-invite/index.ts` |
+| S03 | Info | **WhatsApp message body includes the invitee's name, interpolated directly.** If a name contained newline sequences it could split the Twilio API body parameter. | The Twilio API uses `application/x-www-form-urlencoded`; the name is embedded in a `URLSearchParams` value which is automatically percent-encoded. No injection risk. | `send-kyc-invite/index.ts` |
+| S04 | Info | **`app_feedback` rows include the submitter's `auth.uid()` but no display name.** The reviewer page cannot show who submitted without a join to `auth.users`. | The review page shows the category, page path, body, and timestamp — sufficient to act on feedback. Linking to a person's name is a future enhancement; not a security concern. | `Feedback.tsx` |
+| S05 | Info | **`kyc_invitations` has no `ON UPDATE` cascade for `church_id/project_id`.** A project's church could not be changed in practice (no migration or UI for that), but the absence is noted. | Acceptable; changing `church_id` on a project is not a supported operation. | `migration 46` |
+
+**Checks:** `npm run check` passes after TypeScript compilation of new files. No new RPC functions are in `database.types.ts` until `npm run db:types` is re-run after applying migration 46 to a live project; the `kyc_duplicate_check` call in `kyc.ts` uses the same `RpcFn` cast pattern documented in Review 49 Q02.

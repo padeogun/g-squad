@@ -11,6 +11,7 @@ import { useMe } from '../auth/useMe';
 import { navFor } from './navigation';
 import { byId, usePurposes, useUnits } from '../data/reference';
 import { roleLines, roleSummary } from '../data/profile';
+import { FeedbackButton } from '../components/FeedbackButton';
 
 const { SideNav, Button, Notice, Card } = TEC;
 
@@ -90,6 +91,8 @@ export function AppShell() {
         <SideNav logo={tecMark} groups={groups} />
       </div>
       <div className="app-main">
+        {/* Feedback button is available to every signed-in leader (migration 46). */}
+        <FeedbackButton />
         <main className="app-content" id="main" tabIndex={-1}>
           <div className="app-topbar">
             <span />
