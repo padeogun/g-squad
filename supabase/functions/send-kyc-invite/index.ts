@@ -17,12 +17,11 @@
 //   WHATSAPP_PHONE_ID    Meta Cloud API phone number ID
 //   WHATSAPP_TEMPLATE_ID Optional: approved template name; plain text is used without it
 //   WHATSAPP_TEMPLATE_LANG Optional: BCP-47 language code for the template (default: en)
-//   APP_URL              Optional; the app's public URL
 //   ALLOWED_ORIGINS      Optional; comma-separated allowed browser origins
 // -------------------------------------------------------------------------------------
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { corsHeaders, defaultOrigins, parseOrigins, PRODUCTION_ORIGINS, validFrom } from '../invite-leader/logic.ts';
-import { readLimited } from '../_shared/newsletter.ts';
+import { corsHeaders, defaultOrigins, parseOrigins } from '../invite-leader/logic.ts';
+import { readLimited, validFrom } from '../_shared/newsletter.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY    = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -32,7 +31,6 @@ const FROM        = validFrom(Deno.env.get('KYC_FROM') ?? Deno.env.get('NEWSLETT
 const WA_TOKEN    = Deno.env.get('WHATSAPP_TOKEN') ?? '';
 const WA_PHONE_ID = Deno.env.get('WHATSAPP_PHONE_ID') ?? '';
 const ALLOWED     = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
-const APP_URL     = parseOrigins(Deno.env.get('APP_URL'), PRODUCTION_ORIGINS)[0];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -230,13 +228,12 @@ Deno.serve(async (req) => {
     return json(403, { error: 'Only the TECi Coordinator or Operations Lead can send KYC invitations' }, cors);
   }
 
-  // Load invitation and its project using the service key (bypasses RLS; needed for the
-  // status update at the end which the browser-side policy intentionally does not allow).
-  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  const { data: inv, error: invErr } = await admin
+  // Load the invitation and its project AS THE CALLER, so the database's read rule decides
+  // (own church, an active TECi Coordinator or Operations Lead account). Review 51, K06:
+  // loading with the service key let a known id from another church, or a switched-off
+  // account, through. The service key is used only for the status update at the end,
+  // which the browser-side rules deliberately do not allow.
+  const { data: inv, error: invErr } = await asCaller
     .from('kyc_invitations')
     .select('id, church_id, project_id, invitee_name, invitee_email, invitee_phone, channels, status')
     .eq('id', invId)
@@ -244,7 +241,11 @@ Deno.serve(async (req) => {
   if (invErr || !inv) return json(404, { error: 'Invitation not found' }, cors);
   if (inv.status === 'sent') return json(200, { already_sent: true }, cors);
 
-  const { data: project } = await admin
+  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: project } = await asCaller
     .from('projects')
     .select('name, starts_at')
     .eq('id', inv.project_id)

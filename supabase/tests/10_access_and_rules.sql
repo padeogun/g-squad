@@ -6103,6 +6103,75 @@ select test.ok((select not is_active from public.service_report_sections where c
 update public.service_report_sections set is_active = true where church_id = test.id('churchA') and section = 'service_experience';
 update public.service_report_sections set unit_id = test.id('A2') where church_id = test.id('churchA') and section = 'junior_church';
 
+-- ---------- KYC invitations and in-app feedback (migrations 46-48, review 51) -----------
+-- K: who may add and read invitations and feedback, that nobody may change, delete or wipe
+-- them, that church and author come from the server, and that the duplicate check matches
+-- on email and phone within the caller's church only.
+reset role; select test.login('');
+-- p1 to p3 are anonymised by now (and so never matched); p4 (Dee) is current.
+update public.people set phones = array['07700900111'] where id = test.id('p4');
+
+select test.login('teci'); set role authenticated;
+select test.lives(format($q$insert into public.kyc_invitations (project_id, person_id, invitee_name, invitee_email, channels)
+                           values (%L, %L, 'Dee Fixture', 'dee@example.org', array['email'])$q$, test.id('evBible'), test.id('p4')),
+                  'K: the TECi Coordinator adds an invitation (church and author filled in by the server)');
+select test.ok((select count(*) = 1 from public.kyc_invitations where created_by = test.id('teci') and church_id = test.id('churchA')),
+               'K: ... for their church, as themselves');
+select test.throws(format($q$insert into public.kyc_invitations (project_id, invitee_name, invitee_email, channels, status)
+                            values (%L, 'New Person', 'new@example.org', array['email'], 'sent')$q$, test.id('evBible')),
+                   'K07: a new invitation cannot start as sent');
+select test.throws(format($q$insert into public.kyc_invitations (project_id, invitee_name, invitee_email, channels, created_by)
+                            values (%L, 'New Person', 'new@example.org', array['email'], %L)$q$, test.id('evBible'), test.id('ops')),
+                   'K: nor be added in someone else''s name');
+select test.throws(format($q$insert into public.kyc_invitations (project_id, person_id, invitee_name, invitee_email, channels)
+                            values (%L, %L, 'Bea Elsewhere', 'bea@example.org', array['email'])$q$, test.id('evBible'), test.id('pB')),
+                   'K08: nor point at a person in another church');
+select test.throws($q$update public.kyc_invitations set status = 'sent'$q$, 'K01: invitations cannot be changed from the browser');
+select test.throws($q$delete from public.kyc_invitations$q$, 'K01: ... nor deleted');
+select test.throws($q$truncate public.kyc_invitations$q$, 'K01: ... nor wiped');
+select test.ok((select jsonb_array_length(public.kyc_duplicate_check('[{"email":"DEE@example.org"},{"phone":"07700900111"},{"email":"nobody@example.org"},{"email":"ada@example.org"}]'::jsonb)) = 2),
+               'K02: the duplicate check matches by email (any case) and by phone, never an anonymised person');
+select test.ok((select public.kyc_duplicate_check('[{"phone":"07700900111"}]'::jsonb)->0->>'person_id' = test.id('p4')::text),
+               'K02: ... naming the right person');
+select test.throws($q$select public.kyc_duplicate_check('"[]"'::jsonb)$q$, 'K13: the contacts must be a list');
+select test.throws($q$select public.kyc_duplicate_check((select jsonb_agg(jsonb_build_object('email', 'x' || g || '@example.org')) from generate_series(1, 51) g))$q$,
+                   'K13: ... of at most 50');
+reset role;
+
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.kyc_invitations), 'K: a Team Lead reads no invitations');
+select test.throws(format($q$insert into public.kyc_invitations (project_id, invitee_name, invitee_email, channels)
+                            values (%L, 'New Person', 'new@example.org', array['email'])$q$, test.id('evBible')),
+                   'K: ... and cannot add one');
+select test.throws($q$select public.kyc_duplicate_check('[{"email":"ada@example.org"}]'::jsonb)$q$, 'K: ... nor look contacts up');
+select test.lives($q$insert into public.app_feedback (category, body, page_path) values ('bug', 'The rota page is slow to load', '/rota')$q$,
+                  'K: any leader can send feedback');
+select test.throws(format($q$insert into public.app_feedback (category, body, submitted_by) values ('bug', 'Sent as someone else', %L)$q$, test.id('ops')),
+                   'K: ... but not in someone else''s name');
+select test.throws($q$update public.app_feedback set body = 'Changed afterwards, not allowed'$q$, 'K01: feedback cannot be changed');
+select test.throws($q$delete from public.app_feedback$q$, 'K01: ... nor deleted');
+select test.throws($q$truncate public.app_feedback$q$, 'K01: ... nor wiped');
+select test.ok((select count(*) = 1 from public.app_feedback), 'K: the leader sees their own feedback');
+reset role;
+
+select test.login('ul_b'); set role authenticated;
+select test.ok((select count(*) = 0 from public.app_feedback), 'K: another leader does not see it');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok((select count(*) = 1 from public.app_feedback), 'K: the Operations Lead reads all feedback');
+select test.ok((select count(*) = 1 from public.kyc_invitations), 'K: ... and the invitations');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.ok((select count(*) = 0 from public.kyc_invitations) and (select count(*) = 0 from public.app_feedback),
+               'K: another church reads neither');
+select test.ok((select jsonb_array_length(public.kyc_duplicate_check('[{"email":"dee@example.org"}]'::jsonb)) = 0),
+               'K: ... and its duplicate check finds nobody here');
+reset role;
+select test.login('anon'); set role anon;
+select test.throws($q$select count(*) from public.kyc_invitations$q$, 'K01: signed-out visitors have no access to invitations');
+select test.throws($q$select public.kyc_duplicate_check('[]'::jsonb)$q$, 'K13: ... nor to the duplicate check');
+reset role; select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

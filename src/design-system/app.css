@@ -778,3 +778,92 @@
 @media (prefers-reduced-motion: reduce) {
   .app-vbar-bar { animation: none; height: var(--h, 2px); }
 }
+
+/* ---- Search result rows (used in KYC invite member search) ---- */
+.app-search-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+  text-align: left;
+  color: var(--ink);
+  font-size: inherit;
+}
+.app-search-row:last-child { border-bottom: 0; }
+.app-search-row:hover, .app-search-row:focus-visible {
+  background: var(--tint);
+  outline: none;
+}
+
+/* ---- Floating feedback button and modal ---- */
+.app-feedback-trigger {
+  position: fixed;
+  bottom: var(--space-5);
+  right: var(--space-5);
+  z-index: 90;
+  padding: var(--space-2) var(--space-4);
+  background: var(--navy);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  font: 600 13px/1 var(--font-body);
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  transition: opacity 0.15s;
+}
+.app-feedback-trigger:hover { opacity: 0.85; }
+
+.app-feedback-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(0,0,0,0.4);
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: var(--space-5);
+}
+@media (max-width: 600px) {
+  .app-feedback-overlay { align-items: flex-end; justify-content: stretch; padding: 0; }
+}
+
+.app-feedback-modal {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+  width: 400px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+@media (max-width: 600px) {
+  .app-feedback-modal { width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+}
+
+.app-feedback-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.app-feedback-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1;
+  padding: var(--space-1);
+}
+.app-feedback-body {
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
