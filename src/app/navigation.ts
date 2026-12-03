@@ -85,6 +85,14 @@ export const NAV: NavGroup[] = [
       { label: 'Sunday check-in', path: '/check-in', slice: 2, built: true, roles: ['unit_lead', 'operations_lead'] },
       // Migration 44: the weekly attendance report (replaces the Microsoft Form); every leader reads it.
       { label: 'Service attendance', path: '/attendance', slice: 2, built: true },
+      // Migration 45: bulk import of historic attendance records (Ops Lead / Coordinator only).
+      {
+        label: 'Import past attendance',
+        path: '/attendance/import',
+        slice: 2,
+        built: true,
+        roles: ['operations_lead', 'gsquad_coordinator'] as const,
+      },
       { label: 'Projects and events', path: '/projects', slice: 4, built: true },
       // Migration 37: the year's projects together, as the leadership approves them.
       { label: 'Year plan', path: '/year-plan', slice: 4, built: true },
@@ -114,6 +122,14 @@ export const NAV: NavGroup[] = [
         roles: ['operations_lead', 'gsquad_coordinator', 'resident_pastor'],
       },
       { label: 'Reference forms', path: '/admin', slice: 1, built: true },
+      // Migration 45: backup and restore of service attendance data.
+      {
+        label: 'Backup and restore',
+        path: '/admin/backup',
+        slice: 2,
+        built: true,
+        roles: ['operations_lead', 'gsquad_coordinator'] as const,
+      },
     ],
   },
 ];

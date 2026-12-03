@@ -40,6 +40,8 @@ import { Issues } from '../pages/newsletter/Issues';
 import { Issue } from '../pages/newsletter/Issue';
 import { EmailLink } from '../pages/EmailLink';
 import { AuthConfirm } from '../pages/AuthConfirm';
+import { ImportAttendance } from '../pages/sunday/ImportAttendance';
+import { BackupRestore } from '../pages/admin/BackupRestore';
 
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignIn /> },
@@ -64,6 +66,7 @@ export const router = createBrowserRouter([
           { path: '/my-unit', element: <MyUnit /> },
           { path: '/sundays', element: <Sundays /> },
           { path: '/attendance', element: <AttendanceReport /> },
+          { path: '/attendance/import', element: <ImportAttendance /> },
           { path: '/sundays/:gridId', element: <ServiceGrid /> },
           // Migration 32: an event's run of show uses the same screen as a Sunday grid.
           { path: '/run-of-show/:gridId', element: <ServiceGrid /> },
@@ -86,6 +89,7 @@ export const router = createBrowserRouter([
           { path: '/newsletter', element: <Issues /> },
           { path: '/newsletter/:id', element: <Issue /> },
           { path: '/admin/forms/:formId', element: <ReferenceForm /> },
+          { path: '/admin/backup', element: <BackupRestore /> },
           ...PLACEHOLDER_ITEMS.map((i) => ({
             path: i.path,
             element: <ComingSoon title={i.label} slice={i.slice} />,
