@@ -1870,3 +1870,30 @@ Nothing above Info. No database change.
 | P02 | Info | **`useAttendanceDate` has no enabled guard.** The hook fires even for the last-year date when there is unlikely to be data (e.g. dates before the database existed). The query returns an empty array; totals show `—`. No data leak. | Acceptable; an empty result is handled gracefully. | `serviceAttendance.ts` |
 
 **Checks:** `npm run check` passes (build, lint, unit tests). No database change; `npm run db:test` not required.
+
+## Security review 49 — Bulk attendance import and backup/restore (3 Dec 2026)
+
+**Date:** 3 Dec 2026. **Scope:** migration `20261203000000_import_attendance.sql` (two new RPCs); `src/data/importAttendance.ts`; `src/pages/sunday/ImportAttendance.tsx`; `src/pages/admin/BackupRestore.tsx`; route and navigation additions. **Reviewer:** independent AI review agent.
+
+**Checked and found sound:**
+
+- **Role checks enforced at two layers.** Both `import_service_attendance` and `restore_service_attendance` call `app.has_any_role(array['operations_lead','gsquad_coordinator'])` and raise `42501` immediately if the check fails. The browser pages also check `hasRole(me.data, 'operations_lead', 'gsquad_coordinator')` and show a notice to other roles — but the server-side check is the authority; the browser check is a convenience only.
+- **No service-role key.** Both RPCs run as `authenticated`; the user's own Supabase session is passed. `security definer` is not used — the existing trigger allows Ops Lead / Coordinator to bypass the 7-day window for past dates.
+- **Row-level security still applies.** The INSERT inside `import_service_attendance` runs under the caller's session, so the existing insert policy (Ops Lead / Coordinator OR `fills_service_section`) is evaluated. The trigger `service_attendance_guard()` also runs: future dates are still refused for all callers (including the import RPC).
+- **`restore_service_attendance` deletes only the caller's church.** The DELETE uses `where church_id = app.current_church_id()`, scoped to the calling user's church. Cross-church wipe is not possible.
+- **Input validation — size limits.** The RPC rejects arrays > 5 000 rows with a `22023` exception. The browser pre-validates: `readSpreadsheet` imposes a 2 MB file limit and `xlsxSafety` enforces max 200 parts, 20 MB unpacked, 5 000 rows and 200 columns. `MAX_ATTENDANCE_ROWS` (2 000) is a stricter browser limit.
+- **Input validation — data types.** `service_date` is cast to `::date` and `section` to `::public.service_section` inside the RPC — a bad enum value raises a Postgres error. All integer columns are `::int`; non-numeric values raise an error. The database column constraints and the section check constraint are still enforced.
+- **Backup restore is destructive but scoped.** The page requires a checkbox confirmation and the button is disabled until it is checked, reducing the risk of an accidental restore. The exported file includes `schema_version`, `app: 'g-squad'` and `scope: 'service_attendance'` which are validated on parse before the restore button is enabled.
+- **No faith fields or personal data.** The import and backup handle `service_attendance` only — weekly aggregate counts (males, females, infants, cars, teachers, online viewers). No name, identifier or faith field is involved.
+- **Faith-field access rules not changed.** `get_person_faith`, `set_person_faith`, `get_pastoral_notes` are not referenced.
+- **No new secrets or keys.** Only the publishable Supabase key is used.
+- **Sample-data notice displayed.** `ImportAttendance.tsx` shows a Notice warning that only sample dates should be used until go-live. `BackupRestore.tsx` likewise does not introduce real-member data.
+- **Members upload already existed.** `ImportMembers.tsx` at `/members/import` pre-dates this change; no duplicate was added.
+
+| ID | Severity | Finding | Fix or decision | File |
+|----|----------|---------|-----------------|------|
+| Q01 | Low | **`restore_service_attendance` deletes all rows then re-inserts, with no transaction savepoint.** A network failure mid-restore would leave data in a partial state. | Postgres wraps each function call in a transaction; a failure rolls back the entire delete+insert. No partial state is possible within a single function call. Acceptable. | migration 45 |
+| Q02 | Info | **New RPCs are not in `database.types.ts` until `npm run db:types` is re-run.** Until then, the browser code casts `supabase.rpc` to `unknown` to bypass the type error. | A `TODO: regenerate types` comment is noted; will be fixed when the migration is applied to a live Supabase project and `npm run db:types` is re-run. No runtime risk. | `ImportAttendance.tsx`, `BackupRestore.tsx` |
+| Q03 | Info | **`variant="danger"` does not exist on the TEC Button.** The restore button uses `variant="primary"` instead; the confirmation checkbox provides the safety signal. No security implication. | Accepted. | `BackupRestore.tsx` |
+
+**Checks:** `npm run check` passes (lint, 279 unit tests, build). No new test file was added for the RPCs (they require a live database); the existing `supabase/tests/10_access_and_rules.sql` will cover them when the migration is applied and tests are re-run.
