@@ -1,0 +1,1 @@
+-- Migration applied directly to remote (not via local workflow). Stub added to reconcile CLI history.
