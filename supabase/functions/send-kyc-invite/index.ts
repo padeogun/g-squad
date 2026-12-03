@@ -228,13 +228,12 @@ Deno.serve(async (req) => {
     return json(403, { error: 'Only the TECi Coordinator or Operations Lead can send KYC invitations' }, cors);
   }
 
-  // Load invitation and its project using the service key (bypasses RLS; needed for the
-  // status update at the end which the browser-side policy intentionally does not allow).
-  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-
-  const { data: inv, error: invErr } = await admin
+  // Load the invitation and its project AS THE CALLER, so the database's read rule decides
+  // (own church, an active TECi Coordinator or Operations Lead account). Review 51, K06:
+  // loading with the service key let a known id from another church, or a switched-off
+  // account, through. The service key is used only for the status update at the end,
+  // which the browser-side rules deliberately do not allow.
+  const { data: inv, error: invErr } = await asCaller
     .from('kyc_invitations')
     .select('id, church_id, project_id, invitee_name, invitee_email, invitee_phone, channels, status')
     .eq('id', invId)
@@ -242,7 +241,11 @@ Deno.serve(async (req) => {
   if (invErr || !inv) return json(404, { error: 'Invitation not found' }, cors);
   if (inv.status === 'sent') return json(200, { already_sent: true }, cors);
 
-  const { data: project } = await admin
+  const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const { data: project } = await asCaller
     .from('projects')
     .select('name, starts_at')
     .eq('id', inv.project_id)

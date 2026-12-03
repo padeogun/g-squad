@@ -679,23 +679,23 @@ isOneToOne: false
       referencedRelation: "churches"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "kyc_invitations_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "kyc_invitations_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
       foreignKeyName: "kyc_invitations_church_id_project_id_fkey"
       columns: ["church_id","project_id"]
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["church_id","id"]
-    },{
-      foreignKeyName: "kyc_invitations_person_id_fkey"
-      columns: ["person_id"]
-isOneToOne: false
-      referencedRelation: "people"
-      referencedColumns: ["id"]
-    },{
-      foreignKeyName: "kyc_invitations_person_id_fkey"
-      columns: ["person_id"]
-isOneToOne: false
-      referencedRelation: "v_engagement"
-      referencedColumns: ["person_id"]
     }
                   ]
                 },"leadership_notices": {

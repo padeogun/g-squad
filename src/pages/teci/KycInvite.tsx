@@ -9,8 +9,8 @@
 // After the KYC session, attendees are recorded as TECi Stage 1 via the existing
 // Add a TECi graduate form on the /teci page.
 //
-// WhatsApp sending requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and
-// TWILIO_WHATSAPP_FROM to be set as Supabase Edge Function secrets.
+// WhatsApp sending uses the Meta WhatsApp Cloud API: WHATSAPP_TOKEN and WHATSAPP_PHONE_ID
+// (optionally WHATSAPP_TEMPLATE_ID / WHATSAPP_TEMPLATE_LANG) as Edge Function secrets.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -67,6 +67,8 @@ export function KycInvite() {
   const [tab, setTab]                   = useState<'members' | 'new'>('members');
   const [memberSearch, setMemberSearch] = useState('');
   const [pending, setPending]           = useState<PendingInvitee[]>([]);
+  // True when the last duplicate check failed, so "no warning" is not mistaken for "no match".
+  const [dupCheckFailed, setDupCheckFailed] = useState(false);
 
   // New contact form
   const [newName,  setNewName]  = useState('');
@@ -129,7 +131,11 @@ export function KycInvite() {
         { email: person.email ?? undefined, phone: phone ?? undefined },
       ]);
       dup = matches.find((m) => m.person_id === person.id) ?? null;
-    } catch { /* non-fatal */ }
+      setDupCheckFailed(false);
+    } catch {
+      // Non-fatal: the invite can still be added, but say the check did not run.
+      setDupCheckFailed(true);
+    }
     setChecking(false);
     const key = `${person.id}-${Date.now()}`;
     setPending((cur) => [...cur, {
@@ -159,7 +165,10 @@ export function KycInvite() {
         { email: newEmail.trim() || undefined, phone: newPhone.trim() || undefined },
       ]);
       dup = matches[0] ?? null;
-    } catch { /* non-fatal */ }
+      setDupCheckFailed(false);
+    } catch {
+      setDupCheckFailed(true);
+    }
     setChecking(false);
     const key = `new-${Date.now()}`;
     setPending((cur) => [...cur, {
@@ -213,11 +222,17 @@ export function KycInvite() {
       </SectionHeading>
 
       <Notice tone="info" title="WhatsApp prerequisites">
-        WhatsApp sending requires Twilio credentials in Supabase secrets
-        (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM) and an approved
-        message template named <code>kyc_invite</code>. Email works with the existing
-        Resend setup.
+        WhatsApp sending needs the Meta WhatsApp Cloud API set up in the Edge Function
+        secrets (<code>WHATSAPP_TOKEN</code>, <code>WHATSAPP_PHONE_ID</code>, and an approved
+        template in <code>WHATSAPP_TEMPLATE_ID</code>). Email uses the existing Resend setup.
       </Notice>
+
+      {dupCheckFailed && (
+        <Notice tone="warn" title="Duplicate check did not run">
+          We could not check the last contact against people already in the G-Squad, so no
+          warning was shown. Check by hand before sending, or try adding them again.
+        </Notice>
+      )}
 
       {/* Session picker */}
       <Card title="1. Choose a KYC session">
