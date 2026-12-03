@@ -2382,7 +2382,7 @@ isOneToOne: false
                            },
 "newsletter_member_search":
 { Args: { "p_q": string }; Returns: {
-              "display_name": string,"person_id": string,"teams": string
+              "display_name": string,"person_id": string
             }[]
                            },
 "newsletter_next_recipients":

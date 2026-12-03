@@ -6655,13 +6655,20 @@ reset role;
 select test.login('finance'); set role authenticated;
 select test.ok((select count(*) = 1 from public.newsletter_member_search('Matt')), 'R51: an editor finds a serving member as they type');
 select test.ok((select count(*) = 0 from public.newsletter_member_search('M')), 'R51: ... only from two letters');
+select test.ok((select count(*) = 0 from public.newsletter_member_search('%%'))
+               and (select count(*) = 0 from public.newsletter_member_search('__')), 'Q02: % and _ are letters, not wildcards');
 select test.lives(format('select public.add_newsletter_team_member(%L, %L)', test.id('p_mat'), 'Photos'), 'R51: ... and adds them');
 select test.throws(format('select public.add_newsletter_team_member(%L, %L)', test.id('p_mat'), 'Photos'), 'R51: not twice');
+select test.throws('select app.maturity_purpose_ids()', 'Q04: the Maturity helper is internal');
+select test.throws('select app.resident_pastor_away()', 'Q04: so is the Resident-Pastor-away helper');
 select test.throws(format('select public.add_newsletter_team_member(%L, null)', test.id('p_abs_tl')), 'R51: only members serving in a team');
 select test.throws('insert into public.newsletter_team (person_id) values (gen_random_uuid())', 'R51: no direct writes');
 reset role;
 select test.login('ops'); set role authenticated;
 select test.ok((select count(*) = 1 and bool_and(still_serving) from public.newsletter_team_list()), 'R51: the Operations Lead sees the team');
+select test.ok((select public.export_person(test.id('p_mat'))->'newsletter_team'->>'helps_with' = 'Photos'),
+               'Q07: the team is in the subject-access export');
+
 select test.throws(format('select public.add_newsletter_team_member(%L, null)', test.id('p1')), 'R51: ... but does not keep it');
 reset role;
 select test.login('ul_a'); set role authenticated;
@@ -6672,7 +6679,54 @@ select test.login('b_ops'); set role authenticated;
 select test.ok((select count(*) = 0 from public.newsletter_team_list()), 'R51: another church sees none');
 reset role; select test.login('');
 update public.people set status = 'left', date_left = current_date where id = test.id('p_mat');
+select test.ok(exists (select 1 from public.audit_log where action = 'newsletter_team_added' and record_id = test.id('p_mat')),
+               'Q08: adding someone is logged with who');
 select test.ok(not exists (select 1 from public.newsletter_team where person_id = test.id('p_mat')), 'R51: a member who leaves comes off the team');
+
+-- The error a statement raises, or null (for checking which rule answered).
+create or replace function test.error_of(stmt text) returns text language plpgsql as $$
+begin execute stmt; return null; exception when others then return sqlerrm; end $$;
+grant execute on function test.error_of(text) to authenticated;
+-- Q03: someone who may not give roles gets the guard's refusal, not the Maturity rule's.
+select test.login('ul_a'); set role authenticated;
+select test.ok((select test.error_of(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('ul_b'), 'teci_coordinator'))
+                 like 'Only the Resident Pastor or G-Squad Coordinator%'), 'Q03: the role guard answers first');
+reset role; select test.login('');
+-- Q06: the nightly tidy ends the Newsletter Editor role of someone no longer in Maturity.
+update public.unit_memberships set status = 'ended', ended_on = current_date where person_id = test.id('p_mat');
+select app.limited_roles_tidy();
+select test.ok(not exists (select 1 from public.role_assignments where user_id = test.id('finance') and role = 'newsletter_editor' and is_active),
+               'Q06: a Newsletter Editor who left Maturity loses the role overnight');
+
+-- Q05 and Q09: the Deputy acts only while every Resident Pastor is away, never for another Operations Lead.
+-- ul_b stands in for a second account holding the Resident Pastor role.
+insert into test.ids values ('old_rp', test.id('ul_b'));
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('old_rp'), 'resident_pastor');
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role)
+values (test.id('churchA'), test.id('old_rp'), app.london_today(), app.london_today() + 3, test.id('ops'), 'approved', 'none');
+select test.login('pastoral'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 20, app.london_today() + 21, %L)', test.id('ph')),
+                  'Q05: the Pastoral Lead books more time off');
+reset role; select test.login('ops'); set role authenticated;
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('pastoral'), 'pending'),
+                   'Q05: one Resident Pastor away while another is here: the Deputy does not decide');
+reset role; select test.login('');
+delete from public.absences where user_id = test.id('old_rp');
+delete from public.role_assignments where user_id = test.id('old_rp') and role = 'resident_pastor';
+update public.absences set status = 'cancelled' where user_id = test.id('pastoral') and status = 'pending';
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role)
+values (test.id('churchA'), test.id('rp'), app.london_today(), app.london_today() + 1, test.id('pastoral'), 'approved', 'none');
+insert into public.role_assignments (church_id, user_id, role, purpose_id) values (test.id('churchA'), test.id('ph'), 'operations_lead', null)
+on conflict do nothing;
+select test.login('ph'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 30, app.london_today() + 31, %L)', test.id('coord')),
+                  'Q09: a second Operations Lead books time off');
+reset role; select test.login('ops'); set role authenticated;
+select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('ph'), 'pending'),
+                   'Q09: the Deputy does not decide another Operations Lead''s time off');
+reset role; select test.login('');
+update public.absences set status = 'cancelled' where user_id in (test.id('ph'), test.id('rp')) and status in ('pending', 'approved') and starts_on >= app.london_today();
+delete from public.role_assignments where user_id = test.id('ph') and role = 'operations_lead';
 
 -- Tidy up for the checks below.
 delete from public.role_assignments where user_id = test.id('coord') and role = 'purpose_head' and purpose_id = test.id('PM');

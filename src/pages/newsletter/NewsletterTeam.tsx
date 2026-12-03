@@ -58,7 +58,7 @@ export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
           <TextField
             id="nt-helps"
             label="Helps with (optional)"
-            hint="For example: photos, proof-reading"
+            hint="What they help with only, e.g. photos or proof-reading"
             maxLength={60}
             value={contribution}
             onChange={(e: ChangeEvent<HTMLInputElement>) => setContribution(e.target.value)}
@@ -89,7 +89,6 @@ export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
                   }
                 >
                   <span>{p.display_name}</span>
-                  {p.teams && <span className="type-caption">{p.teams}</span>}
                 </button>
               ))}
             </div>

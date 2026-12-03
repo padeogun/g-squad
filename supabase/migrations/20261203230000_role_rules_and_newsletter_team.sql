@@ -13,8 +13,13 @@
 --     that would go to the Resident Pastor.
 --   * The Newsletter Editor's team: G-Squad members named as contributors. They have no
 --     account and see nothing; the list holds a name, what they help with, and who added them.
--- Only the rules for giving roles change: existing role rows are not checked again (live
--- has no finance holder; review this with the go-live checklist).
+-- Security review 54 (fixed before first applied): search returns names only and treats
+-- % and _ as letters (Q01, Q02); the role rules run after the existing guard (Q03); the
+-- Maturity and Resident-Pastor-away helpers are internal (Q04); the Deputy acts only while
+-- every Resident Pastor is away, and never for another Operations Lead (Q05, Q09); a nightly
+-- job ends TECi Coordinator / Newsletter Editor roles of people no longer in Maturity and
+-- takes non-serving members off the newsletter team (Q06, Q07); the team is in the
+-- subject-access export (Q07) and adding or removing someone is logged with who (Q08).
 -- -------------------------------------------------------------------------------------
 
 -- The purposes headed by the church's G-Squad Coordinator(s): the Maturity Purpose.
@@ -28,17 +33,20 @@ as $$
     and c.church_id = coalesce(p_church, app.current_church_id())
 $$;
 
--- Is the Resident Pastor away today (approved time off, account still on)?
+-- Is the Resident Pastor away today? Q05: every active Resident Pastor (account on) is on
+-- approved time off today, and there is at least one.
 create or replace function app.resident_pastor_away() returns boolean
 language sql stable security definer set search_path = ''
 as $$
-  select exists (
-    select 1 from public.absences a
-    join public.role_assignments ra on ra.user_id = a.user_id and ra.church_id = a.church_id
-                                    and ra.is_active and ra.role = 'resident_pastor'
-    join public.app_users u on u.id = a.user_id and u.is_active
-    where a.church_id = app.current_church_id() and a.status = 'approved'
-      and app.london_today() between a.starts_on and a.ends_on)
+  with rp as (
+    select distinct ra.user_id from public.role_assignments ra
+    join public.app_users u on u.id = ra.user_id and u.is_active
+    where ra.church_id = app.current_church_id() and ra.is_active and ra.role = 'resident_pastor')
+  select exists (select 1 from rp)
+     and not exists (select 1 from rp where not exists (
+           select 1 from public.absences a
+           where a.user_id = rp.user_id and a.church_id = app.current_church_id() and a.status = 'approved'
+             and app.london_today() between a.starts_on and a.ends_on))
 $$;
 
 -- Is this account a member of the Maturity Purpose (serving in, or leading, one of its teams)
@@ -57,9 +65,9 @@ as $$
                  where u.id = p_user and un.purpose_id = any (m.ids))
 $$;
 
-revoke all on function app.maturity_purpose_ids(uuid), app.resident_pastor_away(), app.is_maturity_member(uuid) from public, anon;
-grant execute on function app.maturity_purpose_ids(uuid), app.resident_pastor_away() to authenticated, service_role;
-revoke all on function app.is_maturity_member(uuid) from authenticated;
+-- Q04: internal only (called from the definer functions and triggers below).
+revoke all on function app.maturity_purpose_ids(uuid), app.resident_pastor_away(), app.is_maturity_member(uuid)
+  from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- giving the limited roles
 create or replace function app.limited_role_rules() returns trigger
@@ -110,8 +118,10 @@ begin
   return coalesce(new, old);
 end $$;
 revoke all on function app.limited_role_rules() from public, anon, authenticated;
-drop trigger if exists c_limited_role_rules on public.role_assignments;
-create trigger c_limited_role_rules before insert or update or delete on public.role_assignments
+-- Q03: named to fire after role_assignment_guard (same-kind triggers run in name order), so
+-- someone who may not give roles at all learns nothing from these rules' messages.
+drop trigger if exists z_limited_role_rules on public.role_assignments;
+create trigger z_limited_role_rules before insert or update or delete on public.role_assignments
   for each row execute function app.limited_role_rules();
 
 -- ---------------------------------------------------------------- time off
@@ -161,7 +171,9 @@ as $$
          app.has_role('resident_pastor')
       -- Migration 51: the Operations Lead is the Deputy Resident Pastor, and decides what would
       -- go to the Resident Pastor while the Resident Pastor is away.
-      or (a.approver_role = 'resident_pastor' and app.has_role('operations_lead') and app.resident_pastor_away())
+      -- Q09: never for another Operations Lead's time off.
+      or (a.approver_role = 'resident_pastor' and app.has_role('operations_lead') and app.resident_pastor_away()
+          and not exists (select 1 from public.role_assignments x where x.user_id = a.user_id and x.is_active and x.role = 'operations_lead'))
       or (a.approver_role = 'gsquad_coordinator' and app.has_role('gsquad_coordinator'))
       or (a.approver_role = 'purpose_head' and exists (select 1 from unnest(a.approver_purpose_ids) p where app.is_purpose_head_of(p)))
       or (a.approver_role = 'unit_lead' and exists (select 1 from unnest(a.approver_unit_ids) u where app.is_unit_lead_of(u)))
@@ -252,23 +264,21 @@ language sql stable security definer set search_path = ''
 as $$ select app.has_any_role(array['newsletter_editor','gsquad_coordinator']::public.app_role[]) $$;
 
 -- Find G-Squad members to add (search as you type): active members serving in a team.
--- Name and team names only; nothing else about the person.
+-- Q01: the name only. Q02: % _ and \ typed are letters, not wildcards.
 create or replace function public.newsletter_member_search(p_q text)
-returns table (person_id uuid, display_name text, teams text)
+returns table (person_id uuid, display_name text)
 language sql stable security definer set search_path = ''
 as $$
-  select p.id, p.first_name || ' ' || p.surname,
-         string_agg(distinct un.name, ', ')
-  from public.people p
-  join public.unit_memberships um on um.person_id = p.id and um.status = 'active'
-  join public.units un on un.id = um.unit_id
-  where app.can_keep_newsletter_team()
+  with q as (select replace(replace(replace(btrim(coalesce(p_q, '')), '\', '\\'), '%', '\%'), '_', '\_') || '%' as pat,
+                    char_length(btrim(coalesce(p_q, ''))) as len)
+  select p.id, p.first_name || ' ' || p.surname
+  from public.people p, q
+  where app.can_keep_newsletter_team() and q.len between 2 and 60
     and p.church_id = app.current_church_id() and p.status = 'active' and p.anonymised_at is null
-    and char_length(btrim(coalesce(p_q, ''))) between 2 and 60
-    and (p.first_name ilike btrim(p_q) || '%' escape '\' or p.surname ilike btrim(p_q) || '%' escape '\'
-         or (p.first_name || ' ' || p.surname) ilike btrim(p_q) || '%' escape '\')
+    and exists (select 1 from public.unit_memberships um where um.person_id = p.id and um.status = 'active')
+    and (p.first_name ilike q.pat escape '\' or p.surname ilike q.pat escape '\'
+         or (p.first_name || ' ' || p.surname) ilike q.pat escape '\')
     and not exists (select 1 from public.newsletter_team t where t.person_id = p.id)
-  group by p.id
   order by 2
   limit 10
 $$;
@@ -305,6 +315,9 @@ begin
   on conflict (church_id, person_id) do nothing
   returning id into v_id;
   if v_id is null then raise exception 'They are already on the team' using errcode = '23505'; end if;
+  -- Q08: say who, so the log still reads after they are removed.
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  values (app.current_church_id(), (select auth.uid()), 'newsletter_team_added', 'people', p_person, jsonb_build_object('team_row', v_id));
   return v_id;
 end $$;
 
@@ -312,12 +325,15 @@ create or replace function public.remove_newsletter_team_member(p_id uuid)
 returns void
 language plpgsql volatile security definer set search_path = ''
 as $$
+declare v_person uuid;
 begin
   if not app.can_keep_newsletter_team() then
     raise exception 'Only a Newsletter Editor or the G-Squad Coordinator keeps the newsletter team' using errcode = '42501';
   end if;
-  delete from public.newsletter_team where id = p_id and church_id = app.current_church_id();
-  if not found then raise exception 'Not on the team' using errcode = 'P0002'; end if;
+  delete from public.newsletter_team where id = p_id and church_id = app.current_church_id() returning person_id into v_person;
+  if v_person is null then raise exception 'Not on the team' using errcode = 'P0002'; end if;
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  values (app.current_church_id(), (select auth.uid()), 'newsletter_team_removed', 'people', v_person, jsonb_build_object('team_row', p_id));
 end $$;
 
 -- A member who leaves, or is anonymised, comes off the team (data minimisation).
@@ -340,3 +356,144 @@ revoke all on function app.can_keep_newsletter_team(), app.newsletter_team_on_le
 revoke all on function app.newsletter_team_on_leaving() from authenticated;
 grant execute on function app.can_keep_newsletter_team(), public.newsletter_member_search(text), public.newsletter_team_list(),
   public.add_newsletter_team_member(uuid, text), public.remove_newsletter_team_member(uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------- nightly tidy (Q06, Q07)
+-- Ends TECi Coordinator / Newsletter Editor roles held by someone no longer in Maturity
+-- (switched off, so the change is audited and the Resident Pastor told as for any role
+-- change), and takes members no longer active and serving off the newsletter team. Skipped
+-- for a church with no Maturity Purpose Head set up, so nothing is ended by mistake.
+create or replace function app.limited_roles_tidy() returns integer
+language plpgsql volatile security definer set search_path = ''
+as $$
+declare n integer := 0; k integer;
+begin
+  update public.role_assignments ra set is_active = false
+   where ra.is_active and ra.role in ('teci_coordinator', 'newsletter_editor')
+     and cardinality(app.maturity_purpose_ids(ra.church_id)) > 0
+     and not app.is_maturity_member(ra.user_id);
+  get diagnostics k = row_count; n := n + k;
+  delete from public.newsletter_team t
+   where not exists (select 1 from public.people p
+                     join public.unit_memberships um on um.person_id = p.id and um.status = 'active'
+                     where p.id = t.person_id and p.status = 'active' and p.anonymised_at is null);
+  get diagnostics k = row_count; n := n + k;
+  return n;
+end $$;
+revoke all on function app.limited_roles_tidy() from public, anon, authenticated;
+grant execute on function app.limited_roles_tidy() to service_role;
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('gsquad-limited-roles-tidy', '10 3 * * *', 'select app.limited_roles_tidy()');
+  else
+    raise notice 'pg_cron is not available: app.limited_roles_tidy() is not scheduled';
+  end if;
+end $$;
+
+-- The subject-access export includes the newsletter team (Q07). Re-created from its current
+-- definition; the only change is the 'newsletter_team' entry.
+CREATE OR REPLACE FUNCTION public.export_person(p_person uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare v jsonb;
+begin
+  if not (app.has_role('operations_lead') or app.has_role('resident_pastor'))
+     or not exists (select 1 from public.people p where p.id = p_person and p.church_id = app.current_church_id()) then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  select jsonb_build_object(
+    'person',        (select to_jsonb(p) - 'created_by' from public.people p where p.id = p_person),
+    'memberships',   (select coalesce(jsonb_agg(to_jsonb(m)), '[]') from public.unit_memberships m where m.person_id = p_person),
+    'holidays',      (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from public.holidays h where h.person_id = p_person),
+    'assignments',   (select coalesce(jsonb_agg(to_jsonb(a) - 'override_reason'), '[]') from public.assignments a where a.person_id = p_person),
+    'one_to_ones',   case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(to_jsonb(o)), '[]') from public.one_to_ones o where o.person_id = p_person)
+                     end,
+    'one_to_one_walk', case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(to_jsonb(w)), '[]') from public.one_to_one_walk w
+                                join public.one_to_ones o on o.id = w.one_to_one_id where o.person_id = p_person)
+                     end,
+    'one_to_one_answers', case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(jsonb_build_object('question', q.question, 'answer', a.answer, 'quarter', o.quarter_start)), '[]')
+                                from public.one_to_one_answers a
+                                join public.one_to_ones o on o.id = a.one_to_one_id
+                                join public.one_to_one_prompts q on q.id = a.prompt_id
+                                where o.person_id = p_person)
+                     end,
+    'faith',         case when app.can_see_faith(p_person)
+                          then (select to_jsonb(f) from public.person_faith f where f.person_id = p_person)
+                     end,
+    'pastoral_notes', case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(to_jsonb(n)), '[]') from public.pastoral_notes n where n.person_id = p_person)
+                     end,
+    'recognitions',  (select coalesce(jsonb_agg(to_jsonb(r)), '[]') from public.recognitions r where r.person_id = p_person),
+    'newsletter_rsvps', (select coalesce(jsonb_agg(to_jsonb(r)), '[]') from public.newsletter_rsvps r where r.person_id = p_person),
+    'newsletter_reactions', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from public.newsletter_reactions x where x.person_id = p_person),
+    -- Migration 27: which issues were emailed to them, and when.
+    'newsletter_deliveries', (select coalesce(jsonb_agg(jsonb_build_object('issue_month', i.issue_month, 'sent_at', d.sent_at)), '[]')
+                              from public.newsletter_deliveries d join public.newsletter_issues i on i.id = d.issue_id
+                              where d.person_id = p_person and d.provider_id is not null),   -- Y03: confirmed only
+    'checkin_flags',    (select coalesce(jsonb_agg(to_jsonb(cf)), '[]') from public.checkin_flags cf where cf.person_id = p_person),
+    'community_roles',  (select coalesce(jsonb_agg(to_jsonb(c)), '[]') from public.community_support_roles c where c.person_id = p_person),
+    -- Migration 34: settling-in steps, courses completed, and pairings (the other person by name only).
+    'settling_in',      (select coalesce(jsonb_agg(jsonb_build_object('step', s.step, 'done_on', s.done_on) order by s.done_on), '[]')
+                         from public.assimilation_steps s where s.person_id = p_person),
+    'courses',          (select coalesce(jsonb_agg(jsonb_build_object('course', t.name, 'completed_on', c.completed_on) order by c.completed_on), '[]')
+                         from public.course_completions c join public.course_types t on t.id = c.course_type_id
+                         where c.person_id = p_person
+                           -- SECURITY REVIEW 26 (T01), all courses the same (25 Nov 2026): only for
+                           -- a caller who may see the member's faith, as for 'faith' above.
+                           and app.can_see_faith(p_person)),
+    'pairings',         (select coalesce(jsonb_agg(jsonb_build_object(
+                           'kind', mm.kind, 'role', case when mm.person_id = p_person then 'supported by' else 'supporting' end,
+                           'other_person', (select o.first_name || ' ' || o.surname from public.people o
+                                            where o.id = case when mm.person_id = p_person then mm.mentor_person_id else mm.person_id end),
+                           'started_on', mm.started_on, 'ended_on', mm.ended_on) order by mm.started_on), '[]')
+                         from public.member_mentors mm where mm.person_id = p_person or mm.mentor_person_id = p_person),
+    -- Migration 35: leadership stage history, and pathway stages only for a caller who may
+    -- see the member's faith (treated like the faith fields, decision of 25 Nov 2026).
+    'leadership_stages', (select coalesce(jsonb_agg(jsonb_build_object(
+                            'team', u.name, 'from', fs.name, 'to', ts.name, 'changed_on', c.changed_on) order by c.changed_on, c.changed_at), '[]')
+                          from public.leadership_stage_changes c
+                          join public.units u on u.id = c.unit_id
+                          left join public.leadership_stages fs on fs.id = c.from_stage_id
+                          left join public.leadership_stages ts on ts.id = c.to_stage_id
+                          where c.person_id = p_person),
+    'pathway',          case when app.can_see_faith(p_person)
+                          then (select coalesce(jsonb_agg(jsonb_build_object('stage', s.name, 'reached_on', x.reached_on)
+                                                          order by x.reached_on, x.recorded_at), '[]')
+                                from public.person_pathway x join public.pathway_stages s on s.id = x.stage_id
+                                where x.person_id = p_person)
+                     end,
+    -- Migration 36: events attended and planning committee seats.
+    -- SECURITY REVIEW 28 (Ann A01): maturity events only for a caller who may see the
+    -- member's faith (the Resident Pastor) and the Operations Lead (decision of 27 Nov 2026).
+    'events_attended', (select coalesce(jsonb_agg(jsonb_build_object('event', p.name, 'attended_on', ea.attended_on)
+                                                  order by ea.attended_on), '[]')
+                        from public.event_attendance ea join public.projects p on p.id = ea.project_id
+                        where ea.person_id = p_person
+                          and (app.can_see_faith(p_person) or app.has_role('operations_lead')   -- Ops Lead: decision of 27 Nov 2026
+                               or not app.is_maturity_event(ea.project_id))),
+    'committees',      (select coalesce(jsonb_agg(jsonb_build_object('event', p.name, 'role', cm.role) order by p.starts_at), '[]')
+                        from public.project_committee_members cm join public.projects p on p.id = cm.project_id
+                        where cm.person_id = p_person),
+    -- Migration 43: action points and milestones given to them as a committee member.
+    'committee_tasks', (select coalesce(jsonb_agg(t.x order by t.due_on nulls last), '[]') from (
+                          select a.due_on, jsonb_build_object('project', p.name, 'task', a.description, 'due_on', a.due_on, 'status', a.status) as x
+                            from public.event_plan_actions a join public.projects p on p.id = a.project_id
+                           where a.person_id = p_person
+                          union all
+                          select m.due_on, jsonb_build_object('project', p.name, 'task', m.title, 'due_on', m.due_on, 'done_on', m.done_on)
+                            from public.project_milestones m join public.projects p on p.id = m.project_id
+                           where m.person_id = p_person) t),
+    -- Migration 51 (review 54, Q07): on the newsletter team, and what they help with.
+    'newsletter_team', (select jsonb_build_object('helps_with', t.contribution, 'added_on', t.created_at::date)
+                          from public.newsletter_team t where t.person_id = p_person)
+  ) into v;
+  perform app.audit('export_person', 'people', p_person);
+  return v;
+end $function$;
