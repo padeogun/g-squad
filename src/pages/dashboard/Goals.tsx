@@ -56,8 +56,9 @@ export function Goals() {
 
   // Church goals are entered by the Resident Pastor or the Operations Lead.
   const entersChurch = hasRole(me.data, 'resident_pastor', 'operations_lead');
-  const led = ledUnitIds(me.data);
   const unitMap = byId(units.data);
+  // Migration 58 (review 62, Z07): the Leadership team has no team goals.
+  const led = ledUnitIds(me.data).filter((id) => !unitMap.get(id)?.is_leadership);
   const decides = (g: Goal) => (iDecide.data ?? []).includes(g.id);
   const keeps = (g: Goal) => (g.unit_id ? led.includes(g.unit_id) : entersChurch);
 

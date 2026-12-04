@@ -7471,6 +7471,31 @@ select test.ok(not has_function_privilege('authenticated', 'app.sync_leadership_
                and not has_function_privilege('authenticated', 'app.add_leadership_team(uuid)', 'execute'),
                'M58: signed-in users cannot run the sync or add a Leadership team');
 
+-- Security review 62 (migration 58).
+select test.login('coord'); set role authenticated;
+select test.ok(not exists (select 1 from public.one_to_ones where unit_id = test.id('lt_a')),
+               'Z02: the Coordinator (a leader too) does not read leaders'' one-to-ones with the Resident Pastor');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok(exists (select 1 from public.one_to_ones where unit_id = test.id('lt_a')), 'Z02: ... the Resident Pastor does');
+select test.ok(not app.can_edit_person(test.id('lt_member')) and not app.can_edit_faith(test.id('lt_member')),
+               'Z01: leading the Leadership team does not give edit rights over leaders'' records');
+select test.ok(not app.is_unit_lead_of((select id from public.units where church_id = test.id('churchB') and is_leadership)),
+               'Z06: the Resident Pastor leads only their own church''s Leadership team');
+reset role;
+select test.login('');
+select test.ok(exists (select 1 from pg_trigger where tgrelid = 'public.goals'::regclass and tgname = 'a_not_leadership_unit'),
+               'Z07: the Leadership team has no team goals');
+-- Z03: a leader's Leadership place does not split their serving capacity.
+create temp table z03 as
+select u.id as unit_id, app.unit_capacity(u.id, date_trunc('month', current_date)::date) as before
+from public.units u where u.church_id = test.id('churchA') and u.is_active and not u.is_leadership;
+update public.unit_memberships set status = 'ended', ended_on = current_date where unit_id = test.id('lt_a') and status <> 'ended';
+select test.ok(not exists (select 1 from z03 where before is distinct from app.unit_capacity(unit_id, date_trunc('month', current_date)::date)),
+               'Z03: serving teams'' capacity is the same with or without leaders'' Leadership places');
+select app.sync_leadership_team(test.id('churchA'));
+drop table z03;
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

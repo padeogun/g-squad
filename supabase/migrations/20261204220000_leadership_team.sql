@@ -147,6 +147,10 @@ create trigger a_not_leadership_unit before insert or update on public.service_r
   for each row execute function app.not_leadership_unit();
 create trigger a_not_leadership_unit before insert or update on public.unit_programmes
   for each row execute function app.not_leadership_unit();
+-- Review 62 (Z07): team goals need a decider other than the team's lead; nobody but a proxy
+-- could approve the Leadership team's, so it has none.
+create trigger a_not_leadership_unit before insert or update on public.goals
+  for each row execute function app.not_leadership_unit();
 
 -- -------------------------------------------------------------------------------------
 -- 3. Its members are kept by the app.
@@ -227,21 +231,55 @@ revoke all on function app.sync_leadership_team(uuid) from public, anon, authent
 grant execute on function app.sync_leadership_team(uuid) to service_role;
 
 -- Re-sync after anything that changes who is a leader. Statement-level, so a bulk change
--- syncs once. Every church is small, so each church is synced in full.
+-- syncs once. Review 62 (Z04, Z05, Z09):
+--   * only the signed-in leader's own church (each login belongs to one church); the system
+--     (no signed-in user: migrations, jobs, admin fixes) syncs every church;
+--   * the church lock is taken BEFORE the statement, ahead of the per-person role locks, so
+--     two transactions changing roles always take locks in the same order (no deadlock);
+--   * app_users only for the columns that matter (not a display-name edit);
+--   * nothing while a church is being removed, so a teardown does not re-create places.
+create or replace function app.leadership_churches() returns setof uuid
+language sql stable security definer set search_path = ''
+as $$
+  select c.id from public.churches c
+  where (app.current_church_id() is null or c.id = app.current_church_id())
+    and coalesce(current_setting('gsquad.church_deleting', true), '') = ''
+  order by c.id
+$$;
+revoke all on function app.leadership_churches() from public, anon, authenticated;
+grant execute on function app.leadership_churches() to service_role;
+
+create or replace function app.leadership_team_lock() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('gsquad.leadership_sync:' || c::text, 0))
+  from app.leadership_churches() c;
+  return null;
+end $$;
+revoke all on function app.leadership_team_lock() from public, anon, authenticated;
+grant execute on function app.leadership_team_lock() to service_role;
+
 create or replace function app.leadership_team_resync() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
-  perform app.sync_leadership_team(c.id) from public.churches c;
+  perform app.sync_leadership_team(c) from app.leadership_churches() c;
   return null;
 end $$;
 revoke all on function app.leadership_team_resync() from public, anon, authenticated;
 grant execute on function app.leadership_team_resync() to service_role;
 
+create trigger a_leadership_team_lock before insert or update or delete on public.role_assignments
+  for each statement execute function app.leadership_team_lock();
 create trigger zz_leadership_team_sync after insert or update or delete on public.role_assignments
   for each statement execute function app.leadership_team_resync();
-create trigger zz_leadership_team_sync after insert or update or delete on public.app_users
+create trigger a_leadership_team_lock before insert or delete or update of is_active, person_id, church_id on public.app_users
+  for each statement execute function app.leadership_team_lock();
+create trigger zz_leadership_team_sync after insert or delete or update of is_active, person_id, church_id on public.app_users
   for each statement execute function app.leadership_team_resync();
+create trigger a_leadership_team_lock before update of status, anonymised_at on public.people
+  for each statement execute function app.leadership_team_lock();
 create trigger zz_leadership_team_sync after update of status, anonymised_at on public.people
   for each statement execute function app.leadership_team_resync();
 
@@ -566,6 +604,7 @@ begin
     select distinct m.person_id, m.leadership_stage_id
     from public.unit_memberships m join public.people p on p.id = m.person_id
     where m.church_id = v_church and m.status = 'active' and p.status = 'active' and p.anonymised_at is null
+      and not app.is_leadership_unit(m.unit_id)   -- Review 62 (Z08): serving teams' pipeline only
   ), moves as (
     select c.person_id
     from public.leadership_stage_changes c
@@ -647,7 +686,8 @@ begin
                              order by k.kind), '[]')
                         from unnest(enum_range(null::public.mentor_kind)) as k(kind)),
            'one_to_ones', (select count(distinct o.person_id) from public.one_to_ones o
-                           where o.church_id = v_church and o.quarter_start = v_q),
+                           where o.church_id = v_church and o.quarter_start = v_q
+                             and not app.is_leadership_unit(o.unit_id)),   -- Review 62 (Z08): Team Leads' one-to-ones
            -- Migration 36 (decision of 27 Nov 2026): taking part in maturity events (prayer,
            -- Bible study, or an event whose primary aim is Discipleship & Maturity) counts as a
            -- maturity habit. Counts only: facts, never a score for anyone.
@@ -713,7 +753,8 @@ AS $function$
   )
   -- Migration 58 (Paul, 4 Dec 2026): the Resident Pastor leads the Leadership team, by role
   -- rather than by a Team Lead assignment, so it follows whoever is Resident Pastor.
-  or (app.is_leadership_unit(p_unit) and app.has_role('resident_pastor'))
+  or (app.is_leadership_unit(p_unit) and app.has_role('resident_pastor')
+      and exists (select 1 from public.units u where u.id = p_unit and u.church_id = app.current_church_id()))   -- Review 62 (Z06)
 $function$;
 
 -- "Serving in a team" (newsletter team, fair share, only-in-my-teams) means a serving team.
@@ -879,6 +920,132 @@ AS $function$
     and not exists (select 1 from public.newsletter_team t where t.person_id = p.id)
   order by 2
   limit 10
+$function$;
+
+-- Security review 62: leading the Leadership team means one-to-ones, not editing leaders'
+-- records; leaders' one-to-ones are private to the writer and the Resident Pastor; a
+-- Leadership place does not split anyone's serving capacity.
+CREATE OR REPLACE FUNCTION app.can_edit_person(p_person uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select exists (
+    select 1 from public.people p
+    where p.id = p_person
+      and p.church_id = app.current_church_id()
+      and (
+        app.has_role('gsquad_coordinator')
+        -- Their Team Lead: Unit Lead of a unit they are in now (not ended).
+        or exists (
+          select 1 from public.unit_memberships m
+          where m.person_id = p.id and m.status <> 'ended' and app.is_unit_lead_of(m.unit_id)
+            and not app.is_leadership_unit(m.unit_id)   -- Review 62 (Z01)
+        )
+      )
+  )
+$function$;
+
+CREATE OR REPLACE FUNCTION app.can_edit_faith(p_person uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select exists (
+    select 1 from public.people p
+    where p.id = p_person
+      and p.church_id = app.current_church_id()
+      -- SECURITY REVIEW FIX M02: never on an anonymised record. app.anonymise() deletes the
+      -- faith row but leaves memberships in place, so the Coordinator (or a Team Lead of a
+      -- still-active membership) could otherwise write special category data back onto a
+      -- record that R8 or an erasure request has wiped. (people_guard already closes the
+      -- member columns, L02.)
+      and p.anonymised_at is null
+      and (
+        app.has_role('gsquad_coordinator')
+        or exists (
+          select 1 from public.unit_memberships m
+          where m.person_id = p.id and m.status = 'active' and app.is_unit_lead_of(m.unit_id)
+            and not app.is_leadership_unit(m.unit_id)   -- Review 62 (Z01)
+        )
+      )
+  )
+$function$;
+
+CREATE OR REPLACE FUNCTION app.can_read_one_to_one(p_unit uuid, p_lead uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select case when app.is_leadership_unit(p_unit)
+    -- Review 62 (Z02): leaders' one-to-ones (the Coordinator is a leader too): writer and RP only.
+    then p_lead = (select auth.uid()) or app.has_role('resident_pastor')
+    else (p_lead = (select auth.uid()) and not app.is_unit_deputy_of(p_unit))
+      or app.has_any_role(array['resident_pastor','gsquad_coordinator']::public.app_role[])
+      or app.is_purpose_head_of_unit(p_unit)
+  end
+$function$;
+
+CREATE OR REPLACE FUNCTION app.can_see_walk(p_oto uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select exists (select 1 from public.one_to_ones o
+                 where o.id = p_oto and o.church_id = app.current_church_id()
+                   and ((o.lead_user_id = (select auth.uid()) and not app.is_unit_deputy_of(o.unit_id))
+                        or app.has_role('resident_pastor')
+                        -- Review 62 (Z02): not the Coordinator on leaders' one-to-ones.
+                        or (app.has_role('gsquad_coordinator') and not app.is_leadership_unit(o.unit_id))))
+$function$;
+
+CREATE OR REPLACE FUNCTION app.unit_capacity(p_unit uuid, p_month date, p_exclude_project uuid DEFAULT NULL::uuid)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  with bounds as (
+    select date_trunc('month', p_month)::date as m_start,
+           (date_trunc('month', p_month) + interval '1 month - 1 day')::date as m_end
+  ),
+  members as (
+    select m.person_id
+    from public.unit_memberships m
+    join public.people p on p.id = m.person_id
+    cross join bounds b
+    where m.unit_id = p_unit and m.status = 'active' and p.status = 'active'
+      and m.joined_on <= b.m_end
+  ),
+  offers as (
+    select mb.person_id,
+           app.personal_limit(mb.person_id)::numeric
+             / greatest(1, (select count(*) from public.unit_memberships x
+                            where x.person_id = mb.person_id and x.status = 'active'
+                              and not app.is_leadership_unit(x.unit_id)))   -- Review 62 (Z03)
+             * (1 - coalesce((
+                  select sum(least(h.ends_on, b.m_end) - greatest(h.starts_on, b.m_start) + 1)
+                  from public.holidays h
+                  where h.person_id = mb.person_id and h.starts_on <= b.m_end and h.ends_on >= b.m_start
+                ), 0)::numeric / (b.m_end - b.m_start + 1)) as offer
+    from members mb, bounds b
+  ),
+  demand as (
+    select coalesce(sum(d.slots_needed), 0) as slots
+    from public.team_demand d
+    join public.projects pr on pr.id = d.project_id, bounds b
+    where d.unit_id = p_unit
+      and d.on_date between b.m_start and b.m_end
+      and pr.status in ('submitted', 'approved', 'in_progress')
+      and (p_exclude_project is null or pr.id <> p_exclude_project)
+  )
+  select round(coalesce((select sum(offer) from offers), 0)
+               - (select u.regular_monthly_need from public.units u where u.id = p_unit)
+               - (select slots from demand), 1)
 $function$;
 
 -- -------------------------------------------------------------------------------------

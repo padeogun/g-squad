@@ -2210,3 +2210,26 @@ Nothing above Info. No database change.
 | X09 | Info | No problems found in the upsert, template saving, printed-blocks form, switched-off accounts, text boxes or lockfile. | None. | — | — |
 
 **Checks:** `npm run db:test`: **1699 of 1699** (34 for migration 57 and this review). `npm run check` passes (327 unit tests, 4 new for service timing). `npm audit --omit=dev`: 0.
+
+## Security review 62 — Leadership team led by the Resident Pastor (migration 58, 4 Dec 2026)
+
+**Date:** 4 Dec 2026. **Scope:** branch `leadership-team`: migration 58 (`20261204220000_leadership_team.sql`), its checks, `useMe.ts` (`ledUnitIds`), `reference.ts` (`isServingUnit`), `MyUnit.tsx`, `Goals.tsx`, `ReferenceForm.tsx` and `forms.ts` (protected Leadership team row), and the serving pickers. **Reviewer:** independent AI review agent; probes on `gsquad_test` in rolled-back transactions. No source file changed by the reviewer.
+
+**Checked and found sound:** the sync marker cannot be set through the API (fixed names, tied to the transaction id, reset afterwards; `set_config` is not exposed); nobody can add, change or remove Leadership places by hand, give Team Lead or Deputy assignments on it, book, rota or plan projects on it, switch it off, put it under a purpose, delete it, or make another unit the Leadership team; a proxy covering the Resident Pastor gets nothing through `is_unit_lead_of` (`has_role` ignores acting roles); the sync settles concurrent changes under the per-church lock, keeps the Team Lead label steady across a Resident Pastor handover, and follows logins switched off, unlinked, anonymised and roles given back; the R3 limit, nightly flags, newsletter team, fair share, dashboard, capacity calendar and maturity team list leave the team out; grants and `search_path` are correct; the protected-row change leaves the other forms (text flags) as before.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| Z01 | Medium | Leading the Leadership team gave the Resident Pastor a Team Lead's edit rights over every leader's record, including faith data (`can_edit_person`, `can_edit_faith`) and everything that follows them. | Leave the Leadership team out of those checks, unless Paul wants it. | Fixed: one-to-ones only; leaders' records are edited as before. 1 check. | migration 58 |
+| Z02 | Medium | The Coordinator, who is a leader too, could read every leader's one-to-one with the Resident Pastor, including their own and the walk-with-God section. | Writer and Resident Pastor only on the Leadership team. | Fixed: `can_read_one_to_one` and `can_see_walk`. 2 checks. | migration 58 |
+| Z03 | Medium | `unit_capacity` divided each leader's limit by all their teams, the Leadership team included, so serving teams with leaders showed false shortfalls. | Leave it out of the count. | Fixed. 1 check. | migration 58 |
+| Z04 | Low | Two multi-statement role changes could deadlock (church lock taken after per-person locks). | Take the church lock before the statement. | Fixed: a before-statement lock on `role_assignments`, `app_users` and `people`. Remaining: a statement on another table that takes a per-person role lock first is not covered (none found in the app's own calls). | migration 58 |
+| Z05 | Low | Every write re-synced every church, including display-name edits. | Sync the signed-in leader's church; narrow the `app_users` trigger. | Fixed: own church (all churches only for system changes); `app_users` on `is_active`, `person_id`, `church_id`, insert and delete. | migration 58 |
+| Z06 | Low | The Resident Pastor branch of `is_unit_lead_of` did not check the church (no caller exploitable). | Check it. | Fixed. 1 check. | migration 58 |
+| Z07 | Low | Team goals could be kept for the Leadership team, but only a proxy could ever approve them. | Block goals on it. | Fixed: goals refused on the Leadership team; Goals screen leaves it out. 1 check. | migration 58, `Goals.tsx` |
+| Z08 | Low | The maturity report's leadership pipeline counted Leadership places (as "no stage", which nobody could fix) and its one-to-ones figure counted the Resident Pastor's. | Leave them out. | Fixed. | migration 58 |
+| Z09 | Low | Removing a church could re-create its Leadership places mid-teardown. | Skip the sync while a church is being removed. | Fixed (`gsquad.church_deleting`). | migration 58 |
+| Z10 | Info | Team Leads can see which of their members are leaders (Leadership places are visible to them). | Accept or restrict. | Accepted: who leads is not private. | — |
+| Z11 | Info | The Resident Pastor could write a one-to-one about themselves (Team Leads already can on their teams). | Refuse own record. | Accepted (not new). | — |
+| Z12 | Info | Anonymised leader's place ends today rather than on `date_left`; the database allows renaming the team (the screen does not); `kyc_duplicate_check` now reports leaders as in a unit; `rota_candidates` works on the team for the Resident Pastor. | Tidy as convenient. | Accepted. | — |
+
+**Checks:** `npm run db:test`: **1731 of 1731** (32 for migration 58 and this review). `npm run check` passes (331 unit tests, 4 new).
