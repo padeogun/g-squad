@@ -432,6 +432,10 @@ begin
   returning id into v_id;
   perform app.write_leader_notice(v_church, 'operations_lead', 'deletion_requested', p_user,
                                   jsonb_build_object('request', v_id, 'kind', 'leader'));
+  -- Paul, 4 Dec 2026: the Resident Pastor is told of every leader deletion request, as well
+  -- as when it is approved (app.finish_leader_deletion).
+  perform app.write_leader_notice(v_church, 'resident_pastor', 'deletion_requested', p_user,
+                                  jsonb_build_object('request', v_id, 'kind', 'leader'));
   return v_id;
 exception when unique_violation then
   raise exception 'Deleting this leader has already been asked for' using errcode = '23505';

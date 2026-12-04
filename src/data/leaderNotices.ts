@@ -44,7 +44,7 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
     case 'deletion_requested':
       return { tag: 'Deletion', tone: 'warn', link: '/admin/leaders',
         text: d.kind === 'leader'
-          ? `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to delete the leader ${who}. It needs your approval.`
+          ? `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to delete the leader ${who}. The Operations Lead approves; the Resident Pastor is told.`
           : `${n.changed_by_name ?? 'A leader'} asked to delete a member. It needs your approval.` };
     case 'leader_deleted':
       return { tag: 'Leader deleted', tone: 'warn',

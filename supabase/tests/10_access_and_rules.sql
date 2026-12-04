@@ -7126,6 +7126,9 @@ select test.throws(format('select public.request_leader_deletion(%L)', test.id('
 select test.lives(format('select public.request_leader_deletion(%L, %L)', test.id('ul_c'), 'Stepped down'),
                   'M54: the Coordinator asks to delete a leader');
 reset role;
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'deletion_requested' and subject_user = test.id('ul_c')
+                and audience in ('operations_lead', 'resident_pastor')),
+               'M54: the Operations Lead and the Resident Pastor are both told of the request');
 select test.login('ops'); set role authenticated;
 select test.ok((select public.decide_deletion((select id from public.deletion_requests where user_id = test.id('ul_c') and status = 'pending'), true) = 'approved'),
                'M54: the Operations Lead approves');
