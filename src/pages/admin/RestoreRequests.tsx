@@ -36,7 +36,9 @@ export function RestoreRequests() {
   const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
 
   // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
-  const b = useBoundedRows(list.data ?? [], { noun: 'requests' });
+  const b = useBoundedRows(
+    // Review 61 X08: waiting requests first, so a decision is never hidden below finished ones.
+    [...(list.data ?? [])].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending')), { noun: 'requests' });
   return (
     <Card title="Restore requests">
       <p className="type-caption" style={{ margin: 0 }}>

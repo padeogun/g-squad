@@ -2190,3 +2190,23 @@ Nothing above Info. No database change.
 | W08 | Info | No ASHLIE scoring added. | None. | — | — |
 
 **Checks:** `npm run check` passes (322 unit tests, 10 for the inbox). `npm run db:test`: 1665 of 1665 checks pass (no database change).
+
+## Security review 61 — Sunday operations, templates, service times, feedback done, cards across the app (migration 57, 4 Dec 2026)
+
+**Date:** 4 Dec 2026. **Scope:** branch `service-ops-and-cards` (two commits): migration 57 (`20261204200000_service_ops_templates_feedback.sql`), its checks, `ServiceGrid.tsx`, `Feedback.tsx`, `AttendanceReport.tsx` (service time), `serviceTiming.ts`, `sundays.ts`, `forms.ts` (printed blocks), `AutoText.tsx` (react-textarea-autosize 8.5.9), `MemberPicker.tsx`, and the bounded cards (`useBoundedRows`) across 15 pages. **Reviewer:** independent AI review agent; findings shown on `gsquad_test` in rolled-back transactions. No source file changed by the reviewer.
+
+**Checked and found sound:** the service-times upsert works with row-level security and the stamp trigger (a forged `recorded_by` is overwritten); `save_grid_as_template` checks role and church and never copies a member; templates are used through `segments_write`; the printed-blocks form's roles match `blocks_write`, and editing a block resets affected approvals; switched-off accounts and ended roles are excluded; feedback's column grant blocks changes to what was said and who sent it; `AutoText` adds no XSS risk; `npm audit` 0; every `useBoundedRows` call obeys the rules of hooks and every hidden row is reachable through "Show all".
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| X01 | Medium | **Any event owner could learn any church member's name.** `segment_leader_name` returned a name for anyone leading any segment, and an event owner can write their run of show's segments, so naming a person they could not read and then looking them up revealed the name. | Require read access to the person when naming them. | Fixed: `z_segment_leader_check` refuses a member the writer cannot read, or who is not active, or is anonymised. 2 checks. | migration 57 |
+| X02 | Medium | **A Team Lead or Deputy could lower booked volunteers' hours** (the unit route allowed every column; the hours sync copied them onto assignments), making room under the monthly limit without the Operations Lead's reason. | Keep `hours` with whoever manages the project. | Fixed: `z_unit_demand_limits` refuses a change of hours (or setting them on a new need) by the unit route. 2 checks. | migration 57 |
+| X03 | Medium | **Team Leads could edit needs on past Sundays, move them between projects, units or days, and remove needs people were booked into.** | Fixed fields on update; future Sundays only; no removing booked places. | Fixed: only the number of people and the role change; Sundays still to come, project not done or cancelled; a need can be removed only if the places left that day still cover everyone booked. 2 checks (plus the M57 move check). | migration 57 |
+| X04 | Low | Service times accepted a weekday. | Sundays only. | Fixed: `check (extract(isodow from service_date) = 7)`. 1 check. | migration 57 |
+| X05 | Low | The PDF could print before members' names had loaded (as "–"), like Q12 for blocks. | Wait for the names. | Fixed: Download waits for them and refuses if they failed. | `ServiceGrid.tsx` |
+| X06 | Info | Free-text "Led by" names (typed, e.g. "Pastor Tosin") are copied into templates; template segments were not audited; names unique only by exact case. | Note it; audit; case-insensitive names. | Fixed: template segments audited; names unique whatever the case. Accepted: typed text is kept (it is usually a team or role); members are never copied. To note in the DPIA. | migration 57 |
+| X07 | Info | Opening feedback again kept the old note of the fix. | Clear it. | Fixed. 1 check. | migration 57 |
+| X08 | Info | Bounded request lists were newest first, so a waiting decision could sit below decided ones; readiness checks could hide blockers. | Waiting and warning rows first. | Fixed: deletion and restore requests list waiting ones first; event checks list blockers first. | `DeletionRequests.tsx`, `RestoreRequests.tsx`, `ProjectSide.tsx` |
+| X09 | Info | No problems found in the upsert, template saving, printed-blocks form, switched-off accounts, text boxes or lockfile. | None. | — | — |
+
+**Checks:** `npm run db:test`: **1699 of 1699** (34 for migration 57 and this review). `npm run check` passes (327 unit tests, 4 new for service timing). `npm audit --omit=dev`: 0.

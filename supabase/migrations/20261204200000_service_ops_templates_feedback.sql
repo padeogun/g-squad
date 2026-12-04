@@ -30,6 +30,45 @@ create policy demand_write_own_unit on public.team_demand for all to authenticat
               and (app.is_unit_lead_of(unit_id) or app.is_unit_deputy_of(unit_id))
               and exists (select 1 from public.projects p where p.id = project_id and p.is_sunday_service));
 
+-- SECURITY REVIEW 61 (X02, X03): a Team Lead or Deputy (who does not manage the project) may only
+-- add, change the number or role of, or remove their unit's needs for a Sunday still to come;
+-- never the hours each person gives (they feed the monthly limit), never move a need to another
+-- project, unit or day, and never remove places people are already booked into.
+create or replace function app.unit_demand_limits() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  r record := case when tg_op = 'DELETE' then old else new end;
+begin
+  if app.is_system() or app.can_manage_project(r.project_id) then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  if r.on_date < app.london_today()
+     or exists (select 1 from public.projects p where p.id = r.project_id and p.status in ('done', 'cancelled')) then
+    raise exception 'That Sunday has passed: ask the Operations Lead to change its needs' using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' and (new.project_id <> old.project_id or new.unit_id <> old.unit_id or new.on_date <> old.on_date
+                           or new.hours is distinct from old.hours or new.church_id <> old.church_id) then
+    raise exception 'Only the number of people or the role can change; the Operations Lead changes the rest' using errcode = '42501';
+  end if;
+  if tg_op = 'INSERT' and new.hours is not null then
+    raise exception 'The hours each person gives are set by the Operations Lead' using errcode = '42501';
+  end if;
+  -- Removing it must leave at least as many places that day as people already booked.
+  if tg_op = 'DELETE' and (select count(*) from public.assignments a
+                           where a.project_id = old.project_id and a.unit_id = old.unit_id
+                             and a.serve_date = old.on_date and a.status = 'planned')
+                          > (select coalesce(sum(d.slots_needed), 0) from public.team_demand d
+                             where d.project_id = old.project_id and d.unit_id = old.unit_id
+                               and d.on_date = old.on_date and d.id <> old.id) then
+    raise exception 'People are already booked for this; take them off the rota first' using errcode = '23514';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $$;
+revoke all on function app.unit_demand_limits() from public, anon, authenticated;
+create trigger z_unit_demand_limits before insert or update or delete on public.team_demand
+  for each row execute function app.unit_demand_limits();
+
 -- ---------- 2. A member's name for the segments they lead ---------------------------------------
 -- Returns the name only when the person leads at least one segment in the caller's church and
 -- has not been anonymised. Segments are readable by every leader of the church (segments_read),
@@ -46,6 +85,28 @@ as $$
                 where s.led_by_person_id = p.id and s.church_id = p.church_id)
 $$;
 revoke all on function app.segment_leader_name(uuid) from public, anon;
+
+-- SECURITY REVIEW 61 (X01): naming a member as a segment's leader needs read access to that
+-- member (and an active, not anonymised record), so the name lookup above can never be used to
+-- learn the name of someone the writer could not already see.
+create or replace function app.segment_leader_check() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if app.is_system() or new.led_by_person_id is null
+     or (tg_op = 'UPDATE' and new.led_by_person_id is not distinct from old.led_by_person_id) then
+    return new;
+  end if;
+  if not app.can_read_person(new.led_by_person_id)
+     or not exists (select 1 from public.people p where p.id = new.led_by_person_id
+                    and p.status = 'active' and p.anonymised_at is null) then
+    raise exception 'Choose an active member you can see' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke all on function app.segment_leader_check() from public, anon, authenticated;
+create trigger z_segment_leader_check before insert or update on public.service_segments
+  for each row execute function app.segment_leader_check();
 grant execute on function app.segment_leader_name(uuid) to authenticated;
 
 -- One grid's member leaders. Security invoker: service_segments' own row-level security applies.
@@ -64,7 +125,8 @@ grant execute on function public.grid_segment_leaders(uuid) to authenticated;
 create table public.service_timings (
   id            uuid primary key default gen_random_uuid(),
   church_id     uuid not null default app.current_church_id() references public.churches(id) on delete cascade,
-  service_date  date not null check (service_date >= date '2020-01-01'),
+  -- SECURITY REVIEW 61 (X04): a Sunday service's times, so Sundays only.
+  service_date  date not null check (service_date >= date '2020-01-01' and extract(isodow from service_date) = 7),
   actual_start  time not null,
   actual_end    time not null,
   recorded_by   uuid,
@@ -150,6 +212,10 @@ create trigger service_templates_touch before update on public.service_templates
   for each row execute function app.touch_updated_at();
 create trigger service_templates_audit after insert or update or delete on public.service_templates
   for each row execute function app.audit_row_change();
+-- SECURITY REVIEW 61 (X06): template segments are audited too, and names are unique whatever the case.
+create trigger service_template_segments_audit after insert or update or delete on public.service_template_segments
+  for each row execute function app.audit_row_change();
+create unique index service_templates_name_ci on public.service_templates (church_id, lower(btrim(name)));
 
 -- Save a grid or run of show as a template in one step (all segments or none). A segment led by
 -- a member keeps their unit, or else "[name to add]", never the person.
@@ -213,8 +279,10 @@ begin
     new.done_at := now();
     new.done_by := auth.uid();
   elsif new.status = 'open' then
+    -- SECURITY REVIEW 61 (X07): opened again, so the old note of the fix goes too.
     new.done_at := null;
     new.done_by := null;
+    new.fix_note := null;
   else
     new.done_at := old.done_at;
     new.done_by := old.done_by;

@@ -76,7 +76,10 @@ export function ReadinessCard({ r }: { r: Readiness }) {
       checks.push({ tone: 'warn', tag: 'To close', text: `Rate ${r.focus.unrated} focus area${r.focus.unrated > 1 ? 's' : ''} the event aimed at (Four focus areas).` });
   }
   // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
-  const bChecks = useBoundedRows(checks);
+  const bChecks = useBoundedRows(
+    // Review 61 X08: what still blocks the event comes first.
+    [...checks].sort((a, b) => Number(b.tone === 'warn' || b.tone === 'danger') - Number(a.tone === 'warn' || a.tone === 'danger')),
+  );
   const title = r.status === 'draft' || r.status === 'submitted' ? 'Before approval' : 'Checks';
   return (
     <Card title={title}>

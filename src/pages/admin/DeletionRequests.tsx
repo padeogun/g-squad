@@ -30,7 +30,9 @@ export function DeletionRequests() {
   const { decide, withdraw } = useDeletionActions();
   const isOps = hasRole(me.data, 'operations_lead');
   // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
-  const b = useBoundedRows(list.data ?? [], { noun: 'requests' });
+  const b = useBoundedRows(
+    // Review 61 X08: waiting requests first, so a decision is never hidden below finished ones.
+    [...(list.data ?? [])].sort((a, b) => Number(b.status === 'pending' || b.status === 'approved') - Number(a.status === 'pending' || a.status === 'approved')), { noun: 'requests' });
   if (!list.data || list.data.length === 0) return null;
   const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
 

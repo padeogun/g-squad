@@ -152,7 +152,7 @@ function GridScreen({ grid }: { grid: Grid }) {
 
       <Card
         title="Status"
-        action={<PdfButton grid={grid} segments={list} ledBy={ledBy} eventName={sunday ? undefined : eventName} />}
+        action={<PdfButton grid={grid} segments={list} ledBy={ledBy} leadersReady={!list.some((s) => s.led_by_person_id) || leaders.isSuccess} eventName={sunday ? undefined : eventName} />}
       >
         <div className="tec-row" style={{ padding: 0 }}>
           <GridStatus grid={grid} />
@@ -789,11 +789,14 @@ function PdfButton({
   grid,
   segments,
   ledBy,
+  leadersReady,
   eventName,
 }: {
   grid: Grid;
   segments: Segment[];
   ledBy: (s: Segment) => string;
+  // Review 61 X05: never print before members' names have loaded (they would print as "–").
+  leadersReady: boolean;
   eventName?: string;
 }) {
   const blocks = useBlocks();
@@ -812,6 +815,7 @@ function PdfButton({
       // or after they failed to load, silently left them out.
       const attachedBlocks = (attached.data ?? []).map((a) => blockMap.get(a.block_id));
       if (!blocks.data || !attached.data || attachedBlocks.some((b) => !b)) throw new Error('Blocks not loaded');
+      if (!leadersReady) throw new Error('Leaders not loaded');
       await downloadGridPdf({
         serviceDate: grid.service_date,
         eventName,
@@ -829,7 +833,7 @@ function PdfButton({
   }
   return (
     <span className="tec-row" style={{ padding: 0 }}>
-      <Button size="sm" variant="secondary" icon="download" disabled={busy || segments.length === 0 || blocks.isPending || attached.isPending} onClick={() => void download()}>
+      <Button size="sm" variant="secondary" icon="download" disabled={busy || segments.length === 0 || blocks.isPending || attached.isPending || !leadersReady} onClick={() => void download()}>
         {busy ? 'Making PDF…' : 'Download PDF'}
       </Button>
       {error && <span className="type-caption">{error}</span>}
