@@ -7392,8 +7392,15 @@ select test.ok(not exists (select 1 from public.unit_memberships m
                              and not exists (select 1 from app.leadership_people(test.id('churchA')) l where l.person_id = m.person_id and l.is_rp)),
                'M58: only a Resident Pastor''s record carries the Team Lead label');
 
+-- Pick a leader whose login holds none of the three senior roles: person ids are random, so
+-- without this the pick was sometimes the Coordinator or Operations Lead, and giving them
+-- Resident Pastor below was (rightly) refused by migration 42, failing CI on some runs.
 insert into test.ids select 'lt_member', m.person_id from public.unit_memberships m
- where m.unit_id = test.id('lt_a') and m.status = 'active' and not m.is_team_leader order by m.person_id limit 1;
+ where m.unit_id = test.id('lt_a') and m.status = 'active' and not m.is_team_leader
+   and not exists (select 1 from public.app_users u join public.role_assignments r on r.user_id = u.id and r.is_active
+                    where u.person_id = m.person_id
+                      and r.role in ('resident_pastor', 'gsquad_coordinator', 'operations_lead'))
+ order by m.person_id limit 1;
 
 -- Who leads it.
 select test.login('rp'); set role authenticated;
