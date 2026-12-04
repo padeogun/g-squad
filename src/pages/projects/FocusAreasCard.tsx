@@ -33,6 +33,7 @@ import {
   type ProjectOutcomes,
 } from '../../data/focus';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { Card, Button, Chip, Notice, SelectField, TextField, Checkbox } = TEC;
 
@@ -171,7 +172,7 @@ function AimEditor({ projectId, info, row }: { projectId: string; info: FocusAre
         <div className="app-focus-edit">
           <label className="tec-field app-field-wide" htmlFor={`${id}-outcome`}>
             <span>Intended outcome</span>
-            <textarea id={`${id}-outcome`} className="tec-input app-textarea" rows={2} maxLength={500} value={outcome} onChange={(e) => setOutcome(e.target.value)} />
+            <AutoText id={`${id}-outcome`} minRows={2} maxLength={500} value={outcome} onChange={(e) => setOutcome(e.target.value)} />
           </label>
           <TextField id={`${id}-target`} label="Target (optional)" hint="A number, e.g. guests or sign-ups" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value)} />
           <Checkbox id={`${id}-primary`} label="Primary focus of this event" checked={primary} onChange={(e) => setPrimary(e.target.checked)} />
@@ -223,7 +224,7 @@ function ReviewEditor({ projectId, info, aimed, review }: { projectId: string; i
         />
         <label className="tec-field app-field-wide" htmlFor={`${id}-story`}>
           <span>What happened (optional)</span>
-          <textarea id={`${id}-story`} className="tec-input app-textarea" rows={2} maxLength={1000} value={story} onChange={(e) => setStory(e.target.value)} />
+          <AutoText id={`${id}-story`} minRows={2} maxLength={1000} value={story} onChange={(e) => setStory(e.target.value)} />
         </label>
         <span>
           <Button

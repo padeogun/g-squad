@@ -12,6 +12,7 @@ import { useLocation } from 'react-router-dom';
 import { TEC } from '../design-system';
 import { friendlyError } from '../data/errors';
 import { safePagePath, useSubmitFeedback, type FeedbackCategory } from '../data/feedback';
+import { AutoText } from './AutoText';
 
 const { Button, Notice, SelectField } = TEC;
 
@@ -112,14 +113,12 @@ export function FeedbackButton() {
 
                 <label className="tec-field" htmlFor="feedback-body">
                   <span>Details <span className="tec-hint">(min 10 characters)</span></span>
-                  <textarea
+                  <AutoText
                     id="feedback-body"
-                    className="tec-input"
-                    rows={4}
+                    minRows={4}
                     maxLength={2000}
                     value={body}
                     onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setBody(e.target.value)}
-                    style={{ resize: 'vertical' }}
                   />
                   <span className="tec-hint" style={{ textAlign: 'right' }}>
                     {body.length} / 2000

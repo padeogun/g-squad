@@ -14,6 +14,7 @@ import { formById, toRow, validate, type FieldDef, type FormDef, type LookupName
 import { hasRole, useMe } from '../../auth/useMe';
 import { NotFound } from '../NotFound';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip, DataTable } = TEC;
 
@@ -323,10 +324,9 @@ function Field({
         <span>
           {f.label} {hint && <span className="tec-hint">{hint}</span>}
         </span>
-        <textarea
+        <AutoText
           id={id}
-          className="tec-input app-textarea"
-          rows={3}
+          minRows={3}
           maxLength={f.maxLength}
           value={String(value)}
           disabled={disabled}

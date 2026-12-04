@@ -14,6 +14,7 @@ import { formatWhen, isoToLondon, isPastProject, PROJECT_CREATORS, STATUS_LABEL,
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { SectionHeading, Card, Notice, DataTable, Chip, SelectField } = TEC;
 
@@ -81,6 +82,8 @@ export function Projects() {
     />
   );
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bMine = useBoundedRows(mine.data ?? []);
   return (
     <>
       <SectionHeading eyebrow="Sundays and events" title="Projects and events" rule>
@@ -91,7 +94,7 @@ export function Projects() {
       {mine.data && mine.data.length > 0 && (
         <Card title="Requested from you">
           <ul className="app-candidates">
-            {mine.data.map((i) => (
+            {bMine.shown.map((i) => (
               <li key={i.id!}>
                 <span>
                   <Link to={`/projects/${i.project_id}#inputs`}>{i.title}</Link>
@@ -101,6 +104,7 @@ export function Projects() {
               </li>
             ))}
           </ul>
+          {bMine.foot}
         </Card>
       )}
 

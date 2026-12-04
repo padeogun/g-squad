@@ -34,6 +34,7 @@ import { MemberMaturity } from './MemberMaturity';
 import { LoadingState } from '../../components/LoadingState';
 import { AskToDelete } from '../admin/DeletionRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip, DataTable } = TEC;
 
@@ -349,6 +350,8 @@ function MemberFormInner({ person }: { person?: Person }) {
   const unitMap = byId(units.data);
   const roleMap = byId(roles.data);
   const theirMemberships = (memberships.data ?? []).filter((m) => m.person_id === person?.id);
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bUnits = useBoundedRows(theirMemberships);
 
   return (
     <>
@@ -449,7 +452,7 @@ function MemberFormInner({ person }: { person?: Person }) {
                   { key: 'role', label: 'Team role' },
                   { key: 'status', label: 'Status' },
                 ]}
-                rows={theirMemberships.map((m) => ({
+                rows={bUnits.shown.map((m) => ({
                   id: m.id,
                   unit: unitMap.get(m.unit_id)?.name ?? 'Unit',
                   role: m.church_role_id ? roleMap.get(m.church_role_id)?.name ?? '' : '',
@@ -462,6 +465,7 @@ function MemberFormInner({ person }: { person?: Person }) {
                 }))}
               />
             )}
+            {bUnits.foot}
             <p className="type-caption" style={{ margin: 0 }}>Team roles are changed by the Team Lead on My Unit.</p>
           </Card>
         ) : (

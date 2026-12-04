@@ -38,6 +38,7 @@ import {
 import { useMe, type AppRole } from '../../auth/useMe';
 import { NotFound } from '../NotFound';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Notice, Button, TextField, Chip, Stepper, Checkbox, SelectField } = TEC;
 
@@ -264,7 +265,7 @@ function WordsCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: bool
         <TextField id="is-stand" label="Standfirst" hint="One line under the headline" maxLength={500} disabled={!canEdit} value={v.standfirst} onChange={(e) => setV({ ...v, standfirst: e.target.value })} />
         <label className="tec-field" htmlFor="is-word">
           <span>A word from the Pastor</span>
-          <textarea id="is-word" className="tec-input app-textarea" rows={4} maxLength={2000} disabled={!canEdit} value={v.pastor_word} onChange={(e) => setV({ ...v, pastor_word: e.target.value })} />
+          <AutoText id="is-word" minRows={4} maxLength={2000} disabled={!canEdit} value={v.pastor_word} onChange={(e) => setV({ ...v, pastor_word: e.target.value })} />
         </label>
         <div className="tec-fields" style={{ padding: 0 }}>
           <TextField id="is-pname" label="Pastor's name" maxLength={100} disabled={!canEdit} value={v.pastor_name} onChange={(e) => setV({ ...v, pastor_name: e.target.value })} />
@@ -463,7 +464,7 @@ function ItemsCard({ issueId, content, canEdit, onSaved }: { issueId: string; co
             </div>
             <label className="tec-field" htmlFor="it-body">
               <span>Text</span>
-              <textarea id="it-body" className="tec-input app-textarea" rows={3} maxLength={2000} value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} />
+              <AutoText id="it-body" minRows={3} maxLength={2000} value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} />
             </label>
             <Checkbox id="it-named" label="It names or identifies a person" checked={v.names_a_person} onChange={(e) => setV({ ...v, names_a_person: e.target.checked })} />
             {v.names_a_person && (

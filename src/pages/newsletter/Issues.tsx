@@ -31,6 +31,7 @@ import {
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 import { NewsletterTeam } from './NewsletterTeam';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Notice, Button, DataTable, Chip, SelectField, Checkbox } = TEC;
 
@@ -165,10 +166,9 @@ function SendingSettings() {
       )}
       <label className="tec-field" htmlFor="ns-tests">
         <span>Test list (up to 10 addresses, one per line)</span>
-        <textarea
+        <AutoText
           id="ns-tests"
-          className="tec-input app-textarea"
-          rows={4}
+          minRows={4}
           value={text}
           disabled={!canList}
           onChange={(e) => setDraft(e.target.value)}

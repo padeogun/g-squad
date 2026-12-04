@@ -10,6 +10,7 @@ import { useLeaders, byId } from '../../data/reference';
 import { hasRole, useMe } from '../../auth/useMe';
 import { useRestoreActions, useRestoreRequests, type RestoreRequest } from '../../data/restore';
 import { LoadingState } from '../../components/LoadingState';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, Chip, DataTable } = TEC;
 
@@ -34,6 +35,10 @@ export function RestoreRequests() {
   const isOps = hasRole(me.data, 'operations_lead');
   const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const b = useBoundedRows(
+    // Review 61 X08: waiting requests first, so a decision is never hidden below finished ones.
+    [...(list.data ?? [])].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending')), { noun: 'requests' });
   return (
     <Card title="Restore requests">
       <p className="type-caption" style={{ margin: 0 }}>
@@ -53,7 +58,7 @@ export function RestoreRequests() {
             { key: 'status', label: 'Status' },
             { key: 'act', label: '' },
           ]}
-          rows={list.data.map((r) => {
+          rows={b.shown.map((r) => {
             const waiting = r.status === 'pending';
             const mine = r.requested_by === me.data?.id;
             // Mirrors the database: each approves their own part once; never the RP part of one's own request.
@@ -98,6 +103,7 @@ export function RestoreRequests() {
           })}
         />
       )}
+      {b.foot}
       {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
       {withdraw.isError && <Notice tone="danger">{friendlyError(withdraw.error)}</Notice>}
       {decide.data === 'applied' && <Notice tone="ok" title="Restored">Both approved: the backup has replaced the attendance records.</Notice>}

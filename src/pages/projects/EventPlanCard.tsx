@@ -27,6 +27,8 @@ import {
   type ProjectStatus,
 } from '../../data/projects';
 import { hasRole, useMe } from '../../auth/useMe';
+import { AutoText } from '../../components/AutoText';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -160,7 +162,7 @@ function SectionForm({ section, plan, projectId, canManage }: { section: PlanSec
                   <span>
                     {f.label} {f.hint && <span className="tec-hint">{f.hint}</span>}
                   </span>
-                  <textarea id={id} className="tec-input app-textarea" rows={3} maxLength={f.max} value={String(v[f.key])} onChange={(e) => set(f.key, e.target.value)} />
+                  <AutoText id={id} minRows={3} maxLength={f.max} value={String(v[f.key])} onChange={(e) => set(f.key, e.target.value)} />
                 </label>
               );
             return (
@@ -261,7 +263,7 @@ function SafeguardingPanel({ projectId, canManage, canApprove }: { projectId: st
                 concerns about a person. Empty removes them.
               </span>
             </span>
-            <textarea id={`sg-${projectId}`} className="tec-input app-textarea" rows={3} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <AutoText id={`sg-${projectId}`} minRows={3} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} />
           </label>
           <div className="tec-row" style={{ padding: 0 }}>
             <Button size="sm" variant="primary" disabled={save.isPending || draft.trim() === shown} onClick={() => save.mutate()}>
@@ -386,6 +388,8 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
   };
   const whoName = (a: PlanAction) => (a.person_id ? `${memberName(a.person_id)} (committee)` : leaderName(a.owner_user_id));
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bActs = useBoundedRows(items, { noun: 'action points' });
   if (!canManage && items.length === 0) return null;
   return (
     <div className="app-form">
@@ -393,7 +397,7 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
       {items.length === 0 && <p className="type-caption" style={{ margin: 0 }}>None yet.</p>}
       {items.length > 0 && (
         <ul className="app-candidates">
-          {items.map((a) => {
+          {bActs.shown.map((a) => {
             const mayTick = canManage || a.owner_user_id === me.data?.id || mayTickFor(a.person_id);
             const late = a.status === 'open' && a.due_on && a.due_on < today;
             return (
@@ -435,6 +439,7 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
           })}
         </ul>
       )}
+      {bActs.foot}
       {change.isError && <Notice tone="danger">{friendlyError(change.error)}</Notice>}
       {canManage && (
         <div className="tec-fields">

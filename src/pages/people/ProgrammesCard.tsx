@@ -15,6 +15,7 @@ import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { AREAS, AREA_KEYS, useProgrammes, type ProgrammeArea } from '../../data/programmes';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Button, TextField, SelectField, Notice, Chip } = TEC;
 
@@ -58,6 +59,8 @@ export function ProgrammesCard({ unitId, canEdit }: { unitId: string; canEdit: b
   }
 
   const reports = list.some((x) => x.is_active && x.report_area);
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bProg = useBoundedRows(list, { noun: 'programmes' });
   return (
     <Card title="Team programmes">
       <p className="type-caption" style={{ margin: 0 }}>
@@ -74,7 +77,7 @@ export function ProgrammesCard({ unitId, canEdit }: { unitId: string; canEdit: b
       {list.length === 0 && !programmes.isPending && <p style={{ margin: 0 }}>No programmes listed yet.</p>}
       {list.length > 0 && (
         <ul className="app-checks">
-          {list.map((x) => (
+          {bProg.shown.map((x) => (
             <li key={x.id}>
               <Chip tone={x.report_area ? 'info' : 'neutral'}>{x.report_area ? `Reports: ${AREAS[x.report_area].label}` : 'Presentation'}</Chip>
               <span>
@@ -91,6 +94,7 @@ export function ProgrammesCard({ unitId, canEdit }: { unitId: string; canEdit: b
           ))}
         </ul>
       )}
+      {bProg.foot}
       {setActive.isError && <Notice tone="danger">{friendlyError(setActive.error)}</Notice>}
       {canEdit && (
         <form onSubmit={onAdd} noValidate className="app-form">

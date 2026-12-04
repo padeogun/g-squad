@@ -37,6 +37,9 @@ import {
   type SectionRow,
 } from '../../data/serviceAttendance';
 import { LoadingState } from '../../components/LoadingState';
+import { BoundedList } from '../../components/BoundedList';
+import { hasRole } from '../../auth/useMe';
+import { changeWords, hoursMinutes, timingWeeks, useSaveTiming, useServiceTimings } from '../../data/serviceTiming';
 
 type FiguresPatch = Database['public']['Tables']['service_attendance']['Update'];
 
@@ -113,6 +116,9 @@ export function AttendanceReport() {
           </p>
         )}
       </Card>
+
+      {/* Migration 57: actual start and end (Operations Lead) and the overall time week on week. */}
+      <ServiceTimeCard date={date} today={today} />
 
       {/* Visual comparison: This Week / Last Week / This Week Last Year — mirrors the Excel report. */}
       <ComparisonReport
@@ -647,5 +653,96 @@ function SectionForm({ section, row, date, onDone }: { section: Section; row: At
         </Button>
       </div>
     </form>
+  );
+}
+
+// ---------- Service time (migration 57, Paul 4 Dec 2026) ----------
+// The Operations Lead records when the service actually started and ended, as part of the
+// service report. Everyone sees the overall time, and whether it was shorter (improved) or
+// longer (poorer) than the Sunday recorded before it.
+function ServiceTimeCard({ date, today }: { date: string; today: string }) {
+  const me = useMe();
+  const isOps = hasRole(me.data, 'operations_lead');
+  const timings = useServiceTimings();
+  const save = useSaveTiming();
+  const weeks = timingWeeks(timings.data ?? []);
+  const week = weeks.find((w) => w.service_date === date);
+  const [edit, setEdit] = useState(false);
+  const [start, setStart] = useState('');
+  const [end, setEnd] = useState('');
+  const open = () => {
+    setStart(week?.actual_start.slice(0, 5) ?? '10:30');
+    setEnd(week?.actual_end.slice(0, 5) ?? '');
+    setEdit(true);
+  };
+  const tone = (v: string | null) => (v === 'improved' ? 'ok' : v === 'poorer' ? 'warn' : 'neutral');
+  const verdictWord = (v: string | null) => (v === 'improved' ? 'Improved' : v === 'poorer' ? 'Poorer' : 'Same');
+  return (
+    <Card className="app-bounded" title="Service time" action={week?.verdict ? <Chip tone={tone(week.verdict)}>{verdictWord(week.verdict)}</Chip> : undefined}>
+      {timings.isError && <Notice tone="danger">{friendlyError(timings.error)}</Notice>}
+      {week ? (
+        <div className="tec-stats app-attendance-stats">
+          <StatTile label="Started" value={week.actual_start.slice(0, 5)} />
+          <StatTile label="Ended" value={week.actual_end.slice(0, 5)} />
+          <StatTile
+            label="Overall"
+            value={hoursMinutes(week.minutes)}
+            note={week.change === null ? 'first Sunday recorded' : `${changeWords(week.change)} than the Sunday before`}
+            tone="brand"
+          />
+        </div>
+      ) : (
+        <p style={{ margin: 0 }}>{isOps ? 'Not recorded yet for this Sunday.' : 'The Operations Lead has not recorded the times for this Sunday yet.'}</p>
+      )}
+      {isOps && date <= today && !edit && (
+        <div>
+          <Button size="sm" variant="secondary" icon="clock" onClick={open}>
+            {week ? 'Correct the times' : 'Record start and end'}
+          </Button>
+        </div>
+      )}
+      {edit && (
+        <form
+          className="app-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate({ date, start, end }, { onSuccess: () => setEdit(false) });
+          }}
+        >
+          <div className="tec-fields" style={{ padding: 0 }}>
+            <TextField id="st-start" label="Actual start" type="time" required value={start} onChange={(e) => setStart(e.target.value)} />
+            <TextField id="st-end" label="Actual end" type="time" required value={end} onChange={(e) => setEnd(e.target.value)} />
+          </div>
+          {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
+          <div className="tec-row" style={{ padding: 0 }}>
+            <Button type="submit" size="sm" variant="primary" disabled={!start || !end || save.isPending}>
+              Save times
+            </Button>
+            <Button type="button" size="sm" variant="quiet" onClick={() => setEdit(false)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+      {weeks.length > 0 && (
+        <BoundedList
+          label="Service time, week on week"
+          items={weeks}
+          keyOf={(w) => w.service_date}
+          render={(w) => (
+            <>
+              <span>
+                <strong>{dateLabel(w.service_date)}</strong>
+                <span className="type-caption">
+                  {' '}
+                  · {w.actual_start.slice(0, 5)} – {w.actual_end.slice(0, 5)} · {hoursMinutes(w.minutes)}
+                </span>
+              </span>
+              {w.change !== null && <Chip tone={tone(w.verdict)}>{`${verdictWord(w.verdict)}: ${changeWords(w.change).toLowerCase()}`}</Chip>}
+            </>
+          )}
+        />
+      )}
+    </Card>
   );
 }

@@ -26,6 +26,7 @@ import { SettlingInCard } from './SettlingInCard';
 import { TeamEngagementCard } from './TeamEngagementCard';
 import { ProgrammesCard } from './ProgrammesCard';
 import { LoadingState } from '../../components/LoadingState';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { SectionHeading, Card, SelectField, Notice, DataTable, StatTile, Chip } = TEC;
 
@@ -116,6 +117,8 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
   ];
   const roleName = (id: string | null) => (roles.data ?? []).find((r) => r.id === id)?.name ?? '–';
   const stageName = (id: string | null) => (stages.data ?? []).find((s) => s.id === id)?.name ?? '–';
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bTeam = useBoundedRows(team, { noun: 'members' });
   const stageOptions = [{ value: '', label: 'None' }, ...(stages.data ?? []).map((s) => ({ value: s.id, label: s.name }))];
 
   return (
@@ -209,7 +212,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
               // The Deputy never sees one-to-ones, so the column is left out for them.
               ...(canEdit ? [{ key: 'oto', label: 'Your last one-to-one' }] : []),
             ]}
-            rows={team.map((m) => {
+            rows={bTeam.shown.map((m) => {
               const p = personMap.get(m.person_id);
               const name = p ? fullName(p) : 'Member';
               const f = figures.get(m.person_id);
@@ -267,6 +270,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
             })}
           />
         )}
+        {bTeam.foot}
       </Card>
     </>
   );

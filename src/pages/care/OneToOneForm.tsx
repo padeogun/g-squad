@@ -45,6 +45,7 @@ import { NotFound } from '../NotFound';
 import { engagementFacts, usePersonEngagement } from '../../data/attendance';
 import { FOCUS_AREAS, focusName, GROWTH_PROGRESS, previousQuarter, type FocusArea, type GrowthProgress } from '../../data/focus';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox } = TEC;
 
@@ -232,7 +233,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       <span>
         {label} {hint && <span className="tec-hint">{hint}</span>}
       </span>
-      <textarea id={id} className="tec-input app-textarea" rows={3} maxLength={max} value={v[key]} onChange={(e) => set(key, e.target.value)} />
+      <AutoText id={id} minRows={3} maxLength={max} value={v[key]} onChange={(e) => set(key, e.target.value)} />
     </label>
   );
 
@@ -286,7 +287,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
               {asked.map((p) => (
                 <label key={p.id} className="tec-field app-field-wide" htmlFor={`o-q-${p.id}`}>
                   <span>{p.question}</span>
-                  <textarea id={`o-q-${p.id}`} className="tec-input app-textarea" rows={2} maxLength={1000} value={answerFor(p.id)} onChange={(e) => setTyped((cur) => ({ ...cur, [p.id]: e.target.value }))} />
+                  <AutoText id={`o-q-${p.id}`} minRows={2} maxLength={1000} value={answerFor(p.id)} onChange={(e) => setTyped((cur) => ({ ...cur, [p.id]: e.target.value }))} />
                 </label>
               ))}
             </fieldset>
@@ -395,7 +396,7 @@ function WalkPanel({ oto, canWrite, value, onChange, onLoaded }: { oto: OneToOne
           <span>
             Notes on their walk with God <span className="tec-hint">(optional)</span>
           </span>
-          <textarea id="o-walk" className="tec-input app-textarea" rows={3} maxLength={1000} value={value} aria-describedby="o-walk-who" onChange={(e) => onChange(e.target.value)} />
+          <AutoText id="o-walk" minRows={3} maxLength={1000} value={value} aria-describedby="o-walk-who" onChange={(e) => onChange(e.target.value)} />
         </label>
       ) : (
         <p role="status" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{value || 'Nothing recorded.'}</p>

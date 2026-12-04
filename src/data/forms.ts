@@ -34,7 +34,7 @@ export interface FieldDef {
 
 export interface FormDef {
   id: string; // used in the address: /admin/forms/<id>
-  table: 'purposes' | 'units' | 'church_roles' | 'teci_stages' | 'leadership_stages' | 'community_types' | 'greatness_communities' | 'project_types' | 'course_types' | 'pathway_stages' | 'service_report_sections';
+  table: 'purposes' | 'units' | 'church_roles' | 'teci_stages' | 'leadership_stages' | 'community_types' | 'greatness_communities' | 'project_types' | 'course_types' | 'pathway_stages' | 'service_report_sections' | 'reusable_blocks';
   title: string; // plural, for the list
   singular: string; // for buttons: "Add a unit"
   description: string;
@@ -294,6 +294,21 @@ export const FORMS: FormDef[] = [
       NAME,
       { key: 'unit_id', label: 'Team that fills it', type: 'select', lookup: 'units', hint: 'Its Team Lead or Deputy enters the figures', inList: true },
     ],
+  },
+  {
+    // Migration 57 (Paul, 4 Dec 2026): until now these blocks could only be seeded, never written
+    // in the app. The Operations Lead or Coordinator writes them here; whoever builds a grid ticks
+    // which ones print with it ("Printed with the grid").
+    id: 'printed-blocks',
+    table: 'reusable_blocks',
+    title: 'Printed with the grid',
+    singular: 'printed block',
+    description: 'Text printed after a service grid or run of show, such as the After Service Notes and the Guest Welcome Script.',
+    owner: 'Operations Lead or G-Squad Coordinator',
+    editRoles: ['operations_lead', 'gsquad_coordinator'],
+    orderBy: 'name',
+    hasActive: false,
+    fields: [NAME, { key: 'body', label: 'Text', type: 'textarea', required: true, maxLength: 20000 }],
   },
 ];
 

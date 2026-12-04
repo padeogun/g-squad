@@ -63,3 +63,4 @@ export function BoundedFoot({ shown, total, children }: { shown: number; total: 
     </div>
   );
 }
+

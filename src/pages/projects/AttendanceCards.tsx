@@ -30,6 +30,7 @@ import {
   useRemoveCommitteeMember,
 } from '../../data/attendance';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { Card, Button, Chip, Checkbox, Notice, SelectField, TextField } = TEC;
 
@@ -177,7 +178,7 @@ export function CommitteeCard({ p, canManage }: { p: ProjectRow; canManage: bool
       {copyText && (
         <label className="tec-field" htmlFor="committee-copy">
           <span>Select this message and copy it</span>
-          <textarea id="committee-copy" className="tec-input app-textarea" rows={6} readOnly value={copyText.text} onFocus={(e) => e.target.select()} />
+          <AutoText id="committee-copy" minRows={6} readOnly value={copyText.text} onFocus={(e) => e.target.select()} />
         </label>
       )}
       {printing && <PrintSheet key={printing.at} project={p.name} member={printing.name} tasks={printing.tasks} today={today} onDone={() => setPrinting(null)} />}

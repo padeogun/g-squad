@@ -10,6 +10,7 @@ import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import { byId, useLeaders } from '../../data/reference';
 import { useSigninDecision, useSigninRequests } from '../../data/leaderAccount';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, DataTable } = TEC;
 
@@ -22,6 +23,8 @@ export function SigninRequests() {
   // Review 58 U04: the Resident Pastor may decline (a veto).
   const isRp = hasRole(me.data, 'resident_pastor');
   const waiting = (list.data ?? []).filter((r) => r.status === 'pending');
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const b = useBoundedRows(waiting);
   if (waiting.length === 0) return null;
   const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
 
@@ -38,7 +41,7 @@ export function SigninRequests() {
           { key: 'asked', label: 'Asked by' },
           { key: 'act', label: '' },
         ]}
-        rows={waiting.map((r) => ({
+        rows={b.shown.map((r) => ({
           id: r.id,
           who: name(r.user_id),
           asked: name(r.requested_by),
@@ -66,6 +69,7 @@ export function SigninRequests() {
           ),
         }))}
       />
+      {b.foot}
       {approve.isError && <Notice tone="danger">{friendlyError(approve.error)}</Notice>}
       {approve.isSuccess && <Notice tone="ok">Approved: the leader has been emailed to make the change themselves.</Notice>}
       {decline.isError && <Notice tone="danger">{friendlyError(decline.error)}</Notice>}

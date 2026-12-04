@@ -104,6 +104,30 @@ export const useDemand = (projectId: string | undefined) =>
     queryFn: () => rows(supabase.from('team_demand').select('*').eq('project_id', projectId!).order('created_at')),
   });
 
+// Migration 57: names of members leading segments (never an anonymised member's).
+export const useSegmentLeaders = (gridId: string | undefined) =>
+  useQuery({
+    queryKey: ['segment_leaders', gridId],
+    enabled: !!gridId,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('grid_segment_leaders', { p_grid: gridId! });
+      if (error) throw error;
+      return new Map((data ?? []).map((r) => [r.segment_id, r.name ?? 'A former member']));
+    },
+  });
+
+// Migration 57: order-of-service templates and their segments (read by every grid builder).
+export const useTemplates = () =>
+  useQuery({
+    queryKey: ['service_templates'],
+    queryFn: () => rows(supabase.from('service_templates').select('id, name').order('name')),
+  });
+export const useTemplateSegments = () =>
+  useQuery({
+    queryKey: ['service_template_segments'],
+    queryFn: () => rows(supabase.from('service_template_segments').select('*').order('template_id').order('position')),
+  });
+
 export const useBlocks = () =>
   useQuery({ queryKey: ['ref', 'reusable_blocks'], queryFn: () => rows(supabase.from('reusable_blocks').select('*').order('name')) });
 

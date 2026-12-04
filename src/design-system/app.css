@@ -66,7 +66,8 @@
 .app-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-4); }
 /* Long text fields span the whole form row and grow with their content. */
 .app-field-wide { grid-column: 1 / -1; }
-.app-textarea { min-height: 88px; padding-top: var(--space-2); padding-bottom: var(--space-2); resize: vertical; font: inherit; }
+/* Text boxes grow with their text (AutoText, 4 Dec 2026), so no resize handle. */
+.app-textarea { min-height: 88px; padding-top: var(--space-2); padding-bottom: var(--space-2); resize: none; font: inherit; }
 
 /* Selects inside table cells: no extra label row or padding (the label stays for screen readers).
    position: relative keeps the hidden label inside the cell; without it the label was placed

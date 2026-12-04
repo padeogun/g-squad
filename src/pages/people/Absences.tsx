@@ -26,6 +26,7 @@ import {
   useRequestAbsence,
   type AbsenceRow,
 } from '../../data/absences';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField, DataTable, Chip, Segmented } = TEC;
 
@@ -52,6 +53,12 @@ export function Absences() {
     return all.filter((a) => a.ends_on >= today && a.status === 'approved');
   }, [list.data, view, today]);
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bWait = useBoundedRows(waitingForMe, { noun: 'requests' });
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bMine = useBoundedRows(mine);
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bAway = useBoundedRows(shown);
   return (
     <>
       <SectionHeading eyebrow="People and Teams" title="Time off" rule>
@@ -75,7 +82,7 @@ export function Absences() {
               { key: 'proxy', label: 'Proxy' },
               { key: 'act', label: '' },
             ]}
-            rows={waitingForMe.map((a) => ({
+            rows={bWait.shown.map((a) => ({
               id: a.id,
               who: <Who a={a} />,
               when: periodLabel(a.starts_on, a.ends_on),
@@ -92,6 +99,7 @@ export function Absences() {
               ),
             }))}
           />
+          {bWait.foot}
           {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
         </Card>
       )}
@@ -107,7 +115,7 @@ export function Absences() {
               { key: 'status', label: 'Status' },
               { key: 'act', label: '' },
             ]}
-            rows={mine.map((a) => ({
+            rows={bMine.shown.map((a) => ({
               id: a.id,
               when: periodLabel(a.starts_on, a.ends_on),
               proxy: a.proxy_name ?? 'No proxy',
@@ -119,6 +127,7 @@ export function Absences() {
               ) : null,
             }))}
           />
+          {bMine.foot}
           {cancel.isError && <Notice tone="danger">{friendlyError(cancel.error)}</Notice>}
         </Card>
       )}
@@ -139,7 +148,7 @@ export function Absences() {
                 { key: 'status', label: 'Status' },
                 { key: 'act', label: '' },
               ]}
-              rows={shown.map((a) => ({
+              rows={bAway.shown.map((a) => ({
                 id: a.id,
                 place: [a.purposes, a.teams].filter(Boolean).join(' / ') || 'Church-wide',
                 who: <Who a={a} />,
@@ -155,6 +164,7 @@ export function Absences() {
                 ) : null,
               }))}
             />
+            {bAway.foot}
           </div>
         )}
         {revoke.isError && <Notice tone="danger">{friendlyError(revoke.error)}</Notice>}

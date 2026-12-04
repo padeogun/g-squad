@@ -38,6 +38,7 @@ import { MilestonesCard } from './MilestonesCard';
 import { GoalsCard } from './GoalsCard';
 import { useProgrammes } from '../../data/programmes';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -417,7 +418,7 @@ function EditDetails({ p, onSaved }: { p: ProjectRow; onSaved: () => void }) {
           <span>
             Description <span className="tec-hint">(optional)</span>
           </span>
-          <textarea id="ed-desc" className="tec-input app-textarea" rows={3} maxLength={4000} value={v.description} onChange={(ev) => setV({ ...v, description: ev.target.value })} />
+          <AutoText id="ed-desc" minRows={3} maxLength={4000} value={v.description} onChange={(ev) => setV({ ...v, description: ev.target.value })} />
         </label>
       </div>
       {save.isError && (

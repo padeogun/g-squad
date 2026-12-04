@@ -33,8 +33,11 @@ import {
   useGrid,
   useGridBlocks,
   useRunOfShowRights,
+  useSegmentLeaders,
   useSegments,
   useSundays,
+  useTemplateSegments,
+  useTemplates,
   type Grid,
   type Segment,
 } from '../../data/sundays';
@@ -43,6 +46,10 @@ import { SpecialSunday } from './SpecialSunday';
 import { NotFound } from '../NotFound';
 import { GridStatus } from './GridStatus';
 import { LoadingState } from '../../components/LoadingState';
+import { MemberPicker, type PickedMember } from '../admin/MemberPicker';
+import { hasRole, useMe, viewedUnitIds } from '../../auth/useMe';
+import { AutoText } from '../../components/AutoText';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, DataTable, Chip } = TEC;
 
@@ -81,6 +88,7 @@ function GridScreen({ grid }: { grid: Grid }) {
     qc.invalidateQueries({ queryKey: ['grids'] });
     qc.invalidateQueries({ queryKey: ['segments', grid.id] });
     qc.invalidateQueries({ queryKey: ['grid_blocks', grid.id] });
+    qc.invalidateQueries({ queryKey: ['segment_leaders', grid.id] });
     qc.invalidateQueries({ queryKey: ['projects'] });
   };
 
@@ -113,8 +121,16 @@ function GridScreen({ grid }: { grid: Grid }) {
     onSuccess: refresh,
   });
 
+  // Migration 57: a member leading a segment is shown by name (looked up; never stored in the grid).
+  const leaders = useSegmentLeaders(grid.id);
   const ledBy = (s: Segment) =>
-    [s.led_by_unit_id ? unitMap.get(s.led_by_unit_id)?.name : null, s.led_by_text].filter(Boolean).join(' · ') || '–';
+    [
+      s.led_by_unit_id ? unitMap.get(s.led_by_unit_id)?.name : null,
+      s.led_by_person_id ? leaders.data?.get(s.id) ?? null : null,
+      s.led_by_text,
+    ].filter(Boolean).join(' · ') || '–';
+  const me = useMe();
+  const managesTemplates = hasRole(me.data, 'operations_lead', 'gsquad_coordinator');
 
   const actionError = setStatus.error ?? move.error ?? remove.error;
 
@@ -136,7 +152,7 @@ function GridScreen({ grid }: { grid: Grid }) {
 
       <Card
         title="Status"
-        action={<PdfButton grid={grid} segments={list} ledBy={ledBy} eventName={sunday ? undefined : eventName} />}
+        action={<PdfButton grid={grid} segments={list} ledBy={ledBy} leadersReady={!list.some((s) => s.led_by_person_id) || leaders.isSuccess} eventName={sunday ? undefined : eventName} />}
       >
         <div className="tec-row" style={{ padding: 0 }}>
           <GridStatus grid={grid} />
@@ -196,12 +212,15 @@ function GridScreen({ grid }: { grid: Grid }) {
         {segments.data && list.length === 0 && (
           <>
             <p>No segments yet.</p>
+            {canBuild && <FromTemplate grid={grid} onDone={refresh} />}
             {canBuild && sunday && <CopyFromSunday grid={grid} onDone={refresh} />}
           </>
         )}
+        {managesTemplates && list.length > 0 && editing === null && <SaveAsTemplate grid={grid} />}
         {editing === 'new' && (
           <SegmentForm
             grid={grid}
+            pickTemplate
             position={list.length + 1}
             // A new segment starts where the last one ends.
             defaultStart={list.length ? endOf(list[list.length - 1]) : '10:00'}
@@ -230,6 +249,7 @@ function GridScreen({ grid }: { grid: Grid }) {
                     <SegmentForm
                       grid={grid}
                       segment={s}
+                      leaderName={leaders.data?.get(s.id)}
                       position={s.position}
                       defaultStart={s.starts_at.slice(0, 5)}
                       onDone={() => {
@@ -319,17 +339,27 @@ function GridScreen({ grid }: { grid: Grid }) {
 function SegmentForm({
   grid,
   segment,
+  leaderName,
+  pickTemplate = false,
   position,
   defaultStart,
   onDone,
 }: {
   grid: Grid;
   segment?: Segment;
+  leaderName?: string;
+  // Migration 57: a new segment can be filled in from a template's segment.
+  pickTemplate?: boolean;
   position: number;
   defaultStart: string;
   onDone: () => void;
 }) {
   const units = useUnits();
+  const templates = useTemplates();
+  const templateSegs = useTemplateSegments();
+  const [person, setPerson] = useState<PickedMember | null>(
+    segment?.led_by_person_id ? { id: segment.led_by_person_id, name: leaderName ?? 'A member' } : null,
+  );
   const [title, setTitle] = useState(segment?.title ?? '');
   const [points, setPoints] = useState((segment?.sub_points ?? []).join('\n'));
   const [start, setStart] = useState(defaultStart);
@@ -346,6 +376,7 @@ function SegmentForm({
         starts_at: start,
         duration_minutes: Number(duration),
         led_by_unit_id: unitId || null,
+        led_by_person_id: person?.id ?? null,
         led_by_text: ledText.trim() || null,
       };
       const q = segment
@@ -363,13 +394,38 @@ function SegmentForm({
     const mins = Number(duration);
     if (!title.trim()) return setError('Give the segment a title.');
     if (!Number.isInteger(mins) || mins < 1 || mins > 600) return setError('Duration is 1 to 600 minutes.');
-    if (!unitId && !ledText.trim()) return setError('Say who leads it: a unit, a name, or both.');
+    if (!unitId && !person && !ledText.trim()) return setError('Say who leads it: a unit, a member, a name, or more than one.');
     setError('');
     save.mutate();
   }
 
   return (
     <form className="app-form app-segment-form" onSubmit={onSubmit} noValidate>
+      {pickTemplate && (templateSegs.data?.length ?? 0) > 0 && (
+        <SelectField
+          id="seg-template"
+          label="Fill in from a template segment"
+          hint="(optional)"
+          value=""
+          onChange={(e) => {
+            const t = templateSegs.data!.find((x) => x.id === e.target.value);
+            if (!t) return;
+            setTitle(t.title);
+            setPoints(t.sub_points.join('\n'));
+            setDuration(String(t.duration_minutes));
+            setUnitId(t.led_by_unit_id ?? '');
+            // "[name to add]" is a reminder in the template, not a name.
+            setLedText(t.led_by_text && t.led_by_text !== '[name to add]' ? t.led_by_text : '');
+          }}
+          options={[
+            { value: '', label: 'Choose a segment' },
+            ...templateSegs.data!.map((t) => ({
+              value: t.id,
+              label: `${templates.data?.find((x) => x.id === t.template_id)?.name ?? 'Template'} · ${t.title}`,
+            })),
+          ]}
+        />
+      )}
       <div className="tec-fields" style={{ padding: 0 }}>
         <TextField id="seg-title" label="Activity" required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} />
         <TextField id="seg-start" label="Starts" type="time" required value={start} onChange={(e) => setStart(e.target.value)} />
@@ -392,12 +448,19 @@ function SegmentForm({
           onChange={(e) => setUnitId(e.target.value)}
           options={[{ value: '', label: 'None' }, ...(units.data ?? []).filter((u) => u.is_active).map((u) => ({ value: u.id, label: u.name }))]}
         />
-        <TextField id="seg-led" label="Led by (name)" hint="(optional), e.g. Pastor Tosin" maxLength={200} value={ledText} onChange={(e) => setLedText(e.target.value)} />
+        <MemberPicker
+          id="seg-person"
+          label="Led by (member)"
+          hint="(optional) type 2 letters of their name"
+          value={person}
+          onChange={setPerson}
+        />
+        <TextField id="seg-led" label="Led by (other name)" hint="(optional), e.g. a guest speaker" maxLength={200} value={ledText} onChange={(e) => setLedText(e.target.value)} />
         <label className="tec-field app-field-wide" htmlFor="seg-points">
           <span>
             Points <span className="tec-hint">(optional, one per line)</span>
           </span>
-          <textarea id="seg-points" className="tec-input app-textarea" rows={3} value={points} onChange={(e) => setPoints(e.target.value)} />
+          <AutoText id="seg-points" minRows={3} value={points} onChange={(e) => setPoints(e.target.value)} />
         </label>
       </div>
       {(error || save.isError) && (
@@ -414,6 +477,94 @@ function SegmentForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+// ---------- Migration 57: start from a template ----------
+function FromTemplate({ grid, onDone }: { grid: Grid; onDone: () => void }) {
+  const templates = useTemplates();
+  const [from, setFrom] = useState('');
+  const apply = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await supabase.from('service_template_segments').select('*').eq('template_id', from).order('position');
+      if (error) throw error;
+      if (!data.length) throw new Error('That template has no segments.');
+      // One insert: every segment or none. A segment needs a leader, so a template's reminder
+      // "[name to add]" is kept as the name until it is changed.
+      const { error: insErr } = await supabase.from('service_segments').insert(
+        data.map((s) => ({
+          grid_id: grid.id,
+          position: s.position,
+          title: s.title,
+          sub_points: s.sub_points,
+          starts_at: s.starts_at,
+          duration_minutes: s.duration_minutes,
+          led_by_unit_id: s.led_by_unit_id,
+          led_by_text: s.led_by_text,
+        })),
+      );
+      if (insErr) throw insErr;
+    },
+    onSuccess: onDone,
+  });
+  if (!templates.data?.length) return null;
+  return (
+    <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+      <SelectField
+        id="from-template"
+        label="Start from a template"
+        value={from}
+        onChange={(e) => setFrom(e.target.value)}
+        options={[{ value: '', label: 'Choose a template' }, ...templates.data.map((t) => ({ value: t.id, label: t.name }))]}
+      />
+      <Button variant="secondary" disabled={!from || apply.isPending} onClick={() => apply.mutate()}>
+        Use template
+      </Button>
+      {apply.isError && <Notice tone="danger">{friendlyError(apply.error)}</Notice>}
+    </div>
+  );
+}
+
+// ---------- Migration 57: save this order of service as a template (Operations Lead, Coordinator) ----------
+function SaveAsTemplate({ grid }: { grid: Grid }) {
+  const qc = useQueryClient();
+  const [name, setName] = useState('');
+  const [open, setOpen] = useState(false);
+  const save = useMutation({
+    mutationFn: async () => {
+      const { error } = await supabase.rpc('save_grid_as_template', { p_grid: grid.id, p_name: name.trim() });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setOpen(false);
+      setName('');
+      void qc.invalidateQueries({ queryKey: ['service_templates'] });
+      void qc.invalidateQueries({ queryKey: ['service_template_segments'] });
+    },
+  });
+  if (!open)
+    return (
+      <div className="tec-row" style={{ padding: 0 }}>
+        <Button size="sm" variant="quiet" onClick={() => setOpen(true)}>
+          Save as a template
+        </Button>
+        {save.isSuccess && <span className="type-caption" role="status">Saved as a template.</span>}
+      </div>
+    );
+  return (
+    <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+      <TextField id="tpl-name" label="Template name" hint="e.g. Regular Sunday" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+      <Button size="sm" variant="secondary" disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>
+        Save template
+      </Button>
+      <Button size="sm" variant="quiet" onClick={() => setOpen(false)}>
+        Cancel
+      </Button>
+      {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
+      <p className="type-caption" style={{ margin: 0, flexBasis: '100%' }}>
+        Members named as leaders are not kept: the template says "[name to add]" instead.
+      </p>
+    </div>
   );
 }
 
@@ -464,8 +615,15 @@ function CopyFromSunday({ grid, onDone }: { grid: Grid; onDone: () => void }) {
 }
 
 // ---------- Units and roles this Sunday needs (team demand; sets the rota) ----------
+// Migration 57 (Paul, 4 Dec 2026): the Operations Lead builds the order of service; each unit's
+// Team Lead or Deputy adds their own unit's other work this Sunday here, which sets their rota.
+// The Operations Lead can still adjust any unit's. The database checks both.
 function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
   const qc = useQueryClient();
+  const me = useMe();
+  const myUnits = new Set(viewedUnitIds(me.data));
+  const mayEdit = (unit: string) => canEdit || myUnits.has(unit);
+  const canAdd = canEdit || myUnits.size > 0;
   const demand = useDemand(grid.project_id);
   const units = useUnits();
   const roles = useChurchRoles();
@@ -503,12 +661,15 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
   });
 
   const rows = demand.data ?? [];
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bNeed = useBoundedRows(rows, { noun: 'needs' });
   const slotsOk = Number.isInteger(Number(slots)) && Number(slots) >= 1 && Number(slots) <= 500;
 
   return (
     <Card title="Units and roles this Sunday needs">
       <p className="type-caption" style={{ margin: 0 }}>
-        These set each unit's rota for {shortDate(grid.service_date)}.
+        Each unit's Team Lead adds what their unit needs this Sunday, beyond the order of service. These set each unit's rota for{' '}
+        {shortDate(grid.service_date)}.
       </p>
       {rows.length === 0 ? (
         <p>None added yet.</p>
@@ -518,16 +679,16 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
             { key: 'unit', label: 'Unit' },
             { key: 'role', label: 'Role' },
             { key: 'slots', label: 'People', align: 'right' },
-            ...(canEdit ? [{ key: 'x', label: '' }] : []),
+            ...(canAdd ? [{ key: 'x', label: '' }] : []),
           ]}
-          rows={rows.map((d) => ({
+          rows={bNeed.shown.map((d) => ({
             id: d.id,
             unit: unitMap.get(d.unit_id)?.name ?? 'Unit',
             role: d.church_role_id ? roleMap.get(d.church_role_id)?.name ?? '' : 'Any role',
             slots: String(d.slots_needed),
-            ...(canEdit
+            ...(canAdd
               ? {
-                  x: (
+                  x: mayEdit(d.unit_id) && (
                     <button
                       type="button"
                       className="app-link-button"
@@ -544,7 +705,8 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
           }))}
         />
       )}
-      {canEdit && (
+      {bNeed.foot}
+      {canAdd && (
         <div className="tec-fields" style={{ padding: 0, alignItems: 'end' }}>
           <SelectField
             id="need-unit"
@@ -554,7 +716,10 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
               setUnitId(e.target.value);
               setRoleId('');
             }}
-            options={[{ value: '', label: 'Choose a unit' }, ...(units.data ?? []).filter((u) => u.is_active).map((u) => ({ value: u.id, label: u.name }))]}
+            options={[
+              { value: '', label: 'Choose a unit' },
+              ...(units.data ?? []).filter((u) => u.is_active && mayEdit(u.id)).map((u) => ({ value: u.id, label: u.name })),
+            ]}
           />
           <SelectField
             id="need-role"
@@ -624,11 +789,14 @@ function PdfButton({
   grid,
   segments,
   ledBy,
+  leadersReady,
   eventName,
 }: {
   grid: Grid;
   segments: Segment[];
   ledBy: (s: Segment) => string;
+  // Review 61 X05: never print before members' names have loaded (they would print as "–").
+  leadersReady: boolean;
   eventName?: string;
 }) {
   const blocks = useBlocks();
@@ -647,6 +815,7 @@ function PdfButton({
       // or after they failed to load, silently left them out.
       const attachedBlocks = (attached.data ?? []).map((a) => blockMap.get(a.block_id));
       if (!blocks.data || !attached.data || attachedBlocks.some((b) => !b)) throw new Error('Blocks not loaded');
+      if (!leadersReady) throw new Error('Leaders not loaded');
       await downloadGridPdf({
         serviceDate: grid.service_date,
         eventName,
@@ -664,7 +833,7 @@ function PdfButton({
   }
   return (
     <span className="tec-row" style={{ padding: 0 }}>
-      <Button size="sm" variant="secondary" icon="download" disabled={busy || segments.length === 0 || blocks.isPending || attached.isPending} onClick={() => void download()}>
+      <Button size="sm" variant="secondary" icon="download" disabled={busy || segments.length === 0 || blocks.isPending || attached.isPending || !leadersReady} onClick={() => void download()}>
         {busy ? 'Making PDF…' : 'Download PDF'}
       </Button>
       {error && <span className="type-caption">{error}</span>}

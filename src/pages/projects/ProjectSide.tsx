@@ -16,6 +16,8 @@ import { useDemand, shortDate, todayIso } from '../../data/sundays';
 import { useSettings } from '../../data/newsletter';
 import { isoToLondon, safeHttpsUrl, SHORTFALL_ACTIONS, useInputs, useRefreshProject, weeklyDates, type Input, type Project, type Readiness } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -73,17 +75,23 @@ export function ReadinessCard({ r }: { r: Readiness }) {
     if (r.focus && r.focus.unrated > 0)
       checks.push({ tone: 'warn', tag: 'To close', text: `Rate ${r.focus.unrated} focus area${r.focus.unrated > 1 ? 's' : ''} the event aimed at (Four focus areas).` });
   }
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bChecks = useBoundedRows(
+    // Review 61 X08: what still blocks the event comes first.
+    [...checks].sort((a, b) => Number(b.tone === 'warn' || b.tone === 'danger') - Number(a.tone === 'warn' || a.tone === 'danger')),
+  );
   const title = r.status === 'draft' || r.status === 'submitted' ? 'Before approval' : 'Checks';
   return (
     <Card title={title}>
       <ul className="app-checks">
-        {checks.map((c, i) => (
+        {bChecks.shown.map((c, i) => (
           <li key={i}>
             <Chip tone={c.tone}>{c.tag}</Chip>
             <span>{c.text}</span>
           </li>
         ))}
       </ul>
+      {bChecks.foot}
     </Card>
   );
 }
@@ -141,6 +149,8 @@ export function DemandCard({ p, canManage, shortfall }: { p: Project; canManage:
     !!v.unit && !!v.date && Number.isInteger(slots) && slots >= 1 && slots <= 500 &&
     (hours === null || (hours >= 0.5 && hours <= 16 && Number.isInteger(hours * 2))) && (!v.until || v.until >= v.date);
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bNeeds = useBoundedRows(rows, { noun: 'requests' });
   return (
     <Card title="Volunteers needed" action={total ? <span className="type-caption">{total} places</span> : undefined}>
       <p className="type-caption" style={{ margin: 0 }}>
@@ -151,7 +161,7 @@ export function DemandCard({ p, canManage, shortfall }: { p: Project; canManage:
       {demand.data && rows.length === 0 && <p style={{ margin: 0 }}>No volunteers requested yet.</p>}
       {rows.length > 0 && (
         <ul className="app-candidates">
-          {rows.map((d) => (
+          {bNeeds.shown.map((d) => (
             <li key={d.id}>
               <span>
                 <strong>{unitMap.get(d.unit_id)?.name ?? 'Unit'}</strong>
@@ -179,6 +189,7 @@ export function DemandCard({ p, canManage, shortfall }: { p: Project; canManage:
           ))}
         </ul>
       )}
+      {bNeeds.foot}
       {shortfall && <Notice tone="warn">{shortfall} is short of volunteers on current plans.</Notice>}
       {(add.error || remove.error) && <Notice tone="danger">{friendlyError(add.error ?? remove.error)}</Notice>}
       {canManage && p.status !== 'done' && p.status !== 'cancelled' && (
@@ -280,6 +291,8 @@ export function InputsCard({ projectId, canManage, myId }: { projectId: string; 
     : i.display_status === 'overdue' ? <Chip tone="danger">Overdue</Chip>
     : <Chip tone="info">{`Due ${shortDate(i.due_on!)}`}</Chip>;
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bInputs = useBoundedRows(list, { noun: 'inputs' });
   return (
     <Card title="Inputs">
       <span id="inputs" />
@@ -288,7 +301,7 @@ export function InputsCard({ projectId, canManage, myId }: { projectId: string; 
       {inputs.data && list.length === 0 && <p style={{ margin: 0 }}>No inputs requested.</p>}
       {list.length > 0 && (
         <ul className="app-inputs">
-          {list.map((i) => (
+          {bInputs.shown.map((i) => (
             <InputRow
               key={i.id!}
               i={i}
@@ -303,6 +316,7 @@ export function InputsCard({ projectId, canManage, myId }: { projectId: string; 
           ))}
         </ul>
       )}
+      {bInputs.foot}
       {change.isError && <Notice tone="danger">{friendlyError(change.error)}</Notice>}
       <span className="type-caption">The project can't close while a required input is outstanding.</span>
       {canManage && (
@@ -428,7 +442,7 @@ function InputRow({
         <div className="app-form" id={formId}>
           <label className="tec-field" htmlFor={`ib-${i.id}`}>
             <span>Your input</span>
-            <textarea id={`ib-${i.id}`} className="tec-input app-textarea" rows={3} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
+            <AutoText id={`ib-${i.id}`} minRows={3} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
           </label>
           <TextField
             id={`il-${i.id}`}
