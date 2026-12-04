@@ -6731,6 +6731,90 @@ delete from public.role_assignments where user_id = test.id('ph') and role = 'op
 -- Tidy up for the checks below.
 delete from public.role_assignments where user_id = test.id('coord') and role = 'purpose_head' and purpose_id = test.id('PM');
 
+-- ---------- Linking a login to a member record (migration 52) ---------------------------
+reset role; select test.login('');
+insert into public.people (church_id, first_name, surname, date_joined) values
+  (test.id('churchA'), 'Linky', 'Leader', current_date - 40), (test.id('churchA'), 'Gone', 'Member', current_date - 40);
+insert into test.ids select 'p_link', id from public.people where first_name = 'Linky';
+insert into test.ids select 'p_gone', id from public.people where first_name = 'Gone';
+update public.people set status = 'left', date_left = current_date where id = test.id('p_gone');
+update public.app_users set person_id = null where id in (test.id('ul_b'), test.id('editor'), test.id('rp'), test.id('ops'));
+
+select test.login('ops'); set role authenticated;
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('ul_b')),
+                   'L52: the Operations Lead no longer changes a login''s member link');
+select test.lives(format('update public.app_users set display_name = %L where id = %L', 'Ul B', test.id('ul_b')),
+                  'L52: ... but still renames accounts');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('ul_b')),
+                  'L52: the G-Squad Coordinator links a login to a member');
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('editor')),
+                   'L52: one login per member');
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_gone'), test.id('editor')),
+                   'L52: not a member who has left');
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('rp')),
+                   'L52: the Coordinator does not link the Resident Pastor''s login');
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_gone'), test.id('coord')),
+                   'L52: nobody changes their own link (K04)');
+select test.lives(format('update public.app_users set person_id = null where id = %L', test.id('ul_b')),
+                  'L52: the Coordinator removes a link');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('ops')),
+                  'L52: the Resident Pastor links a login');
+reset role;
+-- R04: church isolation, proven with a role that could otherwise link (a Coordinator in church B).
+reset role; select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('b_ops') and role = 'operations_lead';
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchB'), test.id('b_ops'), 'gsquad_coordinator');
+insert into public.people (church_id, first_name, surname, date_joined) values (test.id('churchB'), 'Other', 'Church', current_date - 5);
+insert into test.ids select 'p_other_church', id from public.people where first_name = 'Other' and surname = 'Church';
+select test.login('b_ops'); set role authenticated;
+select test.lives(format('update public.app_users set person_id = null where id = %L', test.id('ops')),
+                  'R04: another church''s Coordinator changes no rows (row-level security)');
+reset role; select test.login('');
+select test.ok((select person_id = test.id('p_link') from public.app_users where id = test.id('ops')), 'L52: ... the link is unchanged');
+delete from public.role_assignments where user_id = test.id('b_ops') and role = 'gsquad_coordinator';
+update public.role_assignments set is_active = true where user_id = test.id('b_ops') and role = 'operations_lead';
+select test.login('rp'); set role authenticated;
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_other_church'), test.id('ul_b')),
+                   'R04: a member of another church cannot be linked');
+reset role; select test.login('');
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('ul_b')),
+                   'R04: one login per member holds even for the system (unique index)');
+-- R01: anonymising a member linked to a login works for the Operations Lead, and clears the link.
+update public.app_users set person_id = null where id = test.id('ops');
+update public.app_users set person_id = test.id('p_link') where id = test.id('ul_b');
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.anonymise_person(%L)', test.id('p_link')), 'R01: the Operations Lead anonymises a member linked to a login');
+reset role; select test.login('');
+select test.ok((select person_id is null from public.app_users where id = test.id('ul_b')), 'R01: ... and the link is cleared');
+-- R02: unlinking a TECi Coordinator who is in Maturity only through their member record is refused.
+insert into public.purposes (church_id, name) values (test.id('churchA'), 'Maturity two');
+insert into test.ids select 'PM2', id from public.purposes where name = 'Maturity two';
+insert into public.units (church_id, purpose_id, name, regular_monthly_need) values (test.id('churchA'), test.id('PM2'), 'Teaching', 0);
+insert into test.ids select 'AM2', id from public.units where name = 'Teaching';
+insert into public.role_assignments (church_id, user_id, role, purpose_id) values (test.id('churchA'), test.id('coord'), 'purpose_head', test.id('PM2'));
+insert into public.people (church_id, first_name, surname, date_joined) values (test.id('churchA'), 'Tess', 'Teacher', current_date - 50);
+insert into test.ids select 'p_tess', id from public.people where first_name = 'Tess';
+insert into public.unit_memberships (church_id, person_id, unit_id, status) values (test.id('churchA'), test.id('p_tess'), test.id('AM2'), 'active');
+set session_replication_role = replica;
+update public.unit_memberships set status = 'active' where person_id = test.id('p_tess');
+set session_replication_role = origin;
+update public.app_users set person_id = test.id('p_tess') where id = test.id('ul_b');
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ul_b'), 'teci_coordinator');
+select test.login('coord'); set role authenticated;
+select test.throws(format('update public.app_users set person_id = null where id = %L', test.id('ul_b')),
+                   'R02: a TECi Coordinator cannot be unlinked out of Maturity (remove the role first)');
+reset role; select test.login('');
+delete from public.role_assignments where user_id = test.id('ul_b') and role = 'teci_coordinator';
+delete from public.role_assignments where user_id = test.id('coord') and purpose_id = test.id('PM2');
+update public.app_users set person_id = null where id = test.id('ul_b');
+select test.ok(exists (select 1 from public.audit_log where table_name = 'app_users' and record_id = test.id('ul_b')),
+               'L52: link changes are audited');
+update public.app_users set person_id = null where id = test.id('ops');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;
