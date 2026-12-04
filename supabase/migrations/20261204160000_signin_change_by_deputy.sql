@@ -5,7 +5,36 @@
 -- approved and sent. The Operations Lead never approves a change to their own sign-in (a
 -- senior leader's is never changed this way anyway) or one they asked for.
 -- The four functions are re-created from migration 54; changes are marked "Migration 55".
+--
+-- Security review 58 (fixed before first applied; Paul's decisions, 4 Dec 2026):
+--   U01 only the Resident Pastor appoints or removes the Operations Lead (Deputy Resident
+--       Pastor), so the Coordinator cannot appoint an approver for their own requests.
+--   U03 with "Secure email change" on, no admin link is sent any more: once approved, the
+--       leader is emailed at their CURRENT address and asked to make the change themselves
+--       on My profile, where Supabase confirms both addresses. Nobody changes a leader's
+--       sign-in without them.
+--   U02 "approved and sent" is recorded only for a request that was being sent.
+--   U04 the Resident Pastor may also decline (a veto).
+--   U05 a request given back keeps no approver; the screen never offers Approve to the asker.
 -- -------------------------------------------------------------------------------------
+
+-- U01: the Deputy Resident Pastor is the Resident Pastor's appointment.
+create or replace function app.ops_lead_by_rp() returns trigger
+language plpgsql volatile security definer set search_path = ''
+as $$
+begin
+  if app.is_system() then return coalesce(new, old); end if;
+  if ((tg_op <> 'DELETE' and new.role = 'operations_lead') or (tg_op <> 'INSERT' and old.role = 'operations_lead'))
+     and not app.has_role('resident_pastor') then
+    raise exception 'Only the Resident Pastor appoints or removes the Operations Lead (Deputy Resident Pastor)' using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end $$;
+revoke all on function app.ops_lead_by_rp() from public, anon, authenticated;
+-- Fires after role_assignment_guard and the senior-role checks (name order).
+drop trigger if exists z0_ops_lead_by_rp on public.role_assignments;
+create trigger z0_ops_lead_by_rp before insert or update or delete on public.role_assignments
+  for each row execute function app.ops_lead_by_rp();
 
 create or replace function public.request_signin_email_change(p_user uuid, p_email text) returns uuid
 language plpgsql volatile security definer set search_path = ''
@@ -66,11 +95,16 @@ begin
   if not app.has_role('operations_lead') then raise exception 'Not allowed' using errcode = '42501'; end if;
   update public.signin_email_requests
      set status = case when p_sent then 'sent' else 'pending' end,
-         new_email = case when p_sent then null else new_email end
+         new_email = case when p_sent then null else new_email end,
+         -- U05: a request given back keeps no approver.
+         decided_by = case when p_sent then decided_by end,
+         decided_at = case when p_sent then decided_at end
    where id = p_id and church_id = app.current_church_id() and status = 'sending';
+  -- U02: nothing is recorded or told unless this request was being sent.
+  if not found then raise exception 'This request is not being sent' using errcode = '22023'; end if;
   if p_sent then
     perform app.audit('signin_email_change_sent', 'app_users', (select user_id from public.signin_email_requests where id = p_id));
-    -- Migration 55: the Resident Pastor is told it was approved and sent.
+    -- Migration 55: the Resident Pastor is told it was approved and the leader asked.
     perform app.write_leader_notice(app.current_church_id(), 'resident_pastor', 'signin_email_changed',
                                     (select user_id from public.signin_email_requests where id = p_id),
                                     jsonb_build_object('request', p_id));
@@ -81,8 +115,9 @@ create or replace function public.decline_signin_email_change(p_id uuid) returns
 language plpgsql volatile security definer set search_path = ''
 as $$
 begin
-  if not app.has_role('operations_lead') then
-    raise exception 'The Deputy Resident Pastor (Operations Lead) decides sign-in email changes' using errcode = '42501';
+  -- U04: the Resident Pastor may decline too (a veto); only the Deputy approves.
+  if not app.has_any_role(array['operations_lead','resident_pastor']::public.app_role[]) then
+    raise exception 'The Deputy Resident Pastor or the Resident Pastor declines sign-in email changes' using errcode = '42501';
   end if;
   update public.signin_email_requests set status = 'declined', new_email = null, decided_by = (select auth.uid()), decided_at = now()
    where id = p_id and church_id = app.current_church_id() and status = 'pending';
