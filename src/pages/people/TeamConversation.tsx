@@ -20,6 +20,7 @@ import {
   type UnitReflection,
 } from '../../data/focus';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { Card, Button, Notice, Segmented } = TEC;
 
@@ -98,11 +99,11 @@ function NoteEditor({ unitId, quarter, info, note }: { unitId: string; quarter: 
       <div className="app-focus-edit">
         <label className="tec-field app-field-wide" htmlFor={`${id}-went`}>
           <span>What went well</span>
-          <textarea id={`${id}-went`} className="tec-input app-textarea" rows={2} maxLength={600} value={went} onChange={(e) => setWent(e.target.value)} />
+          <AutoText id={`${id}-went`} minRows={2} maxLength={600} value={went} onChange={(e) => setWent(e.target.value)} />
         </label>
         <label className="tec-field app-field-wide" htmlFor={`${id}-next`}>
           <span>What we will do next</span>
-          <textarea id={`${id}-next`} className="tec-input app-textarea" rows={2} maxLength={600} value={next} onChange={(e) => setNext(e.target.value)} />
+          <AutoText id={`${id}-next`} minRows={2} maxLength={600} value={next} onChange={(e) => setNext(e.target.value)} />
         </label>
         <span>
           <Button size="sm" variant="secondary" disabled={save.isPending || !changed} onClick={() => save.mutate({ quarter_start: quarter, area: info.key, went_well: went, next_step: next })}>

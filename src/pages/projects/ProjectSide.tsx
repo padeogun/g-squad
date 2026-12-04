@@ -16,6 +16,7 @@ import { useDemand, shortDate, todayIso } from '../../data/sundays';
 import { useSettings } from '../../data/newsletter';
 import { isoToLondon, safeHttpsUrl, SHORTFALL_ACTIONS, useInputs, useRefreshProject, weeklyDates, type Input, type Project, type Readiness } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -428,7 +429,7 @@ function InputRow({
         <div className="app-form" id={formId}>
           <label className="tec-field" htmlFor={`ib-${i.id}`}>
             <span>Your input</span>
-            <textarea id={`ib-${i.id}`} className="tec-input app-textarea" rows={3} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
+            <AutoText id={`ib-${i.id}`} minRows={3} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} />
           </label>
           <TextField
             id={`il-${i.id}`}

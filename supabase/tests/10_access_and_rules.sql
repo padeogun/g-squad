@@ -7224,6 +7224,102 @@ select test.ok((select status = 'applied' from public.deletion_requests where us
                and not exists (select 1 from public.role_assignments where user_id = test.id('ph') and is_active),
                'T05: the scheduled job finishes it');
 
+-- =====================================================================================
+-- Migration 57 (4 Dec 2026): units fill their own Sunday needs; member leaders on the grid;
+-- service times; order-of-service templates; feedback marked done.
+-- =====================================================================================
+reset role; select test.login('');
+insert into test.ids select 'm57_grid', id from public.service_grids where project_id = test.id('rota') order by service_date limit 1;
+-- Units and roles this Sunday needs: the Team Lead (or Deputy) adds their own unit's needs only.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.team_demand (project_id, unit_id, on_date, slots_needed)
+                            select %L, %L, service_date, 2 from public.service_grids where id = %L$q$,
+                         test.id('rota'), test.id('A1'), test.id('m57_grid')),
+                  'M57: a Team Lead adds their own unit''s needs for a Sunday');
+select test.throws(format($q$insert into public.team_demand (project_id, unit_id, on_date, slots_needed)
+                             select %L, %L, service_date, 2 from public.service_grids where id = %L$q$,
+                          test.id('rota'), test.id('A2'), test.id('m57_grid')),
+                   'M57: ... but not another unit''s');
+select test.ok(test.err(format($q$update public.team_demand set unit_id = %L where project_id = %L and unit_id = %L and slots_needed = 2$q$,
+                               test.id('A2'), test.id('rota'), test.id('A1'))) like '%row-level security%',
+               'M57: ... nor move a need to another unit');
+with u as (update public.team_demand set slots_needed = 3
+           where project_id = test.id('rota') and unit_id = test.id('A1') and slots_needed = 2 returning 1)
+select test.ok(count(*) = 1, 'M57: ... and changes the number of people') from u;
+reset role;
+select test.login('ul_b'); set role authenticated;
+with u as (delete from public.team_demand where project_id = test.id('rota') and unit_id = test.id('A1') and slots_needed = 3 returning 1)
+select test.ok(count(*) = 1, 'M57: the unit''s Deputy may remove it') from u;
+reset role;
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$insert into public.team_demand (project_id, unit_id, on_date, slots_needed)
+                            select %L, %L, service_date, 1 from public.service_grids where id = %L$q$,
+                         test.id('rota'), test.id('A2'), test.id('m57_grid')),
+                  'M57: the Operations Lead still adjusts any unit''s needs');
+-- A member leading a segment: everyone reading the grid sees the name, nothing more.
+select test.lives(format($q$insert into public.service_segments (grid_id, position, title, starts_at, duration_minutes, led_by_person_id)
+                            values (%L, 150, 'Welcome', '10:00', 5, %L), (%L, 151, 'Notices', '10:05', 5, %L)$q$,
+                         test.id('m57_grid'), test.id('p4'), test.id('m57_grid'), test.id('p1')),
+                  'M57: the Operations Lead names a member to lead a segment');
+reset role;
+select test.login('ul_b'); set role authenticated;
+select test.ok((select name <> '' from public.grid_segment_leaders(test.id('m57_grid')) where person_id = test.id('p4')),
+               'M57: a leader reading the grid sees the member''s name');
+select test.ok((select name is null from public.grid_segment_leaders(test.id('m57_grid')) where person_id = test.id('p1')),
+               'M57: ... never an anonymised member''s');
+select test.ok(app.segment_leader_name(test.id('p2')) is null, 'M57: ... but not the name of someone who leads no segment');
+reset role;
+-- Service times: the Operations Lead only, after the service, with sensible times.
+select test.login('ops'); set role authenticated;
+select test.lives($q$insert into public.service_timings (service_date, actual_start, actual_end, recorded_by)
+                     values (app.london_today() - 1, '10:32', '12:41', null)$q$,
+                  'M57: the Operations Lead records the actual start and end');
+select test.ok((select recorded_by = test.id('ops') from public.service_timings where service_date = app.london_today() - 1),
+               'M57: ... and the database records who did');
+select test.throws($q$insert into public.service_timings (service_date, actual_start, actual_end) values (app.london_today() + 7, '10:30', '12:30')$q$,
+                   'M57: not for a Sunday still to come');
+select test.throws($q$insert into public.service_timings (service_date, actual_start, actual_end) values (app.london_today() - 8, '12:30', '10:30')$q$,
+                   'M57: not an end before the start');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws($q$insert into public.service_timings (service_date, actual_start, actual_end) values (app.london_today() - 8, '10:30', '12:30')$q$,
+                   'M57: the Coordinator does not record service times');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 1 from public.service_timings), 'M57: every leader reads the times');
+-- Templates: the Operations Lead or Coordinator saves; anyone reads.
+select test.throws(format('select public.save_grid_as_template(%L, %L)', test.id('m57_grid'), 'Team Lead''s'),
+                   'M57: a Team Lead cannot save a template');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format('select public.save_grid_as_template(%L, %L)', test.id('m57_grid'), 'Regular Sunday'),
+                  'M57: the Coordinator saves a grid as a template');
+select test.throws(format('select public.save_grid_as_template(%L, %L)', test.id('m57_grid'), 'Regular Sunday'),
+                   'M57: ... names are unique');
+select test.ok((select count(*) from public.service_template_segments ts join public.service_templates t on t.id = ts.template_id where t.name = 'Regular Sunday')
+               = (select count(*) from public.service_segments where grid_id = test.id('m57_grid')),
+               'M57: every segment is copied');
+select test.ok(not exists (select 1 from public.service_template_segments where led_by_text = (select first_name from public.people where id = test.id('p4'))),
+               'M57: ... but no member''s name: a member-led segment says "[name to add]"');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 1 from public.service_templates where name = 'Regular Sunday'), 'M57: anyone building a grid sees the templates');
+with u as (delete from public.service_templates returning 1) select test.ok(count(*) = 0, 'M57: ... but cannot remove them') from u;
+reset role;
+-- Feedback marked done with a note of the fix; who and when come from the database.
+select test.login('coord'); set role authenticated;
+with u as (update public.app_feedback set status = 'done', fix_note = 'Fixed in PR 64'
+           where body = 'Suggestion number 2' returning done_by, done_at)
+select test.ok(count(*) = 1 and bool_and(done_by = test.id('coord') and done_at is not null), 'M57: the Coordinator marks feedback done') from u;
+select test.throws($q$update public.app_feedback set body = 'Changed body text' where body = 'Suggestion number 3'$q$,
+                   'M57: ... but cannot change what was said');
+with u as (update public.app_feedback set status = 'open' where body = 'Suggestion number 2' returning done_by)
+select test.ok(count(*) = 1 and bool_and(done_by is null), 'M57: opening it again clears who closed it') from u;
+reset role;
+select test.login('ul_b'); set role authenticated;
+with u as (update public.app_feedback set status = 'done' returning 1) select test.ok(count(*) = 0, 'M57: other leaders cannot mark feedback done') from u;
+reset role;
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

@@ -25,6 +25,7 @@ import { londonToIso, PROJECT_CREATORS, useProjectTypes, useSites } from '../../
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { todayIso } from '../../data/sundays';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -189,7 +190,7 @@ export function NewProject() {
               <span>
                 Description <span className="tec-hint">(optional)</span>
               </span>
-              <textarea id="np-desc" className="tec-input app-textarea" rows={3} maxLength={4000} value={v.description} onChange={(e) => set('description', e.target.value)} />
+              <AutoText id="np-desc" minRows={3} maxLength={4000} value={v.description} onChange={(e) => set('description', e.target.value)} />
             </label>
           </div>
         </Card>

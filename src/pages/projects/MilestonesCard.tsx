@@ -20,6 +20,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { useCommittee } from '../../data/attendance';
 import { usePeopleNames } from '../../data/people';
 import { useLedPeople } from '../../data/committeeTasks';
+import { AutoText } from '../../components/AutoText';
 
 const { Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -199,7 +200,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
               <span>
                 Output <span className="tec-hint">(optional) what is delivered</span>
               </span>
-              <textarea id="ms-output" className="tec-input app-textarea" rows={2} maxLength={1000} value={v.output} onChange={(e) => setV({ ...v, output: e.target.value })} />
+              <AutoText id="ms-output" minRows={2} maxLength={1000} value={v.output} onChange={(e) => setV({ ...v, output: e.target.value })} />
             </label>
           </div>
           <div>

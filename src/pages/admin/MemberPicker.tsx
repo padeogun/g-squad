@@ -1,5 +1,6 @@
 // -------------------------------------------------------------------------------------
 // Choose a G-Squad member by name (search as you type, from two letters; names only).
+// Used by "Invite a leader" and (migration 57) the order of service's "Led by".
 // Used by "Invite a leader" (migration 53: every leader is a member, so the invite links the
 // new login to their member record). The database checks the choice again.
 // -------------------------------------------------------------------------------------
@@ -12,14 +13,26 @@ const { TextField } = TEC;
 
 export interface PickedMember { id: string; name: string }
 
-export function MemberPicker({ id, value, onChange }: { id: string; value: PickedMember | null; onChange: (m: PickedMember | null) => void }) {
+export function MemberPicker({
+  id,
+  value,
+  onChange,
+  label = 'Member record',
+  hint = 'Every leader is a G-Squad member: type 2 letters of their name',
+}: {
+  id: string;
+  value: PickedMember | null;
+  onChange: (m: PickedMember | null) => void;
+  label?: string;
+  hint?: string;
+}) {
   const [term, setTerm] = useState('');
   const search = useLinkSearch(useDeferredValue(term));
 
   if (value)
     return (
       <div className="tec-field">
-        <span>Member record</span>
+        <span>{label}</span>
         <div className="tec-row" style={{ padding: 0 }}>
           <strong>{value.name}</strong>
           <button type="button" className="app-link-button" onClick={() => onChange(null)} aria-label={`Choose another member instead of ${value.name}`}>
@@ -33,8 +46,8 @@ export function MemberPicker({ id, value, onChange }: { id: string; value: Picke
     <div>
       <TextField
         id={id}
-        label="Member record"
-        hint="Every leader is a G-Squad member: type 2 letters of their name"
+        label={label}
+        hint={hint}
         maxLength={60}
         autoComplete="off"
         value={term}

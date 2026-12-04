@@ -27,6 +27,7 @@ import {
   type ProjectStatus,
 } from '../../data/projects';
 import { hasRole, useMe } from '../../auth/useMe';
+import { AutoText } from '../../components/AutoText';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -160,7 +161,7 @@ function SectionForm({ section, plan, projectId, canManage }: { section: PlanSec
                   <span>
                     {f.label} {f.hint && <span className="tec-hint">{f.hint}</span>}
                   </span>
-                  <textarea id={id} className="tec-input app-textarea" rows={3} maxLength={f.max} value={String(v[f.key])} onChange={(e) => set(f.key, e.target.value)} />
+                  <AutoText id={id} minRows={3} maxLength={f.max} value={String(v[f.key])} onChange={(e) => set(f.key, e.target.value)} />
                 </label>
               );
             return (
@@ -261,7 +262,7 @@ function SafeguardingPanel({ projectId, canManage, canApprove }: { projectId: st
                 concerns about a person. Empty removes them.
               </span>
             </span>
-            <textarea id={`sg-${projectId}`} className="tec-input app-textarea" rows={3} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <AutoText id={`sg-${projectId}`} minRows={3} maxLength={2000} value={draft} onChange={(e) => setDraft(e.target.value)} />
           </label>
           <div className="tec-row" style={{ padding: 0 }}>
             <Button size="sm" variant="primary" disabled={save.isPending || draft.trim() === shown} onClick={() => save.mutate()}>

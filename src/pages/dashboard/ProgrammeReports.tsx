@@ -34,6 +34,7 @@ import {
   type ProgrammeReport,
 } from '../../data/programmes';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, StatTile } = TEC;
 
@@ -260,10 +261,9 @@ function ReportForm({
           <span>
             Commentary <span className="tec-hint">(optional)</span>
           </span>
-          <textarea
+          <AutoText
             id={`pr-${unitId}-${area}-c`}
-            className="tec-input app-textarea"
-            rows={2}
+            minRows={2}
             maxLength={4000}
             value={commentary}
             onChange={(e) => setCommentary(e.target.value)}

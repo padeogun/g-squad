@@ -40,14 +40,14 @@ isOneToOne: false
                   ]
                 },"app_feedback": {
                   Row: {
-                    "body": string,"category": string,"church_id": string,"created_at": string,"id": string,"page_path": string | null,"submitted_by": string
+                    "body": string,"category": string,"church_id": string,"created_at": string,"done_at": string | null,"done_by": string | null,"fix_note": string | null,"id": string,"page_path": string | null,"status": string,"submitted_by": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "body": string,"category": string,"church_id"?: string,"created_at"?: string,"id"?: string,"page_path"?: string | null,"submitted_by"?: string
+                    "body": string,"category": string,"church_id"?: string,"created_at"?: string,"done_at"?: string | null,"done_by"?: string | null,"fix_note"?: string | null,"id"?: string,"page_path"?: string | null,"status"?: string,"submitted_by"?: string
                   }
                   Update: {
-                    "body"?: string,"category"?: string,"church_id"?: string,"created_at"?: string,"id"?: string,"page_path"?: string | null,"submitted_by"?: string
+                    "body"?: string,"category"?: string,"church_id"?: string,"created_at"?: string,"done_at"?: string | null,"done_by"?: string | null,"fix_note"?: string | null,"id"?: string,"page_path"?: string | null,"status"?: string,"submitted_by"?: string
                   }
                   Relationships: [
                     {
@@ -1994,6 +1994,72 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"service_template_segments": {
+                  Row: {
+                    "church_id": string,"duration_minutes": number,"id": string,"led_by_text": string | null,"led_by_unit_id": string | null,"position": number,"starts_at": string,"sub_points": (string)[],"template_id": string,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"duration_minutes": number,"id"?: string,"led_by_text"?: string | null,"led_by_unit_id"?: string | null,"position": number,"starts_at": string,"sub_points"?: (string)[],"template_id": string,"title": string
+                  }
+                  Update: {
+                    "church_id"?: string,"duration_minutes"?: number,"id"?: string,"led_by_text"?: string | null,"led_by_unit_id"?: string | null,"position"?: number,"starts_at"?: string,"sub_points"?: (string)[],"template_id"?: string,"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_template_segments_church_id_led_by_unit_id_fkey"
+      columns: ["church_id","led_by_unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "service_template_segments_church_id_template_id_fkey"
+      columns: ["church_id","template_id"]
+isOneToOne: false
+      referencedRelation: "service_templates"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"service_templates": {
+                  Row: {
+                    "church_id": string,"created_at": string,"created_by": string | null,"id": string,"name": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"name": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"name"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_templates_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"service_timings": {
+                  Row: {
+                    "actual_end": string,"actual_start": string,"church_id": string,"id": string,"recorded_at": string,"recorded_by": string | null,"service_date": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actual_end": string,"actual_start": string,"church_id"?: string,"id"?: string,"recorded_at"?: string,"recorded_by"?: string | null,"service_date": string
+                  }
+                  Update: {
+                    "actual_end"?: string,"actual_start"?: string,"church_id"?: string,"id"?: string,"recorded_at"?: string,"recorded_by"?: string | null,"service_date"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_timings_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"signin_email_requests": {
                   Row: {
                     "church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"new_email": string | null,"requested_by": string | null,"status": string,"user_id": string
@@ -2459,6 +2525,11 @@ isOneToOne: false
               "goal_id": string,"latest_quarter": string,"latest_value": number,"projects": number,"projects_done": number,"team_goals": number
             }[]
                            },
+"grid_segment_leaders":
+{ Args: { "p_grid": string }; Returns: {
+              "name": string,"person_id": string,"segment_id": string
+            }[]
+                           },
 "import_members":
 { Args: { "p_rows": Json,"p_skip_existing"?: boolean }; Returns: Json
                            },
@@ -2618,6 +2689,9 @@ isOneToOne: false
 { Args: { "p_grid": string }; Returns: {
               "can_approve": boolean,"can_edit": boolean,"is_sunday": boolean
             }[]
+                           },
+"save_grid_as_template":
+{ Args: { "p_grid": string,"p_name": string }; Returns: string
                            },
 "serving_approvals":
 { Args: { "p_days"?: number }; Returns: {
