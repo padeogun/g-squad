@@ -49,6 +49,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { MemberPicker, type PickedMember } from '../admin/MemberPicker';
 import { hasRole, useMe, viewedUnitIds } from '../../auth/useMe';
 import { AutoText } from '../../components/AutoText';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, DataTable, Chip } = TEC;
 
@@ -660,6 +661,8 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
   });
 
   const rows = demand.data ?? [];
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bNeed = useBoundedRows(rows, { noun: 'needs' });
   const slotsOk = Number.isInteger(Number(slots)) && Number(slots) >= 1 && Number(slots) <= 500;
 
   return (
@@ -678,7 +681,7 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
             { key: 'slots', label: 'People', align: 'right' },
             ...(canAdd ? [{ key: 'x', label: '' }] : []),
           ]}
-          rows={rows.map((d) => ({
+          rows={bNeed.shown.map((d) => ({
             id: d.id,
             unit: unitMap.get(d.unit_id)?.name ?? 'Unit',
             role: d.church_role_id ? roleMap.get(d.church_role_id)?.name ?? '' : 'Any role',
@@ -702,6 +705,7 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
           }))}
         />
       )}
+      {bNeed.foot}
       {canAdd && (
         <div className="tec-fields" style={{ padding: 0, alignItems: 'end' }}>
           <SelectField

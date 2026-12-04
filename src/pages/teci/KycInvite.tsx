@@ -38,6 +38,7 @@ import {
 } from '../../data/kyc';
 import { shortDate } from '../../data/sundays';
 import { LoadingState } from '../../components/LoadingState';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const {
   SectionHeading, Card, Notice, Button, SelectField, TextField, Chip, DataTable,
@@ -108,6 +109,8 @@ export function KycInvite() {
   // Only the TECi Coordinator records attendance (they alone set TECi stages; review 52, M05).
   const isTeci = hasRole(me.data, 'teci_coordinator');
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bInv = useBoundedRows(invitations.data ?? [], { noun: 'invitations' });
   if (me.isPending) return <LoadingState />;
   if (!allowed && isPastor) {
     // The Resident Pastor only switches KYC sending on or off (after the go-live checklist).
@@ -544,7 +547,7 @@ export function KycInvite() {
                   { key: 'sent',     label: 'Sent' },
                   { key: 'attended', label: 'Attended' },
                 ]}
-                rows={(invitations.data ?? []).map((inv) => ({
+                rows={bInv.shown.map((inv) => ({
                   id: inv.id,
                   name: (
                     <div>
@@ -593,6 +596,7 @@ export function KycInvite() {
                 }))}
               />
             )}
+            {bInv.foot}
             {resend.data && resend.data.status !== 'sent' && resend.data.message && (
               <Notice tone="warn" title="Resend">{resend.data.message}</Notice>
             )}

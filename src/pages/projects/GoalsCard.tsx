@@ -16,6 +16,7 @@ import { focusName } from '../../data/focus';
 import { byId, useUnits } from '../../data/reference';
 import { goalsForProject, needsGoal, useGoals, useProjectGoals } from '../../data/goals';
 import type { Project } from '../../data/projects';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Button, Notice, SelectField, Chip } = TEC;
 
@@ -55,6 +56,8 @@ export function GoalsCard({ p, canManage }: { p: Project; canManage: boolean }) 
     `${g.unit_id ? `${unitMap.get(g.unit_id)?.name ?? 'Team'} goal` : 'Church goal'} ${g.goal_year}: ${g.statement}`;
   const required = needsGoal(p);
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bGoals = useBoundedRows(mine);
   return (
     <Card title="Goals it serves">
       <p className="type-caption" style={{ margin: 0 }}>
@@ -69,7 +72,7 @@ export function GoalsCard({ p, canManage }: { p: Project; canManage: boolean }) 
       )}
       {mine.length > 0 && (
         <ul className="app-checks">
-          {mine.map((g) => (
+          {bGoals.shown.map((g) => (
             <li key={g.id}>
               <Chip tone="info">{focusName(g.focus_area)}</Chip>
               <span>{label(g)}</span>
@@ -82,6 +85,7 @@ export function GoalsCard({ p, canManage }: { p: Project; canManage: boolean }) 
           ))}
         </ul>
       )}
+      {bGoals.foot}
       {editable && (
         <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
           <SelectField

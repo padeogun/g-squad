@@ -28,6 +28,7 @@ import {
 } from '../../data/projects';
 import { hasRole, useMe } from '../../auth/useMe';
 import { AutoText } from '../../components/AutoText';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -387,6 +388,8 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
   };
   const whoName = (a: PlanAction) => (a.person_id ? `${memberName(a.person_id)} (committee)` : leaderName(a.owner_user_id));
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const bActs = useBoundedRows(items, { noun: 'action points' });
   if (!canManage && items.length === 0) return null;
   return (
     <div className="app-form">
@@ -394,7 +397,7 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
       {items.length === 0 && <p className="type-caption" style={{ margin: 0 }}>None yet.</p>}
       {items.length > 0 && (
         <ul className="app-candidates">
-          {items.map((a) => {
+          {bActs.shown.map((a) => {
             const mayTick = canManage || a.owner_user_id === me.data?.id || mayTickFor(a.person_id);
             const late = a.status === 'open' && a.due_on && a.due_on < today;
             return (
@@ -436,6 +439,7 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
           })}
         </ul>
       )}
+      {bActs.foot}
       {change.isError && <Notice tone="danger">{friendlyError(change.error)}</Notice>}
       {canManage && (
         <div className="tec-fields">

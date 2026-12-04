@@ -9,6 +9,7 @@ import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { useNewsletterMemberSearch, useNewsletterTeam, useNewsletterTeamChange } from '../../data/newsletter';
 import { LoadingState } from '../../components/LoadingState';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, DataTable, Chip, TextField } = TEC;
 
@@ -20,6 +21,8 @@ export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
   // Deferred so typing stays smooth; the search itself waits for two letters.
   const search = useNewsletterMemberSearch(useDeferredValue(term));
 
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const b = useBoundedRows(team.data ?? [], { noun: 'names' });
   return (
     <Card title="Newsletter team">
       <p className="type-caption" style={{ margin: 0 }}>
@@ -35,7 +38,7 @@ export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
             { key: 'helps', label: 'Helps with' },
             { key: 'act', label: '' },
           ]}
-          rows={team.data.map((t) => ({
+          rows={b.shown.map((t) => ({
             id: t.id,
             name: (
               <span>
@@ -51,6 +54,7 @@ export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
           }))}
         />
       )}
+      {b.foot}
       {remove.isError && <Notice tone="danger">{friendlyError(remove.error)}</Notice>}
 
       {canKeep && (

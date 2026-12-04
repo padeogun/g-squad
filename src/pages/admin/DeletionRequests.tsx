@@ -10,6 +10,7 @@ import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import { byId, useLeaders } from '../../data/reference';
 import { useDeletionActions, useDeletionRequests, type DeletionRequest } from '../../data/leaderAccount';
+import { useBoundedRows } from '../../components/useBoundedRows';
 
 const { Card, Notice, Button, Chip, DataTable } = TEC;
 
@@ -28,6 +29,8 @@ export function DeletionRequests() {
   const leaders = byId(useLeaders().data);
   const { decide, withdraw } = useDeletionActions();
   const isOps = hasRole(me.data, 'operations_lead');
+  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
+  const b = useBoundedRows(list.data ?? [], { noun: 'requests' });
   if (!list.data || list.data.length === 0) return null;
   const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
 
@@ -47,7 +50,7 @@ export function DeletionRequests() {
           { key: 'status', label: 'Status' },
           { key: 'act', label: '' },
         ]}
-        rows={list.data.map((r) => {
+        rows={b.shown.map((r) => {
           const waiting = r.status === 'pending';
           const mine = r.requested_by === me.data?.id;
           // An approved leader deletion that did not finish (e.g. a network failure) can be finished by its approver.
@@ -87,6 +90,7 @@ export function DeletionRequests() {
           };
         })}
       />
+      {b.foot}
       {list.isError && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
       {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
       {withdraw.isError && <Notice tone="danger">{friendlyError(withdraw.error)}</Notice>}
