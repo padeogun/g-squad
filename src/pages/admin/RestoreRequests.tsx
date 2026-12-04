@@ -62,7 +62,9 @@ export function RestoreRequests() {
             return {
               id: r.id,
               asked: `${when(r.created_at)} by ${name(r.requested_by)}`,
-              rows: r.status === 'applied' ? r.applied_count ?? r.row_count : r.row_count,
+              // Review 56 S07: approvers see what they are approving: how many and which dates.
+              rows: `${r.status === 'applied' ? r.applied_count ?? r.row_count : r.row_count}${
+                r.first_date && r.last_date ? ` (${r.first_date} to ${r.last_date})` : ''}`,
               rp: r.rp_approved_by ? `Approved (${name(r.rp_approved_by)})` : waiting ? 'Waiting' : '—',
               ops: r.ops_approved_by ? `Approved (${name(r.ops_approved_by)})` : waiting ? 'Waiting' : '—',
               status: <Chip tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Chip>,

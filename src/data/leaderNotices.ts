@@ -7,7 +7,7 @@ export interface LeaderNotice {
   kind: string;
   subject_name: string | null;
   changed_by_name: string | null;
-  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number } | null;
+  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number; service_date?: string; section?: string } | null;
   created_at: string;
   seen_at: string | null;
 }
@@ -38,6 +38,9 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
       return { tag: 'Restore', tone: 'danger', link: '/admin/backup', text: `The attendance restore asked for by ${who} was declined${by}.` };
     case 'restore_withdrawn':
       return { tag: 'Restore', tone: 'neutral', link: '/admin/backup', text: `${who} withdrew their attendance restore request.` };
+    case 'attendance_deleted':
+      return { tag: 'Attendance', tone: 'warn', link: '/attendance',
+        text: `${who} removed an attendance record more than a week old (${d.service_date ?? ''}, ${(d.section ?? '').replace(/_/g, ' ')}). It is in the audit log.` };
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }
