@@ -6956,6 +6956,70 @@ select test.throws($q$update public.project_types set is_active = false where is
 select test.throws($q$delete from public.project_types where is_builtin$q$, 'M53: nor deleted');
 reset role;
 
+-- ---------- Security review 56 fixes (migration 53) --------------------------------------
+reset role; select test.login('');
+-- S02: one older record at a time, and the Resident Pastor and Operations Lead are told.
+insert into public.service_attendance (church_id, service_date, section, males, females, infants, cars) values
+  (test.id('churchA'), current_date - 40, 'service_experience', 1, 1, 0, 0),
+  (test.id('churchA'), current_date - 47, 'service_experience', 1, 1, 0, 0);
+select test.login('ops'); set role authenticated;
+select test.throws(format('delete from public.service_attendance where service_date in (%L, %L)', current_date - 40, current_date - 47),
+                   'S02: older records are not wiped in one go');
+select test.lives(format('delete from public.service_attendance where service_date = %L', current_date - 40),
+                  'S02: one older wrong record can still be removed');
+reset role;
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'attendance_deleted'
+                and (detail->>'service_date')::date = current_date - 40),
+               'S02: the Resident Pastor and the Operations Lead are told');
+-- S03: re-scoping a role needs a linked member; a leader's member record stays active.
+update public.app_users set person_id = null where id = test.id('ul_b');
+select test.login('coord'); set role authenticated;
+select test.throws(format('update public.role_assignments set role = %L, unit_id = null where user_id = %L and is_active and role = %L',
+                          'pastoral_lead', test.id('ul_b'), 'deputy_unit_lead'),
+                   'S03: an unlinked leader''s role is not changed into another');
+reset role; select test.login('');
+update public.app_users set person_id = (select id from public.people where first_name = 'Leader' and surname = 'Ul_B') where id = test.id('ul_b');
+select test.login('coord'); set role authenticated;
+select test.throws(format('update public.people set status = %L where id = (select person_id from public.app_users where id = %L)', 'paused', test.id('ul_a')),
+                   'S03: a leader''s member record is not paused while they hold roles');
+reset role;
+-- S10: switching back on an unlinked account with roles is refused.
+reset role; select test.login('');
+update public.app_users set is_active = false, person_id = null where id = test.id('ul_b');
+select test.login('coord'); set role authenticated;
+select test.throws(format('update public.app_users set is_active = true where id = %L', test.id('ul_b')),
+                   'S10: an unlinked leader''s account is not switched back on');
+reset role; select test.login('');
+update public.app_users set is_active = true, person_id = (select id from public.people where first_name = 'Leader' and surname = 'Ul_B') where id = test.id('ul_b');
+-- S06 and S07: bad backups are refused at the request.
+select test.login('coord'); set role authenticated;
+select test.throws($q$select public.request_attendance_restore('[{"service_date":"2026-01-04","section":"service_experience","males":1,"females":1,"infants":0,"cars":0,"padding":"x"}]'::jsonb)$q$,
+                   'S06: a row with extra fields is refused');
+select test.throws(format($q$select public.request_attendance_restore('[{"service_date":"%s","section":"service_experience","males":1,"females":1,"infants":0,"cars":0}]'::jsonb)$q$, current_date + 3),
+                   'S07: a future date is refused');
+select test.throws($q$select public.request_attendance_restore('[{"service_date":"2026-01-04","section":"service_experience","males":1,"females":1,"infants":0,"cars":0},{"service_date":"2026-01-04","section":"service_experience","males":2,"females":2,"infants":0,"cars":0}]'::jsonb)$q$,
+                   'S07: a repeated date and section is refused');
+select test.throws($q$select public.request_attendance_restore('[{"service_date":"2026-01-04","section":"service_experience","males":1,"females":1}]'::jsonb)$q$,
+                   'S07: a row that breaks the table''s own rules is refused');
+select test.lives($q$select public.request_attendance_restore('[{"service_date":"2026-01-04","section":"service_experience","males":1,"females":1,"infants":0,"cars":0},{"service_date":"2026-02-01","section":"service_experience","males":1,"females":1,"infants":0,"cars":0}]'::jsonb)$q$,
+                  'S07: a good backup is asked for');
+select test.ok((select first_date = '2026-01-04' and last_date = '2026-02-01' from public.attendance_restore_requests where status = 'pending'),
+               'S07: approvers see its date range');
+reset role;
+-- S04: a lapsed request drops its stored backup.
+reset role; select test.login('');
+update public.attendance_restore_requests set created_at = now() - interval '8 days' where status = 'pending';
+select app.restore_requests_tidy();
+select test.ok(not exists (select 1 from public.attendance_restore_requests where rows <> '[]'::jsonb and status not in ('pending','applying')),
+               'S04: no ended request keeps a stored backup');
+-- S05: anonymising a leader-member takes their name out of notices.
+select test.ok(exists (select 1 from public.leader_notices where detail->>'member_id' = test.id('p_ivy')::text), 'S05: (a notice names Ivy)');
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.anonymise_person(%L)', test.id('p_ivy')), 'S05: the Operations Lead anonymises a leader-member');
+reset role; select test.login('');
+select test.ok(not exists (select 1 from public.leader_notices where detail->>'member' like 'Ivy%'),
+               'S05: their name is gone from the notices');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

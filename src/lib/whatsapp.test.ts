@@ -18,13 +18,17 @@ describe('whatsAppConfig', () => {
 
 describe('toE164', () => {
   it('reads UK and international numbers', () => {
-    expect(toE164('07700 900123')).toBe('+447700900123');
     expect(toE164('+44 7700 900123')).toBe('+447700900123');
     expect(toE164('0044 7700 900123')).toBe('+447700900123');
     expect(toE164('+234 803 123 4567')).toBe('+2348031234567');
   });
   it('refuses numbers without a country it can be sure of', () => {
     expect(toE164('8031234567')).toBeNull();
+    // Review 56 S09: only UK mobiles (071-079) are converted; other local forms are not guessed.
+    expect(toE164('07700 900123')).toBe('+447700900123');
+    expect(toE164('07031234567')).toBeNull(); // Nigerian 070x
+    expect(toE164('08031234567')).toBeNull(); // Nigerian 080x
+    expect(toE164('01612345678')).toBeNull(); // UK landline: no WhatsApp guess
     expect(toE164('')).toBeNull();
     expect(toE164('+12')).toBeNull();
   });
@@ -44,7 +48,7 @@ describe('requests', () => {
     expect(body.get('Body')).toBeNull();
   });
   it('sends plain text through Twilio without a template', () => {
-    const c = whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: 'whatsapp:+441610000000' }));
+    const c = whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: 'WhatsApp:+441610000000' }));
     const body = new URLSearchParams(String(twilioRequest(c, '+447700900123', m).init.body));
     expect(body.get('From')).toBe('whatsapp:+441610000000');
     expect(body.get('Body')).toBe(plainText(m));

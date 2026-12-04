@@ -14,6 +14,15 @@
 --   5. KYC is TECi Stage 1: each church has one built-in event type, "TECi Stage 1 - Know
 --      Your Church". Nobody marks a type as KYC any more; the built-in type cannot be
 --      renamed, switched off or deleted.
+-- Security review 56 (fixed before first applied): S01 invites link the member record;
+-- S02 attendance older than 7 days is deleted only by an approved restore; S03 changing a
+-- role, switching an account on, or a leader's member record leaving, also needs a linked
+-- active member (under the role lock); S04 every ended request drops its stored backup;
+-- S05 notices keep member ids and are scrubbed on anonymising, kept 12 months, and in the
+-- subject-access export; S06/S07 a backup is checked row by row (allowed fields, size,
+-- dates, duplicates, the table's own rules) before it is stored, and approvers see its
+-- date range; S08 the built-in type is deleted only from inside a church deletion; S10 the
+-- Leaders warning and the go-live check count the same accounts.
 -- -------------------------------------------------------------------------------------
 
 -- ================================================================ 1. Settling in
@@ -175,7 +184,8 @@ create table public.leader_notices (
   -- Who it is for: one row per audience role.
   audience     public.app_role not null check (audience in ('resident_pastor', 'operations_lead')),
   kind         text not null check (kind in ('member_linked', 'member_unlinked',
-                                             'restore_requested', 'restore_declined', 'restore_applied', 'restore_withdrawn')),
+                                             'restore_requested', 'restore_declined', 'restore_applied', 'restore_withdrawn',
+                                             'attendance_deleted')),
   -- The account it is about, with names as they were (no foreign keys: a notice outlives
   -- the account or member it names, as in migration 39).
   subject_user uuid,
@@ -220,6 +230,9 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
   if app.is_system() then return new; end if;
+  -- Review 56 S05: the anonymise scrub (app.leader_notices_scrub, a nested trigger) may
+  -- replace names; nothing else but the seen tick changes.
+  if pg_trigger_depth() > 1 and current_setting('gsquad.notice_scrub', true) = 'on' then return new; end if;
   if (to_jsonb(new) - array['seen_by','seen_at']) <> (to_jsonb(old) - array['seen_by','seen_at']) then
     raise exception 'Only the seen tick changes on a notice' using errcode = '42501';
   end if;
@@ -311,7 +324,7 @@ begin
     if new.person_id is null then return null; end if;
     perform app.write_leader_notice(new.church_id, 'resident_pastor', 'member_linked', new.id,
       jsonb_build_object('member', (select p.first_name || ' ' || p.surname from public.people p where p.id = new.person_id),
-                         'invited', true));
+                         'member_id', new.person_id, 'invited', true));
     return null;
   end if;
   if new.person_id is not distinct from old.person_id then return null; end if;
@@ -319,7 +332,9 @@ begin
     case when new.person_id is null then 'member_unlinked' else 'member_linked' end, new.id,
     jsonb_build_object(
       'member', (select p.first_name || ' ' || p.surname from public.people p where p.id = new.person_id),
+      'member_id', new.person_id,
       'previous_member', (select p.first_name || ' ' || p.surname from public.people p where p.id = old.person_id),
+      'previous_member_id', old.person_id,
       'anonymised', old.person_id is not null and new.person_id is null
                     and exists (select 1 from public.people p where p.id = old.person_id and p.anonymised_at is not null)));
   return null;
@@ -334,7 +349,12 @@ language plpgsql volatile security definer set search_path = ''
 as $$
 begin
   if app.is_system() then return new; end if;
-  if new.is_active and (tg_op = 'INSERT' or not old.is_active or new.user_id <> old.user_id)
+  -- S03: the same per-person lock as the role rules and the link guard.
+  perform pg_advisory_xact_lock(hashtextextended('gsquad.role_rules:' || new.user_id::text, 0));
+  -- S03: any change that gives, moves or re-scopes a role counts, not only a new row.
+  if new.is_active and (tg_op = 'INSERT' or not old.is_active or new.user_id <> old.user_id
+                        or new.role <> old.role or new.unit_id is distinct from old.unit_id
+                        or new.purpose_id is distinct from old.purpose_id)
      and not exists (select 1 from public.app_users u join public.people p on p.id = u.person_id
                      where u.id = new.user_id and p.status = 'active' and p.anonymised_at is null) then
     raise exception 'Link this leader''s login to their member record first (Leaders > Member record): every leader is a G-Squad member'
@@ -349,11 +369,36 @@ create trigger zz_leader_must_be_member before insert or update on public.role_a
 
 -- A leader with roles cannot be unlinked (change the link instead). Anonymising clears it
 -- regardless (app.app_user_link_guard returns before this, migration 52 R01).
+-- S03: a member record linked to a leader holding roles stays active while they lead (end
+-- their roles first). Anonymising (app.anonymise, a system change) is not affected.
+create or replace function app.person_keeps_leader() returns trigger
+language plpgsql volatile security definer set search_path = ''
+as $$
+begin
+  if app.is_system() then return new; end if;
+  if old.status = 'active' and new.status <> 'active' and new.anonymised_at is null
+     and exists (select 1 from public.app_users u join public.role_assignments ra on ra.user_id = u.id and ra.is_active
+                 where u.person_id = new.id) then
+    raise exception 'This member is a leader: end their leader roles (Leaders) before marking them %', new.status using errcode = '23514';
+  end if;
+  return new;
+end $$;
+revoke all on function app.person_keeps_leader() from public, anon, authenticated;
+create trigger zz_person_keeps_leader before update of status on public.people
+  for each row execute function app.person_keeps_leader();
+
 create or replace function app.app_user_keep_member() returns trigger
 language plpgsql volatile security definer set search_path = ''
 as $$
 begin
   if app.is_system() then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('gsquad.role_rules:' || new.id::text, 0));
+  -- S10: switching back on an account that holds roles needs a linked active member too.
+  if new.is_active and not old.is_active
+     and exists (select 1 from public.role_assignments ra where ra.user_id = new.id and ra.is_active)
+     and not exists (select 1 from public.people p where p.id = new.person_id and p.status = 'active' and p.anonymised_at is null) then
+    raise exception 'Link this leader''s login to their member record before switching it back on' using errcode = '23514';
+  end if;
   if new.person_id is null and old.person_id is not null
      and exists (select 1 from public.people p where p.id = old.person_id and p.anonymised_at is null)
      and exists (select 1 from public.role_assignments ra where ra.user_id = new.id and ra.is_active) then
@@ -363,7 +408,7 @@ begin
   return new;
 end $$;
 revoke all on function app.app_user_keep_member() from public, anon, authenticated;
-create trigger zz_app_user_keep_member before update of person_id on public.app_users
+create trigger zz_app_user_keep_member before update of person_id, is_active on public.app_users
   for each row execute function app.app_user_keep_member();
 
 -- Go-live: sending to members is not switched on while a leader is unlinked.
@@ -375,7 +420,9 @@ begin
   if app.is_system() then return new; end if;
   if new.newsletter_live and not old.newsletter_live
      and exists (select 1 from public.app_users u
-                 where u.church_id = new.church_id and u.is_active
+                 -- S10: switched-off accounts count too (as on Leaders): switching one back on
+                 -- would otherwise bring an unlinked leader back.
+                 where u.church_id = new.church_id
                    and exists (select 1 from public.role_assignments ra where ra.user_id = u.id and ra.is_active)
                    and not exists (select 1 from public.people p where p.id = u.person_id and p.status = 'active' and p.anonymised_at is null)) then
     raise exception 'Every leader must be linked to their member record (Leaders > Member record) before sending to members is switched on'
@@ -408,6 +455,9 @@ create table public.attendance_restore_requests (
   rows          jsonb not null check (jsonb_typeof(rows) = 'array' and jsonb_array_length(rows) <= 10000),
   row_count     int not null,
   backup_exported_at text check (backup_exported_at is null or char_length(backup_exported_at) <= 40),
+  -- S07: what the approvers are asked to restore (the backup's first and last service dates).
+  first_date    date,
+  last_date     date,
   status        text not null default 'pending' check (status in ('pending', 'applying', 'applied', 'declined', 'withdrawn', 'expired')),
   rp_approved_by  uuid, rp_approved_at  timestamptz,
   ops_approved_by uuid, ops_approved_at timestamptz,
@@ -452,6 +502,18 @@ declare
 begin
   if app.is_system() then return coalesce(new, old); end if;
   if tg_op = 'DELETE' then
+    -- Migration 53 (review 56, S02): beyond the 7-day correction window, one wrong record may
+    -- still be removed at a time (one per change), and the Resident Pastor and the Operations
+    -- Lead are told; removing many at once is only done by an approved restore.
+    if not app.restore_in_progress() and v_today - old.service_date > 7 then
+      if coalesce(current_setting('gsquad.old_attendance_deleted', true), '') <> '' then
+        raise exception 'Remove one older record at a time; to replace many, ask for a restore' using errcode = '42501';
+      end if;
+      perform set_config('gsquad.old_attendance_deleted', old.id::text, true);
+      perform app.write_leader_notice(old.church_id, a, 'attendance_deleted', (select auth.uid()),
+        jsonb_build_object('service_date', old.service_date, 'section', old.section))
+        from unnest(array['resident_pastor','operations_lead']::public.app_role[]) a;
+    end if;
     -- Row-level security already limits deleting to the Operations Lead and Coordinator.
     -- SECURITY REVIEW 47 O02: a delete is the biggest correction of all, so it is logged too,
     -- with the figures removed (counts only).
@@ -492,9 +554,13 @@ end $function$;
 -- Checks every row of a backup before it is stored (the same casts the restore uses), so a
 -- bad file is refused at the request, not at the approval.
 create or replace function app.check_restore_rows(p_rows jsonb) returns int
-language plpgsql immutable set search_path = ''
+language plpgsql volatile set search_path = ''
 as $$
-declare r jsonb; n int := 0;
+declare
+  r jsonb; n int := 0;
+  v_today date := (now() at time zone 'Europe/London')::date;
+  v_allowed text[] := array['service_date','section','males','females','infants','cars','male_teachers','female_teachers',
+                            'youtube_viewers','instagram_viewers','other_channel','other_viewers'];
 begin
   if p_rows is null or jsonb_typeof(p_rows) <> 'array' then
     raise exception 'The backup must hold a list of rows' using errcode = '22023';
@@ -502,15 +568,35 @@ begin
   if jsonb_array_length(p_rows) > 10000 then
     raise exception 'Backup file is too large: more than 10,000 rows' using errcode = '22023';
   end if;
+  -- S06: a row holds only the attendance fields, and the whole backup stays small.
+  if octet_length(p_rows::text) > 4000000 then
+    raise exception 'Backup file is too large' using errcode = '22023';
+  end if;
+  -- S07: a dry run into a temporary copy of the table (its own rules, unique date and
+  -- section), so a bad file is refused now, not at the final approval.
+  create temp table if not exists restore_check (like public.service_attendance including defaults including constraints including indexes) on commit drop;
+  truncate restore_check;
   for r in select value from jsonb_array_elements(p_rows) loop
-    perform (r->>'service_date')::date, (r->>'section')::public.service_section,
-            (r->>'males')::int, (r->>'females')::int, (r->>'infants')::int, (r->>'cars')::int,
-            (r->>'male_teachers')::int, (r->>'female_teachers')::int,
-            (r->>'youtube_viewers')::int, (r->>'instagram_viewers')::int, (r->>'other_viewers')::int;
-    if char_length(coalesce(r->>'other_channel', '')) > 200 then
-      raise exception 'Row % has an over-long channel name', n + 1 using errcode = '22023';
-    end if;
     n := n + 1;
+    if jsonb_typeof(r) <> 'object' or exists (select 1 from jsonb_object_keys(r) k where k <> all (v_allowed)) then
+      raise exception 'Row % holds fields that are not attendance figures', n using errcode = '22023';
+    end if;
+    if (r->>'service_date')::date > v_today then
+      raise exception 'Row % is dated in the future', n using errcode = '22023';
+    end if;
+    begin
+      insert into restore_check (church_id, service_date, section, males, females, infants, cars,
+        male_teachers, female_teachers, youtube_viewers, instagram_viewers, other_channel, other_viewers)
+      values ('00000000-0000-0000-0000-000000000000', (r->>'service_date')::date, (r->>'section')::public.service_section,
+        (r->>'males')::int, (r->>'females')::int, (r->>'infants')::int, (r->>'cars')::int,
+        (r->>'male_teachers')::int, (r->>'female_teachers')::int,
+        (r->>'youtube_viewers')::int, (r->>'instagram_viewers')::int, r->>'other_channel', (r->>'other_viewers')::int);
+    exception
+      when unique_violation then
+        raise exception 'Row % repeats a service date and section already in the file', n using errcode = '22023';
+      when others then
+        raise exception 'Row % does not fit the attendance rules (%)', n, left(sqlerrm, 120) using errcode = '22023';
+    end;
   end loop;
   return n;
 end $$;
@@ -560,15 +646,17 @@ begin
     raise exception 'Only the Operations Lead or G-Squad Coordinator asks for a restore' using errcode = '42501';
   end if;
   -- Requests older than 7 days lapse.
-  update public.attendance_restore_requests set status = 'expired'
+  update public.attendance_restore_requests set status = 'expired', rows = '[]'
    where church_id = v_church and status = 'pending' and created_at < now() - interval '7 days';
   if exists (select 1 from public.attendance_restore_requests where church_id = v_church and status in ('pending','applying')) then
     raise exception 'A restore is already waiting for approval' using errcode = '23505';
   end if;
   v_n := app.check_restore_rows(p_rows);
   insert into public.attendance_restore_requests (church_id, requested_by, rows, row_count, backup_exported_at,
-                                                  ops_approved_by, ops_approved_at)
+                                                  first_date, last_date, ops_approved_by, ops_approved_at)
   values (v_church, (select auth.uid()), p_rows, v_n, left(p_exported_at, 40),
+          (select min((x->>'service_date')::date) from jsonb_array_elements(p_rows) x),
+          (select max((x->>'service_date')::date) from jsonb_array_elements(p_rows) x),
           case when v_ops then (select auth.uid()) end, case when v_ops then now() end)
   returning id into v_id;
   perform app.write_leader_notice(v_church, 'resident_pastor', 'restore_requested', (select auth.uid()),
@@ -601,7 +689,7 @@ begin
   end if;
   if rq.status <> 'pending' then raise exception 'This request is no longer waiting' using errcode = '22023'; end if;
   if rq.created_at < now() - interval '7 days' then
-    update public.attendance_restore_requests set status = 'expired' where id = p_id;
+    update public.attendance_restore_requests set status = 'expired', rows = '[]' where id = p_id;
     return 'expired';
   end if;
   if not p_approve then
@@ -664,6 +752,11 @@ begin
   update public.attendance_restore_requests set status = 'expired', rows = '[]'
    where status = 'pending' and created_at < now() - interval '7 days';
   get diagnostics n = row_count;
+  -- S04: and any ended request still holding a stored backup.
+  update public.attendance_restore_requests set rows = '[]'
+   where status not in ('pending', 'applying') and rows <> '[]'::jsonb;
+  -- S05: notices are kept 12 months.
+  delete from public.leader_notices where created_at < now() - interval '12 months';
   return n;
 end $$;
 revoke all on function app.restore_requests_tidy() from public, anon, authenticated;
@@ -714,7 +807,9 @@ begin
   end if;
   if tg_op = 'DELETE' then
     -- Deleting the whole church (app.church_delete_builtin_types marks it) removes it too.
-    if old.is_builtin and current_setting('gsquad.church_deleting', true) is distinct from old.church_id::text then
+    -- S08: only from inside the church-delete trigger (nested), never a flag set by hand.
+    if old.is_builtin and (current_setting('gsquad.church_deleting', true) is distinct from old.church_id::text
+                           or pg_trigger_depth() < 2) then
       raise exception 'The built-in KYC event type cannot be deleted' using errcode = '42501';
     end if;
     return old;
@@ -745,3 +840,137 @@ end $$;
 revoke all on function app.church_delete_builtin_types() from public, anon, authenticated;
 create trigger churches_delete_builtin_types before delete on public.churches
   for each row execute function app.church_delete_builtin_types();
+
+-- ================================================================ review 56 S05
+-- Anonymising a member removes their name from leader notices.
+create or replace function app.leader_notices_scrub() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform set_config('gsquad.notice_scrub', 'on', true);
+  update public.leader_notices
+     set detail = detail - 'member' || jsonb_build_object('member', 'an anonymised member')
+   where detail->>'member_id' = new.id::text;
+  update public.leader_notices
+     set detail = detail - 'previous_member' || jsonb_build_object('previous_member', 'an anonymised member')
+   where detail->>'previous_member_id' = new.id::text;
+  update public.leader_notices set subject_name = 'An anonymised leader'
+   where subject_user in (select u.id from public.app_users u where u.person_id = new.id);
+  perform set_config('gsquad.notice_scrub', '', true);
+  return null;
+end $$;
+revoke all on function app.leader_notices_scrub() from public, anon, authenticated;
+create trigger people_leader_notices_scrub after update of anonymised_at on public.people
+  for each row when (new.anonymised_at is not null and old.anonymised_at is null)
+  execute function app.leader_notices_scrub();
+
+-- The subject-access export includes leader notices naming the member. Re-created from its
+-- current definition (migration 51); the only change is the 'leader_notices' entry.
+CREATE OR REPLACE FUNCTION public.export_person(p_person uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare v jsonb;
+begin
+  if not (app.has_role('operations_lead') or app.has_role('resident_pastor'))
+     or not exists (select 1 from public.people p where p.id = p_person and p.church_id = app.current_church_id()) then
+    raise exception 'Not allowed' using errcode = '42501';
+  end if;
+  select jsonb_build_object(
+    'person',        (select to_jsonb(p) - 'created_by' from public.people p where p.id = p_person),
+    'memberships',   (select coalesce(jsonb_agg(to_jsonb(m)), '[]') from public.unit_memberships m where m.person_id = p_person),
+    'holidays',      (select coalesce(jsonb_agg(to_jsonb(h)), '[]') from public.holidays h where h.person_id = p_person),
+    'assignments',   (select coalesce(jsonb_agg(to_jsonb(a) - 'override_reason'), '[]') from public.assignments a where a.person_id = p_person),
+    'one_to_ones',   case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(to_jsonb(o)), '[]') from public.one_to_ones o where o.person_id = p_person)
+                     end,
+    'one_to_one_walk', case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(to_jsonb(w)), '[]') from public.one_to_one_walk w
+                                join public.one_to_ones o on o.id = w.one_to_one_id where o.person_id = p_person)
+                     end,
+    'one_to_one_answers', case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(jsonb_build_object('question', q.question, 'answer', a.answer, 'quarter', o.quarter_start)), '[]')
+                                from public.one_to_one_answers a
+                                join public.one_to_ones o on o.id = a.one_to_one_id
+                                join public.one_to_one_prompts q on q.id = a.prompt_id
+                                where o.person_id = p_person)
+                     end,
+    'faith',         case when app.can_see_faith(p_person)
+                          then (select to_jsonb(f) from public.person_faith f where f.person_id = p_person)
+                     end,
+    'pastoral_notes', case when app.has_role('resident_pastor')
+                          then (select coalesce(jsonb_agg(to_jsonb(n)), '[]') from public.pastoral_notes n where n.person_id = p_person)
+                     end,
+    'recognitions',  (select coalesce(jsonb_agg(to_jsonb(r)), '[]') from public.recognitions r where r.person_id = p_person),
+    'newsletter_rsvps', (select coalesce(jsonb_agg(to_jsonb(r)), '[]') from public.newsletter_rsvps r where r.person_id = p_person),
+    'newsletter_reactions', (select coalesce(jsonb_agg(to_jsonb(x)), '[]') from public.newsletter_reactions x where x.person_id = p_person),
+    -- Migration 27: which issues were emailed to them, and when.
+    'newsletter_deliveries', (select coalesce(jsonb_agg(jsonb_build_object('issue_month', i.issue_month, 'sent_at', d.sent_at)), '[]')
+                              from public.newsletter_deliveries d join public.newsletter_issues i on i.id = d.issue_id
+                              where d.person_id = p_person and d.provider_id is not null),   -- Y03: confirmed only
+    'checkin_flags',    (select coalesce(jsonb_agg(to_jsonb(cf)), '[]') from public.checkin_flags cf where cf.person_id = p_person),
+    'community_roles',  (select coalesce(jsonb_agg(to_jsonb(c)), '[]') from public.community_support_roles c where c.person_id = p_person),
+    -- Migration 34: settling-in steps, courses completed, and pairings (the other person by name only).
+    'settling_in',      (select coalesce(jsonb_agg(jsonb_build_object('step', s.step, 'done_on', s.done_on) order by s.done_on), '[]')
+                         from public.assimilation_steps s where s.person_id = p_person),
+    'courses',          (select coalesce(jsonb_agg(jsonb_build_object('course', t.name, 'completed_on', c.completed_on) order by c.completed_on), '[]')
+                         from public.course_completions c join public.course_types t on t.id = c.course_type_id
+                         where c.person_id = p_person
+                           -- SECURITY REVIEW 26 (T01), all courses the same (25 Nov 2026): only for
+                           -- a caller who may see the member's faith, as for 'faith' above.
+                           and app.can_see_faith(p_person)),
+    'pairings',         (select coalesce(jsonb_agg(jsonb_build_object(
+                           'kind', mm.kind, 'role', case when mm.person_id = p_person then 'supported by' else 'supporting' end,
+                           'other_person', (select o.first_name || ' ' || o.surname from public.people o
+                                            where o.id = case when mm.person_id = p_person then mm.mentor_person_id else mm.person_id end),
+                           'started_on', mm.started_on, 'ended_on', mm.ended_on) order by mm.started_on), '[]')
+                         from public.member_mentors mm where mm.person_id = p_person or mm.mentor_person_id = p_person),
+    -- Migration 35: leadership stage history, and pathway stages only for a caller who may
+    -- see the member's faith (treated like the faith fields, decision of 25 Nov 2026).
+    'leadership_stages', (select coalesce(jsonb_agg(jsonb_build_object(
+                            'team', u.name, 'from', fs.name, 'to', ts.name, 'changed_on', c.changed_on) order by c.changed_on, c.changed_at), '[]')
+                          from public.leadership_stage_changes c
+                          join public.units u on u.id = c.unit_id
+                          left join public.leadership_stages fs on fs.id = c.from_stage_id
+                          left join public.leadership_stages ts on ts.id = c.to_stage_id
+                          where c.person_id = p_person),
+    'pathway',          case when app.can_see_faith(p_person)
+                          then (select coalesce(jsonb_agg(jsonb_build_object('stage', s.name, 'reached_on', x.reached_on)
+                                                          order by x.reached_on, x.recorded_at), '[]')
+                                from public.person_pathway x join public.pathway_stages s on s.id = x.stage_id
+                                where x.person_id = p_person)
+                     end,
+    -- Migration 36: events attended and planning committee seats.
+    -- SECURITY REVIEW 28 (Ann A01): maturity events only for a caller who may see the
+    -- member's faith (the Resident Pastor) and the Operations Lead (decision of 27 Nov 2026).
+    'events_attended', (select coalesce(jsonb_agg(jsonb_build_object('event', p.name, 'attended_on', ea.attended_on)
+                                                  order by ea.attended_on), '[]')
+                        from public.event_attendance ea join public.projects p on p.id = ea.project_id
+                        where ea.person_id = p_person
+                          and (app.can_see_faith(p_person) or app.has_role('operations_lead')   -- Ops Lead: decision of 27 Nov 2026
+                               or not app.is_maturity_event(ea.project_id))),
+    'committees',      (select coalesce(jsonb_agg(jsonb_build_object('event', p.name, 'role', cm.role) order by p.starts_at), '[]')
+                        from public.project_committee_members cm join public.projects p on p.id = cm.project_id
+                        where cm.person_id = p_person),
+    -- Migration 43: action points and milestones given to them as a committee member.
+    'committee_tasks', (select coalesce(jsonb_agg(t.x order by t.due_on nulls last), '[]') from (
+                          select a.due_on, jsonb_build_object('project', p.name, 'task', a.description, 'due_on', a.due_on, 'status', a.status) as x
+                            from public.event_plan_actions a join public.projects p on p.id = a.project_id
+                           where a.person_id = p_person
+                          union all
+                          select m.due_on, jsonb_build_object('project', p.name, 'task', m.title, 'due_on', m.due_on, 'done_on', m.done_on)
+                            from public.project_milestones m join public.projects p on p.id = m.project_id
+                           where m.person_id = p_person) t),
+    -- Migration 51 (review 54, Q07): on the newsletter team, and what they help with.
+    'newsletter_team', (select jsonb_build_object('helps_with', t.contribution, 'added_on', t.created_at::date)
+                          from public.newsletter_team t where t.person_id = p_person),
+    -- Migration 53 (review 56, S05): notices that name this member (as a linked leader).
+    'leader_notices', (select coalesce(jsonb_agg(jsonb_build_object('kind', n.kind, 'on', n.created_at::date)), '[]'::jsonb)
+                         from public.leader_notices n
+                        where n.detail->>'member_id' = p_person::text or n.detail->>'previous_member_id' = p_person::text)
+  ) into v;
+  perform app.audit('export_person', 'people', p_person);
+  return v;
+end $function$;

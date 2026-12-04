@@ -162,14 +162,14 @@ isOneToOne: false
                   ]
                 },"attendance_restore_requests": {
                   Row: {
-                    "applied_count": number | null,"backup_exported_at": string | null,"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"ops_approved_at": string | null,"ops_approved_by": string | null,"requested_by": string | null,"row_count": number,"rows": NonNullable<Json>,"rp_approved_at": string | null,"rp_approved_by": string | null,"status": string
+                    "applied_count": number | null,"backup_exported_at": string | null,"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"first_date": string | null,"id": string,"last_date": string | null,"ops_approved_at": string | null,"ops_approved_by": string | null,"requested_by": string | null,"row_count": number,"rows": NonNullable<Json>,"rp_approved_at": string | null,"rp_approved_by": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "applied_count"?: number | null,"backup_exported_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"ops_approved_at"?: string | null,"ops_approved_by"?: string | null,"requested_by"?: string | null,"row_count": number,"rows": NonNullable<Json>,"rp_approved_at"?: string | null,"rp_approved_by"?: string | null,"status"?: string
+                    "applied_count"?: number | null,"backup_exported_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"first_date"?: string | null,"id"?: string,"last_date"?: string | null,"ops_approved_at"?: string | null,"ops_approved_by"?: string | null,"requested_by"?: string | null,"row_count": number,"rows": NonNullable<Json>,"rp_approved_at"?: string | null,"rp_approved_by"?: string | null,"status"?: string
                   }
                   Update: {
-                    "applied_count"?: number | null,"backup_exported_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"ops_approved_at"?: string | null,"ops_approved_by"?: string | null,"requested_by"?: string | null,"row_count"?: number,"rows"?: NonNullable<Json>,"rp_approved_at"?: string | null,"rp_approved_by"?: string | null,"status"?: string
+                    "applied_count"?: number | null,"backup_exported_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"first_date"?: string | null,"id"?: string,"last_date"?: string | null,"ops_approved_at"?: string | null,"ops_approved_by"?: string | null,"requested_by"?: string | null,"row_count"?: number,"rows"?: NonNullable<Json>,"rp_approved_at"?: string | null,"rp_approved_by"?: string | null,"status"?: string
                   }
                   Relationships: [
                     {

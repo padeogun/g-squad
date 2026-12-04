@@ -14,6 +14,8 @@ export interface RestoreRequest {
   requested_by: string | null;
   row_count: number;
   backup_exported_at: string | null;
+  first_date: string | null;
+  last_date: string | null;
   status: 'pending' | 'applying' | 'applied' | 'declined' | 'withdrawn' | 'expired';
   rp_approved_by: string | null;
   ops_approved_by: string | null;
@@ -29,7 +31,7 @@ export const useRestoreRequests = () =>
     queryFn: async () => {
       const { data, error } = await supabase
         .from('attendance_restore_requests')
-        .select('id, requested_by, row_count, backup_exported_at, status, rp_approved_by, ops_approved_by, decided_by, applied_count, created_at')
+        .select('id, requested_by, row_count, backup_exported_at, first_date, last_date, status, rp_approved_by, ops_approved_by, decided_by, applied_count, created_at')
         .order('created_at', { ascending: false })
         .limit(10);
       if (error) throw error;

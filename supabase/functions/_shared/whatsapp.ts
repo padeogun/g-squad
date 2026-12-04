@@ -49,8 +49,11 @@ export function whatsAppConfig(env: (k: string) => string | undefined): WhatsApp
   return cfg;
 }
 
-// A phone number in international (E.164) form, or null if it cannot be made one. UK
-// numbers written the local way (07..., 01..., 02...) become +44; 00 becomes +.
+// A phone number in international (E.164) form, or null if it cannot be made one.
+// Review 56 S09: a local number is converted only when it can be nobody else's: UK mobiles
+// (11 digits, 071-079) become +44. Nigerian mobiles in that range all start 070, and other
+// local forms (0803..., 01..., 070...) are refused rather than guessed, since a wrong guess
+// sends the invite to a stranger. Anything else needs + or 00 and its country code.
 export function toE164(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const s = raw.trim().replace(/^whatsapp:/i, '');
@@ -59,9 +62,9 @@ export function toE164(raw: string | null | undefined): string | null {
     // already international
   } else if (digits.startsWith('00')) {
     digits = digits.slice(2);
-  } else if (digits.startsWith('0') && digits.length === 11) {
-    digits = '44' + digits.slice(1); // UK local number
-  } else if (!digits.startsWith('44')) {
+  } else if (/^07[1-9]\d{8}$/.test(digits)) {
+    digits = '44' + digits.slice(1); // UK mobile
+  } else {
     return null; // no country code we can be sure of
   }
   if (digits.length < 8 || digits.length > 15 || digits.startsWith('0')) return null;
@@ -82,7 +85,8 @@ export function plainText(m: KycMessage): string {
 
 // The Twilio Messages API request (form-encoded, Basic auth).
 export function twilioRequest(cfg: WhatsAppConfig, to: string, m: KycMessage): { url: string; init: RequestInit } {
-  const from = cfg.twilioFrom!.startsWith('whatsapp:') ? cfg.twilioFrom! : `whatsapp:${cfg.twilioFrom}`;
+  // Review 56 S09: the prefix is matched in any case.
+  const from = /^whatsapp:/i.test(cfg.twilioFrom!) ? `whatsapp:${cfg.twilioFrom!.slice(9)}` : `whatsapp:${cfg.twilioFrom}`;
   const form = new URLSearchParams({ From: from, To: `whatsapp:${to}` });
   if (cfg.twilioContentSid) {
     form.set('ContentSid', cfg.twilioContentSid);
