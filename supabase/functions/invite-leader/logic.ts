@@ -63,6 +63,10 @@ export interface InviteRequest {
   email: string;
   display_name: string;
   roles: RoleRequest[];
+  // Migration 53 (Paul, 4 Dec 2026): every leader is a G-Squad member, so the invite links the
+  // new login to their member record. The screen always sends it; the database refuses the
+  // role without it.
+  person_id?: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -116,8 +120,11 @@ export function validateInvite(body: unknown): { ok: true; value: InviteRequest 
     roles.push({ role, unit_id, purpose_id });
   }
 
+  const person_id = b.person_id == null || b.person_id === '' ? null : String(b.person_id);
+  if (person_id && !UUID.test(person_id)) errors.push('Member record id is not valid');
+
   if (errors.length) return { ok: false, errors: [...new Set(errors)] };
-  return { ok: true, value: { email, display_name: name, roles } };
+  return { ok: true, value: person_id ? { email, display_name: name, roles, person_id } : { email, display_name: name, roles } };
 }
 
 // May a caller holding `callerRoles` give every role in `requested`? Mirrors the database rules

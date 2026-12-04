@@ -32,6 +32,7 @@ import {
 import { LoadingState } from '../../components/LoadingState';
 import { LINKERS, useLinkedPeople } from '../../data/linkedMember';
 import { LinkedMember } from './LinkedMember';
+import { MemberPicker, type PickedMember } from './MemberPicker';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
 
@@ -463,6 +464,8 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
     unit_id: '',
     purpose_id: '',
   });
+  // Migration 53: their member record, linked to the new login (every leader is a member).
+  const [member, setMember] = useState<PickedMember | null>(null);
 
   const invite = useMutation({
     mutationFn: async () => {
@@ -471,6 +474,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
           email: email.trim(),
           display_name: name.trim(),
           roles: [{ role: role.role, unit_id: role.unit_id || null, purpose_id: role.purpose_id || null }],
+          person_id: member?.id ?? null,
         },
       });
       if (error) {
@@ -483,6 +487,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
     onSuccess: () => {
       setEmail('');
       setName('');
+      setMember(null);
       qc.invalidateQueries({ queryKey: ['leaders'] });
       qc.invalidateQueries({ queryKey: ['pending_invitations'] });
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
@@ -494,7 +499,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
     invite.mutate();
   }
 
-  const ready = email.includes('@') && name.trim().length > 0 && roleReady(role);
+  const ready = email.includes('@') && name.trim().length > 0 && roleReady(role) && !!member;
 
   return (
     <Card title="Invite a leader">
@@ -514,6 +519,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
             onChange={(e) => setEmail(e.target.value)}
           />
           <RoleFields idPrefix="inv" offer={offer} value={role} onChange={setRole} ledTeams={ledTeams} />
+          <MemberPicker id="inv-member" value={member} onChange={setMember} />
         </div>
         <p className="type-caption" style={{ margin: 0 }}>
           {/* SECURITY REVIEW 41 C05: the Resident Pastor can no longer hold either (migration 42). */}

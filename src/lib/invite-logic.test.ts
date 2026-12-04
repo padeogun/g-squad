@@ -32,6 +32,13 @@ describe('validateInvite', () => {
     });
   });
 
+  it('carries the member record to link (migration 53), and checks its id', () => {
+    const P = '33333333-3333-4333-8333-333333333333';
+    const r = validateInvite({ email: 'a@b.org', display_name: 'A', roles: [{ role: 'unit_lead', unit_id: UNIT }], person_id: P });
+    expect(r.ok && r.value.person_id).toBe(P);
+    expect(validateInvite({ email: 'a@b.org', display_name: 'A', roles: [{ role: 'unit_lead', unit_id: UNIT }], person_id: 'x' }).ok).toBe(false);
+  });
+
   it('rejects bad email, missing name, unknown roles and too many roles', () => {
     expect(validateInvite({ email: 'nope', display_name: 'A', roles: [{ role: 'unit_lead', unit_id: UNIT }] }).ok).toBe(false);
     expect(validateInvite({ email: 'a@b.org', display_name: '', roles: [{ role: 'finance' }] }).ok).toBe(false);

@@ -6878,7 +6878,21 @@ select test.lives(format('insert into public.app_users (id, display_name) values
 select test.throws(format('insert into public.role_assignments (user_id, role, unit_id) values ((select id from public.app_users where display_name = %L), %L, %L)',
                           'No Member', 'deputy_unit_lead', test.id('A2')),
                    'M53: no leader role until the login is linked to a member record');
+reset role; select test.login('');
+insert into auth.users (id, email) values (gen_random_uuid(), 'invited@example.org');
+insert into test.ids select 'invited', id from auth.users where email = 'invited@example.org';
+insert into public.people (church_id, first_name, surname, date_joined) values (test.id('churchA'), 'Ivy', 'Invited', current_date - 20);
+insert into test.ids select 'p_ivy', id from public.people where first_name = 'Ivy';
+select test.login('ops'); set role authenticated;
+select test.lives(format('insert into public.app_users (id, display_name, person_id) values (%L, %L, %L)', test.id('invited'), 'Ivy', test.id('p_ivy')),
+                  'M53: the Operations Lead invites a leader linked to their member record');
+select test.lives(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)', test.id('invited'), 'deputy_unit_lead', test.id('A3')),
+                  'M53: ... and gives their role');
+select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_gone'), test.id('invited')),
+                   'M53: the Operations Lead still does not change an existing link');
 reset role;
+select test.ok(exists (select 1 from public.leader_notices where kind = 'member_linked' and subject_user = test.id('invited') and (detail->>'invited')::boolean),
+               'M53: the Resident Pastor is told who was invited and linked');
 select test.login('coord'); set role authenticated;
 select test.ok(not exists (select 1 from public.unlinked_leaders() where user_id = test.id('pastoral')), 'M53: a linked leader is not listed as unlinked');
 update public.church_settings set newsletter_live = false;

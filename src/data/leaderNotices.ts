@@ -7,7 +7,7 @@ export interface LeaderNotice {
   kind: string;
   subject_name: string | null;
   changed_by_name: string | null;
-  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; rows?: number } | null;
+  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number } | null;
   created_at: string;
   seen_at: string | null;
 }
@@ -19,6 +19,8 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
   const d = n.detail ?? {};
   switch (n.kind) {
     case 'member_linked':
+      if (d.invited)
+        return { tag: 'Member link', tone: 'neutral', text: `${who} was invited${by} and linked to the member record "${d.member ?? 'a member'}".` };
       return { tag: 'Member link', tone: 'neutral',
         text: `${who}'s login was linked to the member record "${d.member ?? 'a member'}"${d.previous_member ? ` (was "${d.previous_member}")` : ''}${by}.` };
     case 'member_unlinked':
