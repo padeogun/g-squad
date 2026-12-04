@@ -15,7 +15,8 @@ import { LoadingState } from '../../components/LoadingState';
 
 const { Card, Button, Chip, Notice } = TEC;
 
-export function ServingApprovalsCard() {
+// history: on the /attention page only the decided ones show (waiting ones are in the inbox).
+export function ServingApprovalsCard({ history = false }: { history?: boolean } = {}) {
   const me = useMe();
   const reader = hasRole(me.data, ...APPROVAL_READERS);
   const decider = hasRole(me.data, 'gsquad_coordinator');
@@ -24,11 +25,11 @@ export function ServingApprovalsCard() {
   if (!reader) return null;
 
   const rows = list.data ?? [];
-  const waiting = rows.filter((r) => r.state === 'waiting');
+  const waiting = history ? [] : rows.filter((r) => r.state === 'waiting');
   const decided = rows.filter((r) => r.state !== 'waiting');
 
   return (
-    <Card title="Serving approvals" action={waiting.length ? <Chip tone="warn">{waiting.length} waiting</Chip> : undefined}>
+    <Card title={history ? 'Serving approvals decided' : 'Serving approvals'} action={waiting.length ? <Chip tone="warn">{waiting.length} waiting</Chip> : undefined}>
       <p className="type-caption" style={{ margin: 0 }}>
         {decider
           ? 'You approve a member joining more teams than the church allows, or serving on another event at the same time as two others.'
@@ -37,7 +38,7 @@ export function ServingApprovalsCard() {
       {list.isPending && <LoadingState />}
       {list.error && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
       {decide.error && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
-      {list.data && waiting.length === 0 && <p style={{ margin: 0 }}>Nothing is waiting.</p>}
+      {list.data && !history && waiting.length === 0 && <p style={{ margin: 0 }}>Nothing is waiting.</p>}
       {waiting.length > 0 && (
         <ul className="app-approvals">
           {waiting.map((r) => (
@@ -71,7 +72,7 @@ export function ServingApprovalsCard() {
         </ul>
       )}
       {decided.length > 0 && (
-        <details>
+        <details open={history}>
           <summary className="type-caption">Decided in the last 90 days ({decided.length})</summary>
           <ul className="app-approvals">
             {decided.map((r) => (

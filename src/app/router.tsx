@@ -2,6 +2,7 @@
 // All routes. Everything except /sign-in and /e/<token> (newsletter links) sits behind RequireAuth and inside the AppShell.
 // Screens not yet built are generated from navigation.ts as ComingSoon pages.
 // -------------------------------------------------------------------------------------
+import { Attention } from '../pages/Attention';
 import { createBrowserRouter } from 'react-router-dom';
 import { RequireAuth } from '../auth/RequireAuth';
 import { AppShell } from './AppShell';
@@ -97,6 +98,8 @@ export const router = createBrowserRouter([
           { path: '/teci/invite', element: <KycInvite /> },
           // Migration 50: time off for leaders, with proxies.
           { path: '/absences', element: <Absences /> },
+          // Bounded cards (4 Dec 2026): the full "Needs your attention" list.
+          { path: '/attention', element: <Attention /> },
           // Migration 46: in-app feedback review (Ops Lead / Coordinator).
           { path: '/admin/feedback', element: <Feedback /> },
           ...PLACEHOLDER_ITEMS.map((i) => ({

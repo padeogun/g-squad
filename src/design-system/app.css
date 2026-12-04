@@ -896,3 +896,59 @@
 /* The compact values strip: as many columns as fit, never squeezing a value name. */
 .tec-values-compact { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-16) * 2 + var(--space-8))), 1fr)); }
 @media (max-width: 560px) { .tec-values-compact { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-16) * 2 + var(--space-8))), 1fr)); } }
+
+/* ---- Bounded dashboard cards (Paul, 4 Dec 2026) -------------------------------------------
+   Cards no longer grow with their lists: four rows, then "Showing 4 of N" and a link.
+   Everything sits on one 12-column grid. The six stat tiles use the same gap, so each tile
+   spans exactly two grid columns and every edge lines up down the page. */
+.app-grid12 { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-6); align-items: stretch; }
+.app-span-4 { grid-column: span 4; }
+.app-span-6 { grid-column: span 6; }
+.app-span-8 { grid-column: span 8; }
+.app-span-12 { grid-column: span 12; }
+.app-stats6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-6); padding: 0; }
+@media (max-width: 1100px) {
+  .app-span-4, .app-span-8 { grid-column: span 6; }
+  .app-stats6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .app-grid12 > * { grid-column: span 12; }
+  .app-stats6 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); }
+}
+.app-zone-label { margin: 0; color: var(--ink-muted); }
+
+/* A bounded card fills its grid cell, so cards side by side share one height; its footer
+   sits on the bottom edge whatever the rows above it. */
+.app-bounded { height: 100%; box-sizing: border-box; }
+.app-bounded-summary { margin: 0; }
+.app-bounded-rows, .app-inbox-rows { --app-row: calc(var(--space-16) - var(--space-2)); list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.app-bounded-rows.is-bounded, .app-inbox-rows.is-bounded { min-height: calc(var(--app-row) * 4); }
+.app-bounded-rows > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3); min-height: var(--app-row); padding: var(--space-2) 0; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+.app-bounded-foot { margin-top: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: var(--control-height); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+.app-bounded-foot a { display: inline-flex; align-items: center; min-height: var(--control-height); font-weight: 600; text-decoration: none; }
+.app-bounded-foot .is-ok { color: var(--ok); }
+.app-bounded-foot .is-danger { color: var(--danger); }
+
+/* "Needs your attention": four fixed columns on every row (kind, what, detail, buttons), so the
+   columns line up row to row. Widths are built from spacing tokens: 136, flexible, 200, 216. */
+.app-inbox-rows { --inbox-tag: calc(var(--space-16) * 2 + var(--space-2)); --inbox-meta: calc(var(--space-16) * 3 + var(--space-2)); --inbox-acts: calc(var(--space-16) * 3 + var(--space-6)); }
+.app-inbox-row { display: grid; grid-template-columns: var(--inbox-tag) minmax(0, 1fr) var(--inbox-meta) var(--inbox-acts); column-gap: var(--space-4); align-items: center; min-height: var(--app-row); padding: var(--space-1) 0; box-sizing: border-box; border-bottom: 1px solid var(--line); }
+.app-inbox-tag { min-width: 0; overflow: hidden; }
+.app-inbox-text { min-width: 0; font-weight: 500; }
+.app-inbox-meta { min-width: 0; }
+.is-bounded .app-inbox-text, .is-bounded .app-inbox-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-inbox-acts { display: flex; gap: var(--space-2); justify-content: flex-start; }
+.app-inbox-empty { display: flex; align-items: center; min-height: var(--app-row); color: var(--ink-muted); }
+@media (max-width: 760px) {
+  .app-inbox-row { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--space-1); padding: var(--space-2) 0; }
+  .app-inbox-meta, .app-inbox-acts { grid-column: 1 / -1; }
+  .is-bounded .app-inbox-text { white-space: normal; }
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .app-inbox-rows { --inbox-meta: calc(var(--space-16) * 2 + var(--space-2)); }
+}
+/* With nothing waiting, the whole attention area is one line. */
+.app-allclear { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); min-height: calc(var(--space-16) - var(--space-2)); padding: var(--space-2) var(--space-6); box-sizing: border-box; background: var(--surface-tint); border-radius: var(--radius-lg); }
+.app-allclear-icon { display: inline-flex; color: var(--ok); }
+.app-fold-summary { display: flex; align-items: center; min-height: var(--control-height); color: var(--link); font-weight: 600; cursor: pointer; }
+.app-fold-summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }

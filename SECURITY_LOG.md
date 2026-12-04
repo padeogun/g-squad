@@ -2163,3 +2163,30 @@ Nothing above Info. No database change.
 | V06 | Info | Handover leaves a short gap with no holder (sign-in email approvals wait; TECi Coordinator and Newsletter Editor cannot be given meanwhile). | Accept, or add a Resident Pastor-only one-step handover. | Accepted: a handover is end-then-give, done in a minute by the Resident Pastor. | — |
 
 **Checks:** `npm run db:test`: **1665 of 1665 checks pass**, and the sample-data check passes. `npm run check` passes (including the 5 new unit tests in `src/auth/oneHolder.test.ts`). Q09 ("a second Operations Lead books time off") is retired: the situation can no longer arise. C02 now uses a Resident Pastor + Operations Lead pair for "a switched-off account holding two senior roles stops go-live".
+
+## Security review 60 — Bounded dashboard cards and the "Needs your attention" inbox (front end, 4 Dec 2026)
+
+**Date:** 4 Dec 2026. **Scope:** branch `dashboard-bounded-cards`, front end only (no migration): new `src/data/attention.ts` (+ tests), `src/data/useAttention.ts`, `src/pages/dashboard/AttentionInbox.tsx`, `src/components/BoundedList.tsx`, `src/pages/Attention.tsx` and the `/attention` route; history modes in `AppointmentsCard`, `LeaderNoticesCard`, `ServingApprovalsCard`; the reworked `ChurchDashboard`, `Shortfalls`, `FairShare` and `app.css`. **Reviewer:** independent AI review agent. No source file changed by the reviewer.
+
+**Checked and found sound:**
+- **Buttons match the old cards, role by role.**
+  - Deletion: Approve/Decline only for the Operations Lead on another's waiting request; Withdraw for the asker; Finish only for the approver of an approved request (the same "decide, approve" call as before). The old confirmation texts are kept word for word.
+  - Sign-in email: Approve (same confirmation) and Decline for the Operations Lead who did not ask; Decline only for the Resident Pastor.
+  - Serving: Coordinator only. Time off: `can_decide` only. "Seen" writes the same columns as before.
+- **No wider reads.** The same hooks and selects as the old cards; row-level security still decides every row.
+- **No injection.** No `dangerouslySetInnerHTML`; row links come only from fixed paths in `leaderNoticeText` or `/absences`; text goes through React's escaping.
+- **Query cache.** The inbox and the history cards use keys of different lengths, so seen and unseen lists never mix; prefix invalidation refreshes both; sign-out clears the whole cache.
+- **ASHLIE.** No scores or rankings; tab counts are item counts.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| W01 | Info | The dashboard intro said "totals only", but the inbox names the leader, dates and proxy of time off this leader decides (already shown to them on Time off). | Update the wording. | Fixed: "totals only, plus the requests and notices that are yours to act on". | `ChurchDashboard.tsx` |
+| W02 | Info | `/attention` shows the deletion requests table; row-level security limits it to the Operations Lead, the Coordinator and the asker. | None. | Accepted. | `src/pages/Attention.tsx` |
+| W03 | Low | `/attention` had no role check: any signed-in leader could open it by address (the database still decided what they saw). | Gate it on the dashboard roles, or document it as open. | Fixed: the same roles as the Church Dashboard; others go Home. | `src/pages/Attention.tsx` |
+| W04 | Low | The footer's `role="status"` also held "Showing x of y", so it was re-announced on every tab change, and errors were polite, not alerts. | Plain count; a separate live region; `role="alert"` for errors. | Fixed. | `AttentionInbox.tsx` |
+| W05 | Low | Only the sign-in approval said what happened; other decisions made the row vanish silently. | Short confirmations. | Fixed: "Approved.", "Declined.", "Marked as seen.", "Time off approved." and so on. | `useAttention.ts` |
+| W06 | Low | The list was labelled "Items", and button labels carried the full deletion reason (up to 300 characters). | Name the list; use the subject's name in button labels. | Fixed: list "Needs your attention"; buttons read "Approve: Delete member, Sam K.". 1 unit test. | `attention.ts`, `AttentionInbox.tsx` |
+| W07 | Info | A proxy covering the Coordinator gets no serving buttons (both old and new code check the Coordinator role). | None (not a regression). | Accepted. | `attention.ts` |
+| W08 | Info | No ASHLIE scoring added. | None. | — | — |
+
+**Checks:** `npm run check` passes (322 unit tests, 10 for the inbox). `npm run db:test`: 1665 of 1665 checks pass (no database change).

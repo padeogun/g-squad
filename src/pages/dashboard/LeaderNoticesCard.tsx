@@ -17,19 +17,21 @@ import { leaderNoticeText, type LeaderNotice } from '../../data/leaderNotices';
 
 const { Card, Button, Notice, Chip } = TEC;
 
-export function LeaderNoticesCard() {
+// history: the /attention page lists those already seen (unseen ones are in the inbox).
+export function LeaderNoticesCard({ history = false }: { history?: boolean } = {}) {
   const me = useMe();
   const qc = useQueryClient();
   const reads = hasRole(me.data, 'resident_pastor', 'operations_lead');
-  const [showSeen, setShowSeen] = useState(false);
+  const [showSeen, setShowSeen] = useState(history);
   const notices = useQuery({
-    queryKey: ['leader-notices', showSeen],
+    queryKey: ['leader-notices', showSeen, history],
     enabled: reads,
     queryFn: async () => {
       let q = supabase.from('leader_notices')
         .select('id, kind, subject_name, changed_by_name, detail, created_at, seen_at')
         .order('created_at', { ascending: false }).limit(50);
-      if (!showSeen) q = q.is('seen_at', null);
+      if (history) q = q.not('seen_at', 'is', null);
+      else if (!showSeen) q = q.is('seen_at', null);
       const { data, error } = await q;
       if (error) throw error;
       return (data ?? []) as LeaderNotice[];
@@ -49,7 +51,7 @@ export function LeaderNoticesCard() {
   const list = notices.data ?? [];
   const unseen = list.filter((n) => !n.seen_at);
   return (
-    <Card title="Notices for you" action={unseen.length ? <Chip tone="warn">{unseen.length} new</Chip> : undefined}>
+    <Card title={history ? 'Notices already seen' : 'Notices for you'} action={unseen.length ? <Chip tone="warn">{unseen.length} new</Chip> : undefined}>
       <p className="type-caption" style={{ margin: 0 }}>
         Member-record links and attendance restore requests. Tick each one when you have seen it.
       </p>
@@ -77,6 +79,7 @@ export function LeaderNoticesCard() {
         </ul>
       )}
       {seen.isError && <Notice tone="danger">{friendlyError(seen.error)}</Notice>}
+      {!history && (
       <div className="tec-row" style={{ padding: 0 }}>
         {unseen.length > 1 && (
           <Button variant="secondary" disabled={seen.isPending} onClick={() => seen.mutate(unseen.map((n) => n.id))}>
@@ -87,6 +90,7 @@ export function LeaderNoticesCard() {
           {showSeen ? 'Show only new' : 'Show seen too'}
         </Button>
       </div>
+      )}
     </Card>
   );
 }

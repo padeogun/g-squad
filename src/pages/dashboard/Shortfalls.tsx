@@ -11,6 +11,7 @@ import { STATUS_LABEL, useShortfalls } from '../../data/projects';
 import { CAPACITY_ROLES } from '../../data/dashboards';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { BoundedList } from '../../components/BoundedList';
 
 const { Card, Notice, Chip } = TEC;
 
@@ -24,19 +25,25 @@ export function ShortfallsCard({ unitId = null, enabled = true }: { unitId?: str
   // not the capacity calendar; security review 16).
   const seesCalendar = hasRole(me.data, ...CAPACITY_ROLES);
   return (
-    <Card title="Volunteer shortfalls" action={seesCalendar ? <Link to="/capacity">Capacity calendar</Link> : undefined}>
+    <Card className="app-bounded" title="Volunteer shortfalls" action={list.data?.length ? <Chip tone="warn">{`${list.data.length} short`}</Chip> : undefined}>
       {list.isPending && <LoadingState />}
       {list.error && <Notice tone="danger">{friendlyError(list.error)}</Notice>}
       {list.data && list.data.length === 0 && (
         <p style={{ margin: 0 }}>{unitId ? 'No coming project is short of volunteers from this team.' : 'No coming project is short of volunteers.'}</p>
       )}
+      {/* Four rows at most (bounded cards, 4 Dec 2026); the rest are on the capacity calendar. */}
       {list.data && list.data.length > 0 && (
-        <ul className="app-candidates">
-          {list.data.map((s) => {
+        <BoundedList
+          label="Projects short of volunteers"
+          items={list.data}
+          keyOf={(s) => `${s.project_id}-${s.unit_id}-${s.month}`}
+          to={seesCalendar ? '/capacity' : undefined}
+          linkLabel="Capacity calendar"
+          render={(s) => {
             const short = Math.max(1, Math.ceil(s.slots_needed - Math.max(0, Number(s.spare))));
             const to = s.is_sunday_service ? (s.grid_id ? `/sundays/${s.grid_id}` : '/sundays') : `/projects/${s.project_id}`;
             return (
-              <li key={`${s.project_id}-${s.unit_id}-${s.month}`}>
+              <>
                 <span>
                   <Link to={to}>{s.project_name}</Link>
                   <span className="type-caption">
@@ -46,10 +53,10 @@ export function ShortfallsCard({ unitId = null, enabled = true }: { unitId?: str
                   </span>
                 </span>
                 <Chip tone="danger">{`Short by ${short}`}</Chip>
-              </li>
+              </>
             );
-          })}
-        </ul>
+          }}
+        />
       )}
     </Card>
   );

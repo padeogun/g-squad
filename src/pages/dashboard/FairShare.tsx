@@ -10,7 +10,7 @@
 // slot, Sundays off, leadership roles) are shown to all and changed by the Operations Lead or
 // G-Squad Coordinator; the database decides who may change what (church_settings_guard).
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -19,6 +19,7 @@ import { bandWidth, HOUR_BANDS, LEADER_CARE_ROLES, SERVING_RULES, servingRulesPa
 import { useSettings } from '../../data/newsletter';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { BoundedList } from '../../components/BoundedList';
 
 const { Card, Notice, StatTile, Button, TextField } = TEC;
 
@@ -30,7 +31,7 @@ export function FairShareCard({ month }: { month: string }) {
   const f = fair.data;
 
   return (
-    <Card title="Fair share this month">
+    <Card className="app-bounded" title="Fair share this month">
       <p className="type-caption" style={{ margin: 0 }}>
         Counts only. All serving counts: Sundays, events, outreach and team activities.
       </p>
@@ -70,9 +71,13 @@ export function FairShareCard({ month }: { month: string }) {
       {careForLeaders && leaders.data && leaders.data.length > 0 && (
         <div>
           <h3 className="app-issue-h">Leaders to check on</h3>
-          <ul className="app-candidates">
-            {leaders.data.map((l) => (
-              <li key={l.user_id}>
+          {/* Four leaders at most (bounded cards); "Show all" opens the rest on request. */}
+          <BoundedList
+            label="Leaders to check on"
+            items={leaders.data}
+            keyOf={(l) => l.user_id}
+            render={(l) => (
+              <>
                 <strong>{l.display_name}</strong>
                 <span className="type-caption">
                   {l.team_roles} team lead or deputy role{l.team_roles === 1 ? '' : 's'}, {l.live_projects} live project{l.live_projects === 1 ? '' : 's'}
@@ -80,9 +85,9 @@ export function FairShareCard({ month }: { month: string }) {
                   , {l.committee_seats} planning committee{l.committee_seats === 1 ? '' : 's'}
                   {l.committees_over && !l.roles_over ? ' (committees over the limit)' : ''}
                 </span>
-              </li>
-            ))}
-          </ul>
+              </>
+            )}
+          />
         </div>
       )}
       {leaders.error && <Notice tone="danger">{friendlyError(leaders.error)}</Notice>}
@@ -94,7 +99,7 @@ export function FairShareCard({ month }: { month: string }) {
 // SECURITY REVIEW 20 (F03): checked before saving (servingRulesPatch) and only changed values
 // are sent. The Resident Pastor and others see the rules read-only; the database refuses
 // changes from anyone but the Operations Lead or G-Squad Coordinator (church_settings_guard).
-export function ServingRulesCard() {
+export function ServingRulesCard({ folded = false }: { folded?: boolean } = {}) {
   const me = useMe();
   const qc = useQueryClient();
   const settings = useSettings();
@@ -145,6 +150,8 @@ export function ServingRulesCard() {
         {` Serving on more than ${current.projects_before_approval} event${current.projects_before_approval === 1 ? '' : 's'} at the same time needs the G-Squad Coordinator's approval.`}
         {canEdit && ' Change the hours at the start of a month: places already booked keep their hours.'}
       </p>
+      {/* Bounded cards (4 Dec 2026): on the dashboard the figures fold behind one line. */}
+      <Fold folded={folded} summary={canEdit ? 'Show and change the rules' : 'Show the rules'}>
       <form onSubmit={submit} noValidate>
         <div className="tec-fields" style={{ padding: 0 }}>
           {SERVING_RULES.map((r) => (
@@ -174,6 +181,18 @@ export function ServingRulesCard() {
           </div>
         )}
       </form>
+      </Fold>
     </Card>
+  );
+}
+
+// Wraps the rules form in a <details> on the dashboard; elsewhere it shows as it was.
+function Fold({ folded, summary, children }: { folded: boolean; summary: string; children: ReactNode }) {
+  if (!folded) return <>{children}</>;
+  return (
+    <details>
+      <summary className="app-fold-summary">{summary}</summary>
+      {children}
+    </details>
   );
 }
