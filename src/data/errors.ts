@@ -18,6 +18,11 @@ export function friendlyError(err: unknown): string {
     // Our guards explain themselves ("Only the Resident Pastor can ..."); RLS does not.
     return /row-level security/i.test(msg) || !msg ? "You don't have permission to do that." : msg;
   }
+  // Migration 56 (review 59 V01): if two people are given the Coordinator or Operations Lead
+  // role at the same moment, the database's unique index refuses the second one with 23505.
+  // Say what the rule is, not "that name is in use".
+  if (e.code === '23505' && /role_assignments_one_(coordinator|ops_lead)/.test(msg))
+    return 'Someone already holds that role. Only one person can hold it at a time, so end their role first.';
   // 23505 = unique violation, e.g. two units with the same name.
   if (e.code === '23505') return 'That name is already in use. Choose a different one.';
   // 23503 = foreign key: something still uses this record.

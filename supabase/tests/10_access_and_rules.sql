@@ -30,6 +30,13 @@ begin
   end;
   insert into test.results (name, ok, detail) values (name, false, 'no error raised');
 end $$;
+-- The error a statement raises ('' if it runs). Defined here as well, as migration 56's checks
+-- use it before the migration 42 section (which re-creates it unchanged).
+create function test.err(stmt text) returns text language plpgsql as $$
+begin
+  execute stmt; return '';
+exception when others then return sqlerrm;
+end $$;
 -- Passes when the statement runs without error.
 create function test.lives(stmt text, name text) returns void language plpgsql as $$
 begin
@@ -1230,6 +1237,12 @@ select test.lives(format('insert into public.role_assignments (user_id, role, pu
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
                    'U01: the Coordinator cannot give the Operations Lead role');
 reset role; select test.login('rp'); set role authenticated;
+select test.ok(test.err(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'))
+               like 'There is already an Operations Lead%', 'M56: not while there is already an Operations Lead');
+-- Handing over: the current holder's role ends first (test set-up, as the system).
+reset role; select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ops') and role = 'operations_lead';
+select test.login('rp'); set role authenticated;
 select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
                   'U01: the Resident Pastor gives the Operations Lead role');
 reset role; select test.login('coord'); set role authenticated;
@@ -1240,6 +1253,9 @@ select test.throws(format('delete from public.role_assignments where user_id = %
 reset role; select test.login('rp'); set role authenticated;
 select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('newlead'), 'operations_lead'),
                   'U01: the Resident Pastor removes it');
+reset role; select test.login('');
+update public.role_assignments set is_active = true where user_id = test.id('ops') and role = 'operations_lead';
+select test.login('rp'); set role authenticated;
 reset role; select test.login('coord'); set role authenticated;
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'resident_pastor'),
                    'M18: Coordinator cannot give the Resident Pastor role');
@@ -1699,7 +1715,8 @@ begin
   values (test.id('churchA'), test.id('finance'), 'resident_pastor', false);
   insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('oldrp'), 'resident_pastor');
   update public.app_users set is_active = false where id = test.id('oldrp');
-  insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('coord2'), 'gsquad_coordinator');
+  -- Migration 56: one Coordinator only, so the second senior account is a Pastoral Lead.
+  insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('coord2'), 'pastoral_lead');
   insert into public.checkin_flags (church_id, person_id, source, raised_by) values (test.id('churchA'), test.id('p1'), 'manual', test.id('ops'))
   returning id into v;
   insert into test.ids values ('flag1', v);
@@ -1715,7 +1732,7 @@ select test.throws(format('delete from public.app_users where id = %L', test.id(
                    'P03: Coordinator cannot delete the Resident Pastor''s account');
 select test.throws(format('update public.role_assignments set user_id = %L where user_id = %L and role = %L', test.id('teci'), test.id('rp'), 'resident_pastor'),
                    'P03: Coordinator cannot move the Resident Pastor role row to someone else');
-select test.throws(format('update public.role_assignments set role = %L where user_id = %L and role = %L', 'resident_pastor', test.id('coord2'), 'gsquad_coordinator'),
+select test.throws(format('update public.role_assignments set role = %L where user_id = %L and role = %L', 'resident_pastor', test.id('coord2'), 'pastoral_lead'),
                    'P03: Coordinator cannot turn another senior role into the Resident Pastor role');
 -- What stays outside the Coordinator's access.
 select test.ok((select count(*) from public.audit_log) = 0, 'P03: Coordinator still cannot read the audit log');
@@ -1738,20 +1755,29 @@ select test.ok(count(*) = 0, 'P03: Operations Lead still cannot re-open or close
 with u as (update public.teci_stages set description = 'Ops' where stage_no = 1 returning 1)
 select test.ok(count(*) = 0, 'P03: Operations Lead still cannot edit TECi stages') from u;
 select test.throws(format('update public.app_users set is_active = false where id = %L', test.id('coord2')),
-                   'P03: Operations Lead still cannot switch off a Coordinator''s account');
+                   'P03: Operations Lead still cannot switch off a senior leader''s account');
 reset role;
 select test.login('pastoral'); set role authenticated;
 with u as (update public.checkin_flags set status = 'open' where id = test.id('flag1') returning 1)
 select test.ok(count(*) = 1, 'P03: Pastoral Lead still re-opens and closes check-in flags') from u;
 reset role;
 
--- Two Coordinators: one can switch the other off (accepted by the decision), neither can touch
--- the Resident Pastor, and the Resident Pastor can always put things right.
-select test.login('coord2'); set role authenticated;
+-- Migration 56: only one G-Squad Coordinator and one Operations Lead at a time.
+select test.login('rp'); set role authenticated;
+select test.ok(test.err(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('coord2'), 'gsquad_coordinator'))
+               like 'There is already a G-Squad Coordinator%', 'M56: a second G-Squad Coordinator cannot be appointed');
+reset role; select test.login('');
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'gsquad_coordinator')$q$,
+                               test.id('churchA'), test.id('coord2'))) like 'There is already a G-Squad Coordinator%',
+               'M56: ... not even by a system change');
+-- Review 59 V05: moving another church's holder row in is refused too.
+select test.ok(test.err(format($q$update public.role_assignments set church_id = %L where church_id = %L and role = 'operations_lead' and is_active$q$,
+                               test.id('churchA'), test.id('churchB'))) like 'There is already an Operations Lead%',
+               'M56: ... nor by moving an Operations Lead row in from another church');
+-- The Resident Pastor can always switch the Coordinator off and on again.
+select test.login('rp'); set role authenticated;
 select test.lives(format('update public.app_users set is_active = false where id = %L', test.id('coord')),
-                  'P03: a Coordinator can switch off another Coordinator''s account');
-select test.throws(format('update public.app_users set is_active = false where id = %L', test.id('rp')),
-                   'P03: ... but not the Resident Pastor''s');
+                  'P03: the Resident Pastor switches off the Coordinator''s account');
 reset role;
 select test.login('coord'); set role authenticated;
 select test.throws(format('select * from public.get_pastoral_notes(%L)', test.id('p1')),
@@ -1763,7 +1789,7 @@ select test.login('rp'); set role authenticated;
 select test.lives(format('update public.app_users set is_active = true where id = %L', test.id('coord')),
                   'P03: the Resident Pastor switches the Coordinator back on');
 select test.lives(format('delete from public.role_assignments where user_id = %L', test.id('coord2')),
-                  'P03: ... and removes the other Coordinator''s role');
+                  'P03: ... and removes the other senior role');
 reset role;
 
 -- =====================================================================================
@@ -2198,7 +2224,9 @@ select test.throws(format('insert into public.role_assignments (user_id, role, u
                    'M22: the Team Lead is not also the Deputy of the same team');
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('pastoral'), 'gsquad_coordinator'),
                    'M22: the G-Squad Coordinator function needs a Purpose Head or the Resident Pastor');
-reset role; select test.login('rp'); set role authenticated;
+reset role; select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('ops') and role = 'operations_lead';
+select test.login('rp'); set role authenticated;
 select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('ph'), 'operations_lead'),
                   'M22: a Purpose Head can be given the Operations Lead function (by the Resident Pastor, migration 55)');
 reset role; select test.login('coord'); set role authenticated;
@@ -2207,6 +2235,9 @@ select test.throws(format('delete from public.role_assignments where user_id = %
 reset role; select test.login('rp'); set role authenticated;
 select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('ph'), 'operations_lead'),
                   'M22: the function can be removed first');
+reset role; select test.login('');
+update public.role_assignments set is_active = true where user_id = test.id('ops') and role = 'operations_lead';
+select test.login('rp'); set role authenticated;
 reset role; select test.login('coord'); set role authenticated;
 reset role;
 
@@ -5774,7 +5805,7 @@ update public.app_users set is_active = true where id = test.id('editor');
 
 -- ---------- 41/42. late approvals held; senior roles never combined (2 Dec 2026) ---------
 -- The error a statement raises ('' if it runs).
-create function test.err(stmt text) returns text language plpgsql as $$
+create or replace function test.err(stmt text) returns text language plpgsql as $$
 begin
   execute stmt; return '';
 exception when others then return sqlerrm;
@@ -5833,6 +5864,8 @@ select test.ok(test.err(format($q$insert into public.role_assignments (church_id
                                test.id('churchA'), test.id('ops'))) like 'Nobody holds two of%',
                'M42: ... nor can a system change combine them');
 -- An account that held two before migration 42 keeps them (made here by switching the check off).
+-- (Migration 56: one Coordinator at a time, so the current one's role is paused around this.)
+update public.role_assignments set is_active = false where user_id = test.id('coord') and role = 'gsquad_coordinator';
 alter table public.role_assignments disable trigger b_senior_roles_not_combined;
 insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ops'), 'gsquad_coordinator');
 alter table public.role_assignments enable trigger b_senior_roles_not_combined;
@@ -5844,7 +5877,8 @@ select test.login('ul_a'); set role authenticated;
 select test.ok((select count(*) from public.combined_senior_roles()) = 0, 'M42: ... to inviters only');
 reset role;
 -- Go-live waits until nobody holds two (sample people are not loaded in this test database).
-select test.login('coord'); set role authenticated;
+-- (Asked as the Coordinator holding two, as the Coordinator's role is paused above.)
+select test.login('ops'); set role authenticated;
 select test.ok(test.err($q$update public.church_settings set newsletter_live = true$q$) like 'Someone still holds two%',
                'M41: sending to members cannot be switched on while someone holds two senior roles');
 reset role;
@@ -5854,6 +5888,7 @@ select test.lives(format($q$update public.role_assignments set is_active = false
                   'M42: one of the two can be ended');
 select test.ok(test.err(format($q$update public.role_assignments set is_active = true where user_id = %L and role = 'gsquad_coordinator'$q$, test.id('ops')))
                like 'Nobody holds two of%', 'M42: ... and cannot be switched back on');
+update public.role_assignments set is_active = true where user_id = test.id('coord') and role = 'gsquad_coordinator';
 select test.login('coord'); set role authenticated;
 select test.lives($q$update public.church_settings set newsletter_live = true$q$,
                   'M41: once nobody holds two, the Coordinator can switch on sending to members');
@@ -5874,8 +5909,9 @@ select test.ok(test.err(format($q$update public.role_assignments set user_id = %
 select test.ok((select count(*) from public.role_assignments where user_id = test.id('coord') and role = 'gsquad_coordinator' and is_active) = 1,
                'C01: ... and the Coordinator keeps the role');
 -- SECURITY REVIEW 41 C02: a switched-off account still holding two stops go-live too.
+-- (Migration 56: one Coordinator at a time, so the pair here is Resident Pastor + Operations Lead.)
 alter table public.role_assignments disable trigger b_senior_roles_not_combined;
-update public.role_assignments set is_active = true where user_id = test.id('ops') and role = 'gsquad_coordinator';
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ops'), 'resident_pastor');
 alter table public.role_assignments enable trigger b_senior_roles_not_combined;
 update public.app_users set is_active = false where id = test.id('ops');
 select test.login('coord'); set role authenticated;
@@ -5883,7 +5919,7 @@ select test.ok(test.err($q$update public.church_settings set newsletter_live = t
                'C02: go-live waits for a switched-off account holding two senior roles');
 reset role;
 select test.login('');
-update public.role_assignments set is_active = false where user_id = test.id('ops') and role = 'gsquad_coordinator';
+delete from public.role_assignments where user_id = test.id('ops') and role = 'resident_pastor';
 update public.app_users set is_active = true where id = test.id('ops');
 -- SECURITY REVIEW 41 C03: a held issue is not released by moving the send hour later.
 update public.newsletter_issues set status = 'approved', send_on = current_date - 1, send_now_at = null,
@@ -6748,17 +6784,15 @@ delete from public.role_assignments where user_id = test.id('old_rp') and role =
 update public.absences set status = 'cancelled' where user_id = test.id('pastoral') and status = 'pending';
 insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role)
 values (test.id('churchA'), test.id('rp'), app.london_today(), app.london_today() + 1, test.id('pastoral'), 'approved', 'none');
-insert into public.role_assignments (church_id, user_id, role, purpose_id) values (test.id('churchA'), test.id('ph'), 'operations_lead', null)
-on conflict do nothing;
-select test.login('ph'); set role authenticated;
-select test.lives(format('select public.request_absence(app.london_today() + 30, app.london_today() + 31, %L)', test.id('coord')),
-                  'Q09: a second Operations Lead books time off');
-reset role; select test.login('ops'); set role authenticated;
-select test.throws(format('select public.decide_absence((select id from public.absences where user_id = %L and status = %L), true)', test.id('ph'), 'pending'),
-                   'Q09: the Deputy does not decide another Operations Lead''s time off');
-reset role; select test.login('');
-update public.absences set status = 'cancelled' where user_id in (test.id('ph'), test.id('rp')) and status in ('pending', 'approved') and starts_on >= app.london_today();
-delete from public.role_assignments where user_id = test.id('ph') and role = 'operations_lead';
+-- (Q09, "a second Operations Lead", is retired: migration 56 allows only one at a time.)
+select test.ok(test.err($q$insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ph'), 'operations_lead')$q$)
+               like 'There is already an Operations Lead%', 'M56: a second Operations Lead cannot be added, even by a system change');
+-- Review 59: the database index holds even if the trigger is switched off (two grants at once).
+alter table public.role_assignments disable trigger z1_one_holder_roles;
+select test.ok(test.error_of($q$insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ph'), 'operations_lead')$q$)
+               like '%role_assignments_one_ops_lead%', 'M56: the unique index refuses a second Operations Lead on its own');
+alter table public.role_assignments enable trigger z1_one_holder_roles;
+update public.absences set status = 'cancelled' where user_id = test.id('rp') and status = 'approved' and starts_on >= app.london_today();
 
 -- Tidy up for the checks below.
 delete from public.role_assignments where user_id = test.id('coord') and role = 'purpose_head' and purpose_id = test.id('PM');

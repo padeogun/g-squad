@@ -88,6 +88,13 @@ export function clashesWithHeld(held: AppRole[], role: AppRole): boolean {
   return NOT_COMBINED.includes(role) && held.some((h) => h !== role && NOT_COMBINED.includes(h));
 }
 
+// Migration 56 (Paul, 4 Dec 2026): one G-Squad Coordinator and one Operations Lead per church
+// at a time. The database refuses a second; the screens don't offer a role someone else holds.
+export const ONE_HOLDER: AppRole[] = ['gsquad_coordinator', 'operations_lead'];
+export function heldBySomeoneElse(active: { user_id: string; role: AppRole }[], userId: string, role: AppRole): boolean {
+  return ONE_HOLDER.includes(role) && active.some((a) => a.role === role && a.user_id !== userId);
+}
+
 // Roles that may read faith fields (the database checks this, plus "the person's Team Lead or Deputy").
 export const FAITH_READERS: AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'teci_coordinator'];
 // Roles that may invite leaders (decision of 23 Oct 2026; migration 13).

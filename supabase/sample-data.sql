@@ -982,6 +982,12 @@ begin
                and exists (select 1 from public.role_assignments ra
                            where ra.user_id = v_user and ra.is_active and ra.role::text <> x.r
                              and ra.role in ('resident_pastor', 'gsquad_coordinator', 'operations_lead')))
+      -- Migration 56: one Coordinator and one Operations Lead per church. If someone else holds
+      -- it, skip it (the database would refuse it and stop the whole load); the notice says so.
+      and not (x.r in ('gsquad_coordinator', 'operations_lead')
+               and exists (select 1 from public.role_assignments ra
+                           where ra.church_id = v_church and ra.role::text = x.r and ra.is_active
+                             and ra.user_id <> v_user))
   ), given as (
     insert into public.role_assignments (church_id, user_id, role, purpose_id, unit_id)
     select v_church, v_user, w.role, w.purpose_id, w.unit_id
@@ -1003,6 +1009,11 @@ begin
   select count(*) into v_given from logged;
   raise notice 'Gave the test sign-in % leader role(s)%', v_given,
     case when v_give_rp then ', including Resident Pastor' else ' (not Resident Pastor)' end;
+  if exists (select 1 from public.role_assignments ra
+             where ra.church_id = v_church and ra.is_active and ra.user_id <> v_user
+               and ra.role::text = any (v_roles) and ra.role in ('gsquad_coordinator', 'operations_lead')) then
+    raise notice 'Someone else already holds the G-Squad Coordinator or Operations Lead role (one at a time), so it was not given';
+  end if;
   if v_unit is null then
     raise notice 'Every sample team already has a Team Lead, so the Team Lead role was not given';
   end if;
