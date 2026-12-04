@@ -41,6 +41,36 @@ declare
   v_kept int;
   v_ended int;
 begin
+  -- Areas added on 4 Dec 2026 (sample-data.sql section 25a).
+  -- KYC invitations protect their project from deletion ("on delete restrict"), so a single
+  -- invitation a tester sent from a sample event used to stop the whole removal. Invitations
+  -- on sample projects, and any to a sample (.example) address, go first.
+  delete from public.kyc_invitations k using public.projects p
+   where k.project_id = p.id and p.church_id = v_church and p.description like 'Sample data%';
+  delete from public.kyc_invitations where church_id = v_church and invitee_email like '%@g-squad.example';
+  -- Requests to delete a sample member (the request names the person; no foreign key).
+  delete from public.deletion_requests d using public.people p
+   where d.kind = 'member' and d.person_id = p.id and p.church_id = v_church and p.email like '%@g-squad.example';
+  delete from public.app_feedback where church_id = v_church and body like '%(sample)';
+  delete from public.service_templates where church_id = v_church and name like '%(sample)';
+  -- Church-wide rows the load made, found by their audit rows, and only while no leader has
+  -- changed them in the app (the app's changes set updated_by / recorded_by): a changed row
+  -- may now hold real figures, so it is kept and counted below for a person to check.
+  delete from public.service_attendance a
+   where a.church_id = v_church and a.updated_by is null
+     and exists (select 1 from public.audit_log l where l.action = 'sample_data_row'
+                 and l.table_name = 'service_attendance' and l.record_id = a.id);
+  delete from public.service_timings t
+   where t.church_id = v_church and t.recorded_by is null
+     and exists (select 1 from public.audit_log l where l.action = 'sample_data_row'
+                 and l.table_name = 'service_timings' and l.record_id = t.id);
+  -- A report section goes back to having no team, if it still has the team the load gave it.
+  update public.service_report_sections s set unit_id = null
+   where s.church_id = v_church
+     and exists (select 1 from public.audit_log l where l.action = 'sample_data_link'
+                 and l.table_name = 'service_report_sections' and l.record_id = s.id
+                 and (l.detail->>'unit_id')::uuid = s.unit_id);
+
   -- Sample projects and people first: their serving, requests, memberships, grids, holidays,
   -- one-to-ones and recognitions go with them ("on delete cascade").
   -- The sample newsletter issue goes before its project (an issue protects its project from
@@ -182,4 +212,6 @@ select (select count(*) from public.people where email like '%@g-squad.example')
        -- Migration 37: programmes and programme reports on real teams (checked before go-live).
        (select count(*) from public.unit_programmes) + (select count(*) from public.programme_reports) as other_programmes_to_check,
        -- Migration 38: goals that are not sample goals (checked before go-live).
-       (select count(*) from public.goals) as other_goals_to_check;
+       (select count(*) from public.goals) as other_goals_to_check,
+       -- 4 Dec 2026: weekly figures and service times left (typed in, or loaded then changed).
+       (select count(*) from public.service_attendance) + (select count(*) from public.service_timings) as other_service_figures_to_check;

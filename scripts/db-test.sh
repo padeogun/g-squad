@@ -253,6 +253,20 @@ expect "stage history and pathway in the sample" "$(sq "select (select count(*) 
 expect "one input received" "$(sq "select count(*) from public.project_inputs where status = 'received' and received_at is not null")" 1
 expect "approval requests logged" "$(sq "select count(*) from public.audit_log where action = 'serving_approval_requested'")" 2
 expect "serving approvals waiting" "$(sq "select (select count(*) from public.unit_memberships where status = 'pending_approval') || ',' || (select count(*) from public.assignments where status = 'pending_approval')")" "1,1"
+# 4 Dec 2026 (section 25a): the areas from migrations 43-58. Eight Sundays x six sections of
+# figures, eight service times, three report sections linked to sample teams, a template with
+# four parts, a KYC session with three invitations (none pending), three pieces of feedback, a
+# member deletion request and two newsletter helpers. Church-wide rows each have an audit row.
+expect "newer areas in the sample" "$(sq "select (select count(*) from public.service_attendance) = 48
+  and (select count(*) from public.service_timings) = 8
+  and (select count(*) from public.service_report_sections where unit_id is not null) = 3
+  and (select count(*) from public.service_template_segments) = 4
+  and (select count(*) from public.kyc_invitations) = 3 and not exists (select 1 from public.kyc_invitations where status = 'pending')
+  and (select count(*) from public.app_feedback) = 3
+  and (select count(*) from public.deletion_requests where status = 'pending') = 1
+  and (select count(*) from public.newsletter_team) = 2
+  and (select count(*) from public.audit_log where action = 'sample_data_row') = 56
+  and (select count(*) from public.audit_log where action = 'sample_data_link') = 3")" t
 
 # Someone not in the sample (as a tester would type in), serving in a sample role. A run of show
 # of theirs also names a sample person as leading a part (kept as text when the person goes).
@@ -307,6 +321,19 @@ sq "
   select t.church_id, t.id, c.id from public.goals t, public.goals c
   where t.statement = 'A tester''s team goal' and c.statement like '%(sample)' and c.unit_id is null
     and c.focus_area = 'discipleship' and c.goal_year = t.goal_year;" > /dev/null
+# 4 Dec 2026: a tester's KYC invitation from the sample session (it used to stop removal: an
+# invitation protects its project), a sample figure a tester corrected in the app (kept), and a
+# figure typed in for another Sunday (kept), and a report section a tester re-linked (kept).
+sq "
+  insert into public.kyc_invitations (church_id, project_id, invitee_name, invitee_email, channels, created_by)
+  select church_id, id, 'Typed In', 'typed.in@example.org', array['email'], '00000000-0000-0000-0000-00000000aa01'
+  from public.projects where name = 'Know Your Church' and description like 'Sample data%';
+  update public.service_attendance set males = males + 1, updated_by = '00000000-0000-0000-0000-00000000aa01'
+  where id = (select id from public.service_attendance where section = 'service_experience' order by service_date limit 1);
+  insert into public.service_attendance (church_id, service_date, section, males, females)
+  select id, date '2025-01-05', 'assimilation', 1, 1 from public.churches where slug = 'tec-manchester';
+  update public.service_report_sections set unit_id = (select id from public.units where name = 'Hospitality')
+  where section = 'new_believers';" > /dev/null
 notices_before_remove=$(sq "select count(*) from public.leadership_notices")
 srun "$work/remove.sql"
 expect "sample people left" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
@@ -326,6 +353,13 @@ expect "sample programmes, reports, milestones and goals left" "$(sq "select (se
   + (select count(*) from public.programme_reports) + (select count(*) from public.project_milestones)
   + (select count(*) from public.goals where statement like '%(sample)') + (select count(*) from public.project_goals)")" 0
 expect "no notices from removing sample data" "$(sq "select count(*) from public.leadership_notices")" "$notices_before_remove"
+expect "newer sample areas gone, tester's figures and links kept" "$(sq "select (select count(*) from public.kyc_invitations)
+  || ',' || (select count(*) from public.app_feedback) || ',' || (select count(*) from public.deletion_requests)
+  || ',' || (select count(*) from public.newsletter_team) || ',' || (select count(*) from public.service_templates)
+  || ',' || (select count(*) from public.service_timings) || ',' || (select count(*) from public.service_attendance)
+  || ',' || (select string_agg(s.section::text || ':' || coalesce(u.name, '-'), ' ' order by s.sort_order)
+             from public.service_report_sections s left join public.units u on u.id = s.unit_id)")" \
+  "0,0,0,0,0,0,2,service_experience:- junior_church:- teenz_nation:- communications:- assimilation:- new_believers:Hospitality"
 expect "a tester's team goal kept, unlinked" "$(sq "select count(*) from public.goals g where g.statement = 'A tester''s team goal'
   and not exists (select 1 from public.goal_supports s where s.team_goal_id = g.id)")" 1
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
