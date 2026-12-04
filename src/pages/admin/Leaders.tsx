@@ -35,6 +35,7 @@ import { LinkedMember } from './LinkedMember';
 import { MemberPicker, type PickedMember } from './MemberPicker';
 import { LeaderDetailsForm } from './LeaderDetailsForm';
 import { AskToDelete, DeletionRequests } from './DeletionRequests';
+import { SigninRequests } from './SigninRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
@@ -422,6 +423,7 @@ export function Leaders() {
       )}
 
       <DeletionRequests />
+      <SigninRequests />
     </>
   );
 }

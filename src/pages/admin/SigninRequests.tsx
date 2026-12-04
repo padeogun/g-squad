@@ -1,0 +1,63 @@
+// -------------------------------------------------------------------------------------
+// Sign-in email changes waiting for the Resident Pastor (migration 54, review 57 T01). The
+// G-Squad Coordinator asks; the Resident Pastor approves, which sends the confirmation link
+// to the new address (and tells the current one) through the leader-account Edge Function.
+// The new address itself is never shown in the app. Empty for everyone else.
+// -------------------------------------------------------------------------------------
+import { TEC } from '../../design-system';
+import { friendlyError } from '../../data/errors';
+import { hasRole, useMe } from '../../auth/useMe';
+import { byId, useLeaders } from '../../data/reference';
+import { useSigninDecision, useSigninRequests } from '../../data/leaderAccount';
+
+const { Card, Notice, Button, DataTable } = TEC;
+
+export function SigninRequests() {
+  const me = useMe();
+  const list = useSigninRequests();
+  const leaders = byId(useLeaders().data);
+  const { approve, decline } = useSigninDecision();
+  const isRp = hasRole(me.data, 'resident_pastor');
+  const waiting = (list.data ?? []).filter((r) => r.status === 'pending');
+  if (waiting.length === 0) return null;
+  const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
+
+  return (
+    <Card title="Sign-in email changes">
+      <p className="type-caption" style={{ margin: 0 }}>
+        Asked for by the G-Squad Coordinator. Approving emails a confirmation link to the new address and tells the
+        current one; the change happens only when the new address confirms.
+      </p>
+      <DataTable
+        columns={[
+          { key: 'who', label: 'Leader' },
+          { key: 'asked', label: 'Asked by' },
+          { key: 'act', label: '' },
+        ]}
+        rows={waiting.map((r) => ({
+          id: r.id,
+          who: name(r.user_id),
+          asked: name(r.requested_by),
+          act: isRp ? (
+            <div className="tec-row" style={{ padding: 0 }}>
+              <Button size="sm" disabled={approve.isPending}
+                onClick={() => {
+                  if (window.confirm(`Approve changing ${name(r.user_id)}'s sign-in email? Only approve if you know they asked for it.`)) approve.mutate(r.id);
+                }}>
+                Approve
+              </Button>
+              <Button size="sm" variant="quiet" disabled={decline.isPending} onClick={() => decline.mutate(r.id)}>
+                Decline
+              </Button>
+            </div>
+          ) : (
+            <span className="type-caption">Waiting for the Resident Pastor</span>
+          ),
+        }))}
+      />
+      {approve.isError && <Notice tone="danger">{friendlyError(approve.error)}</Notice>}
+      {approve.isSuccess && <Notice tone="ok">Approved: the confirmation link has been sent.</Notice>}
+      {decline.isError && <Notice tone="danger">{friendlyError(decline.error)}</Notice>}
+    </Card>
+  );
+}

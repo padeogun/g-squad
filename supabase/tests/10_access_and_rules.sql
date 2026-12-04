@@ -7059,10 +7059,39 @@ select test.throws(format('select public.set_leader_contact(%L, %L, null)', test
 select test.ok(public.can_change_signin_email(test.id('ul_b')), 'M54: the Coordinator may change a Team Lead''s sign-in email');
 select test.ok(not public.can_change_signin_email(test.id('ops')) and not public.can_change_signin_email(test.id('coord')),
                'M54: ... never a senior leader''s or their own');
-select test.lives(format('select public.log_signin_email_change(%L)', test.id('ul_b')), 'M54: the change is logged');
+-- T01: the Coordinator only asks; the Resident Pastor approves before any link is sent.
+select test.lives(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'new-ulb@example.org'),
+                  'T01: the Coordinator asks to change a Team Lead''s sign-in email');
+select test.throws(format('select public.claim_signin_email_change((select id from public.signin_email_requests where user_id = %L))', test.id('ul_b')),
+                   'T01: the Coordinator cannot approve it');
+select test.throws('select new_email from public.signin_email_requests', 'T01: nobody reads the new address in the app');
 reset role;
-select test.ok(exists (select 1 from public.leader_notices where kind = 'signin_email_changed' and subject_user = test.id('ul_b')),
-               'M54: ... and the Resident Pastor told');
+select test.ok(exists (select 1 from public.leader_notices where kind = 'signin_email_requested' and subject_user = test.id('ul_b')),
+               'T01: the Resident Pastor is told');
+select test.login('rp'); set role authenticated;
+select test.ok((select new_email = 'new-ulb@example.org' from public.claim_signin_email_change((select id from public.signin_email_requests where user_id = test.id('ul_b')))),
+               'T01: the Resident Pastor approves (the function then sends the link)');
+select test.lives(format('select public.finish_signin_email_change((select id from public.signin_email_requests where user_id = %L), true)', test.id('ul_b')),
+                  'T01: ... and it is marked sent');
+reset role; select test.login('');
+select test.ok((select status = 'sent' and new_email is null from public.signin_email_requests where user_id = test.id('ul_b')),
+               'T01: the address is not kept once sent');
+select test.login('coord'); set role authenticated;
+select test.lives(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'again@example.org'), 'T07: a second ask this week');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('select public.decline_signin_email_change((select id from public.signin_email_requests where user_id = %L and status = %L))', test.id('ul_b'), 'pending'),
+                  'T01: the Resident Pastor declines one');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'third@example.org'),
+                   'T07: not a third time in a week');
+reset role;
+-- T06: no two leaders share a name.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format('update public.app_users set display_name = %L where id = %L', 'rp', test.id('ul_a')),
+                   'T06: a leader cannot take another leader''s name');
+reset role;
 
 -- 2. Deleting a member: asked by a Team Lead or the Coordinator, approved by the Operations Lead.
 select test.login('ul_a'); set role authenticated;
@@ -7087,8 +7116,8 @@ select test.ok((select public.decide_deletion((select id from public.deletion_re
 reset role; select test.login('');
 select test.ok((select anonymised_at is not null and first_name <> 'Del' from public.people where id = test.id('p_del1')),
                'M54: ... their name is gone');
-select test.ok((select subject_name is null from public.deletion_requests where person_id = test.id('p_del1')),
-               'M54: ... and the request keeps no name');
+select test.ok((select subject_name is null and reason is null from public.deletion_requests where person_id = test.id('p_del1')),
+               'M54: ... and the request keeps no name or reason (T03)');
 
 -- 3. Deleting a leader: asked by the Coordinator, approved by the Operations Lead, finished
 -- with the service key; the Resident Pastor is told.
@@ -7116,6 +7145,22 @@ select test.ok((select p.status = 'active' from public.app_users u join public.p
 select test.login('ul_a'); set role authenticated;
 select test.ok((select count(*) = 1 from public.deletion_requests), 'M54: a Team Lead sees only their own requests');
 reset role;
+-- T04: approval re-checks; T05: an approval not finished by the function is finished by the job.
+select test.login('coord'); set role authenticated;
+select test.lives(format('select public.request_leader_deletion(%L)', test.id('ops')), 'T04: (asked to delete the only Operations Lead)');
+select test.lives(format('select public.request_leader_deletion(%L)', test.id('ph')), 'T05: (asked to delete the Purpose Head)');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws(format('select public.decide_deletion((select id from public.deletion_requests where user_id = %L and status = %L), true)', test.id('ops'), 'pending'),
+                   'T04: the Operations Lead does not approve deleting themselves');
+select test.ok((select public.decide_deletion((select id from public.deletion_requests where user_id = test.id('ph') and status = 'pending'), true) = 'approved'),
+               'T05: approved directly, not through the function');
+reset role; select test.login('');
+update public.deletion_requests set decided_at = now() - interval '20 minutes' where user_id = test.id('ph') and status = 'approved';
+select app.deletion_requests_tidy();
+select test.ok((select status = 'applied' from public.deletion_requests where user_id = test.id('ph') order by created_at desc limit 1)
+               and not exists (select 1 from public.role_assignments where user_id = test.id('ph') and is_active),
+               'T05: the scheduled job finishes it');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

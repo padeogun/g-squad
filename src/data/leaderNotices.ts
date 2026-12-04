@@ -52,6 +52,9 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
     case 'signin_email_changed':
       return { tag: 'Sign-in email', tone: 'neutral',
         text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. It changes when the new address confirms.` };
+    case 'signin_email_requested':
+      return { tag: 'Sign-in email', tone: 'warn', link: '/admin/leaders',
+        text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. It needs your approval: only approve if you know they asked for it.` };
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }

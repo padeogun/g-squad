@@ -1994,6 +1994,44 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"signin_email_requests": {
+                  Row: {
+                    "church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"new_email": string | null,"requested_by": string | null,"status": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"new_email"?: string | null,"requested_by"?: string | null,"status"?: string,"user_id": string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"new_email"?: string | null,"requested_by"?: string | null,"status"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "signin_email_requests_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "signin_email_requests_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "signin_email_requests_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "signin_email_requests_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"sites": {
                   Row: {
                     "area": string | null,"church_id": string,"created_at": string,"id": string,"name": string
@@ -2315,6 +2353,11 @@ isOneToOne: false
 "claim_invitation_email":
 { Args: { "p_limit": number,"p_user": string }; Returns: string
                            },
+"claim_signin_email_change":
+{ Args: { "p_id": string }; Returns: {
+              "new_email": string,"user_id": string
+            }[]
+                           },
 "combined_senior_roles":
 { Args: Record<PropertyKey, never>; Returns: {
               "user_id": string
@@ -2338,6 +2381,9 @@ isOneToOne: false
 "decide_serving_approval":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string }; Returns: undefined
                            },
+"decline_signin_email_change":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
 "event_attendance_candidates":
 { Args: { "p_on": string,"p_project": string }; Returns: {
               "attended": boolean,"display_name": string,"person_id": string,"rsvp": boolean
@@ -2351,6 +2397,9 @@ isOneToOne: false
                            },
 "finish_leader_deletion":
 { Args: { "p_id": string }; Returns: string
+                           },
+"finish_signin_email_change":
+{ Args: { "p_id": string,"p_sent": boolean }; Returns: undefined
                            },
 "focus_areas_summary":
 { Args: { "p_quarter"?: string }; Returns: Json
@@ -2440,9 +2489,6 @@ isOneToOne: false
                            },
 "log_export":
 { Args: { "p_row_count": number,"p_scope": string }; Returns: undefined
-                           },
-"log_signin_email_change":
-{ Args: { "p_user": string }; Returns: undefined
                            },
 "maturity_report":
 { Args: { "p_quarter"?: string }; Returns: Json
@@ -2553,6 +2599,9 @@ isOneToOne: false
                            },
 "request_member_deletion":
 { Args: { "p_person": string,"p_reason"?: string }; Returns: string
+                           },
+"request_signin_email_change":
+{ Args: { "p_email": string,"p_user": string }; Returns: string
                            },
 "restore_service_attendance":
 { Args: { "p_rows": Json }; Returns: number

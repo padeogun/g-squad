@@ -2,12 +2,13 @@
 // leader-account (migration 54, Paul 4 Dec 2026): the two leader-account steps that need
 // Supabase Auth's admin API, so they run here with the service key and never in the browser.
 //
-//   POST { action: 'change_email', user_id, email }
-//     The G-Squad Coordinator changes another leader's sign-in email. Allowed only where
-//     public.can_change_signin_email(user_id) says so, asked AS THE CALLER (Coordinator, not
-//     their own, never a senior leader's). The change is not made here: Supabase emails a
-//     confirmation link to the new address and it takes effect only when that link is used.
-//     The old address is told, and the Resident Pastor gets a notice.
+//   POST { action: 'approve_signin_change', request_id }
+//     The Resident Pastor approves a sign-in email change the G-Squad Coordinator asked for
+//     (public.request_signin_email_change; review 57 T01). The request is claimed AS THE
+//     CALLER (public.claim_signin_email_change checks the Resident Pastor and that the leader
+//     is still not senior). The old address is told first (T07: if that fails nothing is
+//     sent), then Supabase's confirmation link goes to the new address; the change takes
+//     effect only when it is used. A failure gives the request back.
 //
 //   POST { action: 'approve_leader_deletion', request_id }
 //     The Operations Lead approves a leader deletion. The decision is made AS THE CALLER
@@ -35,6 +36,13 @@ const APP_URL = parseOrigins(Deno.env.get('APP_URL'), ALLOWED)[0];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // About 100 years: Supabase Auth's way of blocking sign-in for good.
 const BLOCK_SIGN_IN = '876000h';
+
+// T08: only the database's own refusals (our rule messages) reach the browser; anything
+// else becomes a plain sentence.
+function safeMessage(e: { code?: string; message?: string } | null): string {
+  const own = ['42501', '22023', '23514', '23505', 'P0002'];
+  return e && own.includes(e.code ?? '') && e.message ? e.message.slice(0, 200) : 'Not allowed';
+}
 
 function json(status: number, body: unknown, cors: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -97,46 +105,47 @@ Deno.serve(async (req) => {
   if (meErr || !me.user) return json(401, { error: 'Sign in first' }, cors);
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
-  // ---- change another leader's sign-in email ------------------------------------------
-  if (b.action === 'change_email') {
-    const userId = typeof b.user_id === 'string' ? b.user_id.trim().toLowerCase() : '';
-    const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
-    if (!UUID.test(userId)) return json(400, { error: 'Give a valid leader' }, cors);
-    if (!validEmail(email)) return json(400, { error: 'Give a valid email address' }, cors);
+  // ---- approve a sign-in email change (Resident Pastor) --------------------------------
+  if (b.action === 'approve_signin_change') {
+    const reqId = typeof b.request_id === 'string' ? b.request_id.trim().toLowerCase() : '';
+    if (!UUID.test(reqId)) return json(400, { error: 'Give a valid request' }, cors);
 
-    // The rule is the database's, asked as the caller.
-    const { data: allowed, error: ruleErr } = await asCaller.rpc('can_change_signin_email', { p_user: userId });
-    if (ruleErr) return json(500, { error: 'Could not check your rights' }, cors);
-    if (allowed !== true) {
-      return json(403, { error: 'Only the G-Squad Coordinator changes another leader\'s sign-in email, and never a senior leader\'s' }, cors);
-    }
+    // The database decides, as the caller, and hands over the address only on success.
+    const { data: claimed, error: claimErr } = await asCaller.rpc('claim_signin_email_change', { p_id: reqId });
+    if (claimErr) return json(403, { error: safeMessage(claimErr) }, cors);
+    const row = Array.isArray(claimed) ? claimed[0] : null;
+    const userId = row?.user_id as string | undefined;
+    const email = String(row?.new_email ?? '').toLowerCase();
+    const giveBack = () => asCaller.rpc('finish_signin_email_change', { p_id: reqId, p_sent: false });
+    if (!userId || !validEmail(email)) { await giveBack(); return json(409, { error: 'This request cannot be sent' }, cors); }
+
     const { data: target, error: targetErr } = await admin.auth.admin.getUserById(userId);
-    if (targetErr || !target.user?.email) return json(404, { error: 'Leader not found' }, cors);
-    const oldEmail = target.user.email.toLowerCase();
-    if (oldEmail === email) return json(400, { error: 'That is already their sign-in email' }, cors);
+    const oldEmail = target?.user?.email?.toLowerCase();
+    if (targetErr || !oldEmail) { await giveBack(); return json(404, { error: 'Leader not found' }, cors); }
+    if (oldEmail === email) { await giveBack(); return json(400, { error: 'That is already their sign-in email' }, cors); }
 
-    // Supabase makes the change only when the link sent to the new address is used.
+    // T07: the current address is told first; if it cannot be, nothing is sent.
+    const errOld = await mail(oldEmail, 'Your G-Squad Planner sign-in email is being changed', [
+      'The Resident Pastor has approved a change of your G-Squad Planner sign-in email to a new address, asked for by the G-Squad Coordinator.',
+      'It changes only once the new address confirms. If this is not what you expected, contact the Resident Pastor straight away.',
+    ]);
+    if (errOld) { await giveBack(); return json(502, { error: errOld }, cors); }
+
     const { data: link, error: linkErr } = await admin.auth.admin.generateLink({
       type: 'email_change_new',
       email: oldEmail,
       newEmail: email,
       options: { redirectTo: APP_URL },
     });
-    if (linkErr || !link.properties?.action_link) {
-      return json(409, { error: /already/i.test(linkErr?.message ?? '') ? 'That email already has an account' : 'Could not prepare the change' }, cors);
-    }
+    // T07: one message for every failure, so whether an address has a login is not revealed.
+    if (linkErr || !link.properties?.action_link) { await giveBack(); return json(409, { error: 'Could not prepare the change' }, cors); }
     const errNew = await mail(email, 'Confirm your new G-Squad Planner sign-in email', [
-      'The G-Squad Coordinator has asked to change your G-Squad Planner sign-in email to this address.',
+      'Your G-Squad Planner sign-in email is being changed to this address.',
       'It changes only when you confirm with the link below. If you did not expect this, ignore this email.',
     ], link.properties.action_link);
-    if (errNew) return json(502, { error: errNew }, cors);
-    // The old address is told, so a change nobody asked for is noticed.
-    await mail(oldEmail, 'Your G-Squad Planner sign-in email is being changed', [
-      'The G-Squad Coordinator has asked to change your G-Squad Planner sign-in email to a new address.',
-      'It changes only once the new address confirms. If this is not what you expected, contact the Resident Pastor.',
-    ]);
-    const { error: logErr } = await asCaller.rpc('log_signin_email_change', { p_user: userId });
-    if (logErr) return json(500, { error: 'Sent, but the change could not be logged' }, cors);
+    if (errNew) { await giveBack(); return json(502, { error: errNew }, cors); }
+    const { error: doneErr } = await asCaller.rpc('finish_signin_email_change', { p_id: reqId, p_sent: true });
+    if (doneErr) return json(500, { error: 'Sent, but the request could not be closed' }, cors);
     return json(200, { status: 'confirmation_sent' }, cors);
   }
 
@@ -151,7 +160,7 @@ Deno.serve(async (req) => {
     if (rqErr || !rq || rq.kind !== 'leader') return json(404, { error: 'Request not found' }, cors);
     if (rq.status === 'pending') {
       const { data: outcome, error: decErr } = await asCaller.rpc('decide_deletion', { p_id: reqId, p_approve: true });
-      if (decErr) return json(403, { error: decErr.message?.slice(0, 200) ?? 'Not allowed' }, cors);
+      if (decErr) return json(403, { error: safeMessage(decErr) }, cors);
       if (outcome !== 'approved') return json(409, { error: `Not approved (${String(outcome)})` }, cors);
     } else if (!(rq.status === 'approved' && rq.decided_by === me.user.id)) {
       // Finishing one already approved: only by the Operations Lead who approved it.

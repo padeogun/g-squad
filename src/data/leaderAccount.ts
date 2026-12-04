@@ -72,7 +72,8 @@ export function useLeaderDetailsChange(userId: string, isSelf: boolean) {
     onSuccess: refresh,
   });
   // Your own: Supabase Auth emails a confirmation (to the new address, and to the old one
-  // when "secure email change" is on). Another leader's: the Edge Function.
+  // when "secure email change" is on). Another leader's (review 57 T01): the Coordinator
+  // only asks; the Resident Pastor approves before any link is sent.
   const signin = useMutation({
     mutationFn: async (email: string) => {
       if (isSelf) {
@@ -80,8 +81,11 @@ export function useLeaderDetailsChange(userId: string, isSelf: boolean) {
         if (error) throw error;
         return 'confirmation_sent';
       }
-      return invokeAccount({ action: 'change_email', user_id: userId, email: email.trim() });
+      const { error } = await supabase.rpc('request_signin_email_change', { p_user: userId, p_email: email.trim() });
+      if (error) throw error;
+      return 'requested';
     },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['signin-requests'] }),
   });
   return { rename, contact, signin };
 }
@@ -151,4 +155,42 @@ export function useDeletionActions() {
     onSuccess: refresh,
   });
   return { askMember, askLeader, decide, withdraw };
+}
+
+// Sign-in email changes asked for by the Coordinator (review 57 T01). The new address is
+// never read here; only the Resident Pastor's approval (through the Edge Function) uses it.
+export interface SigninRequest { id: string; user_id: string; requested_by: string | null; status: string; created_at: string }
+
+export const useSigninRequests = () =>
+  useQuery({
+    queryKey: ['signin-requests'],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('signin_email_requests')
+        .select('id, user_id, requested_by, status, created_at')
+        .order('created_at', { ascending: false })
+        .limit(20);
+      if (error) throw error;
+      return (data ?? []) as SigninRequest[];
+    },
+  });
+
+export function useSigninDecision() {
+  const qc = useQueryClient();
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['signin-requests'] });
+    void qc.invalidateQueries({ queryKey: ['leader-notices'] });
+  };
+  const approve = useMutation({
+    mutationFn: (id: string) => invokeAccount({ action: 'approve_signin_change', request_id: id }),
+    onSuccess: refresh,
+  });
+  const decline = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.rpc('decline_signin_email_change', { p_id: id });
+      if (error) throw error;
+    },
+    onSuccess: refresh,
+  });
+  return { approve, decline };
 }

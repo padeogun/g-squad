@@ -15,6 +15,7 @@ import { AppointmentsCard } from './AppointmentsCard';
 import { AbsenceCard } from './AbsenceCard';
 import { LeaderNoticesCard } from './LeaderNoticesCard';
 import { DeletionRequests } from '../admin/DeletionRequests';
+import { SigninRequests } from '../admin/SigninRequests';
 import { GridStatus } from '../sunday/GridStatus';
 import { EngagementBar } from './EngagementBar';
 import { ShortfallsCard } from './Shortfalls';
@@ -120,6 +121,7 @@ export function ChurchDashboard() {
       <AppointmentsCard />
       <LeaderNoticesCard />
       <DeletionRequests />
+      <SigninRequests />
       <AbsenceCard />
       {/* Migration 32: what waits for the G-Squad Coordinator (others see it read-only). */}
       <ServingApprovalsCard />
