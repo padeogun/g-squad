@@ -26,6 +26,7 @@ import {
   ROLE_LABELS,
   SENIOR_HOLDERS,
   clashesWithHeld,
+  heldBySomeoneElse,
   useMe,
   type AppRole,
 } from '../../auth/useMe';
@@ -380,7 +381,9 @@ export function Leaders() {
                             !clashesWithHeld(
                               theirRoles.map((t) => t.role),
                               r,
-                            ),
+                            ) &&
+                            // Migration 56: never a second Coordinator or Operations Lead.
+                            !heldBySomeoneElse(roles.data ?? [], l.id, r),
                         )}
                         ledTeams={ledTeams}
                       />
