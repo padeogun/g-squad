@@ -139,7 +139,8 @@ export const NAV: NavGroup[] = [
         path: '/admin/backup',
         slice: 2,
         built: true,
-        roles: ['operations_lead', 'gsquad_coordinator'] as const,
+        // Migration 53: the Resident Pastor approves restores here.
+        roles: ['operations_lead', 'gsquad_coordinator', 'resident_pastor'] as const,
       },
       // Migration 46: in-app feedback review.
       {
