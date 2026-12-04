@@ -247,10 +247,73 @@ create policy leader_notices_update on public.leader_notices for update to authe
 
 -- A login linked to, changed or unlinked from a member record: tell the Resident Pastor
 -- (review 55 R03). System changes too (an anonymised member's link being cleared).
+-- Migration 52's guard, re-created: the only change is marked "Migration 53".
+CREATE OR REPLACE FUNCTION app.app_user_link_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+begin
+  -- Service role (invites, imports), SQL editor and scheduled jobs: not limited.
+  if app.is_system() then return new; end if;
+  if tg_op = 'UPDATE' and new.person_id is not distinct from old.person_id then return new; end if;
+  -- New accounts come from the invite function (service role); a member link is set afterwards.
+  if tg_op = 'INSERT' and new.person_id is null then return new; end if;
+  -- R01: the link is being cleared because the member is anonymised (app.anonymise) or their
+  -- record deleted (foreign key): always allowed, so erasure is never undone.
+  if tg_op = 'UPDATE' and new.person_id is null
+     and not exists (select 1 from public.people p where p.id = old.person_id and p.anonymised_at is null) then
+    return new;
+  end if;
+  -- R02: the same per-person lock as app.role_rules / app.limited_role_rules.
+  perform pg_advisory_xact_lock(hashtextextended('gsquad.role_rules:' || new.id::text, 0));
+
+  -- Migration 53: a new login is linked as it is created by whoever may invite (the Operations
+  -- Lead too), since every leader is a member; changing an existing link stays with the
+  -- Resident Pastor or G-Squad Coordinator. Either way the Resident Pastor is told.
+  if not (app.has_any_role(array['resident_pastor', 'gsquad_coordinator']::public.app_role[])
+          or (tg_op = 'INSERT' and app.has_role('operations_lead'))) then
+    raise exception 'Only the Resident Pastor or G-Squad Coordinator links a login to a member record' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.role_assignments ra
+             where ra.user_id = new.id and ra.is_active and ra.role = 'resident_pastor')
+     and not app.has_role('resident_pastor') then
+    raise exception 'Only the Resident Pastor links the Resident Pastor''s login' using errcode = '42501';
+  end if;
+  if new.person_id is not null and not exists (
+       select 1 from public.people p
+       where p.id = new.person_id and p.church_id = new.church_id
+         and p.status = 'active' and p.anonymised_at is null) then
+    raise exception 'Choose an active G-Squad member' using errcode = '22023';
+  end if;
+  if new.person_id is not null and exists (
+       select 1 from public.app_users u where u.person_id = new.person_id and u.id <> new.id) then
+    raise exception 'That member is already linked to another login' using errcode = '23505';
+  end if;
+  -- R02: a TECi Coordinator or Newsletter Editor must stay a Maturity member (migration 51).
+  if exists (select 1 from public.role_assignments ra
+             where ra.user_id = new.id and ra.is_active and ra.role in ('teci_coordinator', 'newsletter_editor'))
+     and cardinality(app.maturity_purpose_ids(new.church_id)) > 0
+     and not app.is_maturity_member_as(new.id, new.person_id) then
+    raise exception 'They hold the TECi Coordinator or Newsletter Editor role, which needs a Maturity member. Remove that role first.'
+      using errcode = '42501';
+  end if;
+  return new;
+end $function$;
+
 create or replace function app.tell_member_link() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
+  -- A new login linked as it is invited, or a link changed later.
+  if tg_op = 'INSERT' then
+    if new.person_id is null then return null; end if;
+    perform app.write_leader_notice(new.church_id, 'resident_pastor', 'member_linked', new.id,
+      jsonb_build_object('member', (select p.first_name || ' ' || p.surname from public.people p where p.id = new.person_id),
+                         'invited', true));
+    return null;
+  end if;
   if new.person_id is not distinct from old.person_id then return null; end if;
   perform app.write_leader_notice(new.church_id, 'resident_pastor',
     case when new.person_id is null then 'member_unlinked' else 'member_linked' end, new.id,
@@ -262,7 +325,7 @@ begin
   return null;
 end $$;
 revoke all on function app.tell_member_link() from public, anon, authenticated;
-create trigger app_users_tell_member_link after update of person_id on public.app_users
+create trigger app_users_tell_member_link after insert or update of person_id on public.app_users
   for each row execute function app.tell_member_link();
 
 -- ================================================================ 3. Every leader is a member
