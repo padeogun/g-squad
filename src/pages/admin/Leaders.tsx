@@ -39,7 +39,24 @@ import { AskToDelete, DeletionRequests } from './DeletionRequests';
 import { SigninRequests } from './SigninRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
+const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, Segmented } = TEC;
+
+// Account filter choices, shown as one segmented control.
+const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'invited', label: 'Invited' },
+  { value: 'off', label: 'Switched off' },
+];
+
+// Up to two initials for the small circle beside a leader's name.
+const initials = (name: string) =>
+  name
+    .split(/[\s-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join('');
 
 // Status values for the leader filter.
 type StatusFilter = 'all' | 'active' | 'invited' | 'off';
@@ -176,6 +193,8 @@ export function Leaders() {
   const [nameFilter, setNameFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState<AppRole | ''>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  // The one leader whose Manage panel is open (one at a time keeps the table calm).
+  const [managing, setManaging] = useState<string | null>(null);
 
   // Apply filters: name substring, role membership, and account status.
   const filteredLeaders = useMemo(() => {
@@ -237,14 +256,15 @@ export function Leaders() {
       )}
 
       <Card title={`Leaders (${filteredLeaders.length}${leaders.data && filteredLeaders.length !== leaders.data.length ? ` of ${leaders.data.length}` : ''})`}>
-        {/* Filter bar: name search, role and status selects. */}
-        <div className="app-filter-bar">
+        {/* Filter bar (redesign of 4 Dec 2026, option A): one grid, every label on one line and
+            every control 44px tall, so the three filters share a top and a bottom edge. */}
+        <div className="app-leaders-filters">
           <TextField
             id="leader-search"
             label="Search by name"
             value={nameFilter}
             onChange={(e) => setNameFilter(e.target.value)}
-            placeholder="Name…"
+            placeholder="Name"
           />
           <SelectField
             id="leader-role-filter"
@@ -256,27 +276,15 @@ export function Leaders() {
               ...Object.entries(ROLE_LABELS).map(([v, label]) => ({ value: v, label })),
             ]}
           />
-          {/* Chip-based toggle filter — instant colour change, no transition (TEC motion rule). */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', minWidth: '160px', flex: '1 1 160px' }}>
-            <span className="type-caption">Status</span>
-            <div role="group" aria-label="Filter by account status" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-              {([
-                { value: 'all', label: 'All' },
-                { value: 'active', label: 'Active' },
-                { value: 'invited', label: 'Invited' },
-                { value: 'off', label: 'Inactive' },
-              ] as Array<{ value: StatusFilter; label: string }>).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className="app-chip-filter"
-                  aria-pressed={statusFilter === opt.value}
-                  onClick={() => setStatusFilter(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+          {/* Segmented has no label of its own, so the label is drawn here in the field style. */}
+          <div className="app-leaders-seg">
+            <span className="app-leaders-seg-label" aria-hidden="true">Account</span>
+            <Segmented
+              label="Filter by account"
+              options={STATUS_OPTIONS.map((o) => o.label)}
+              value={STATUS_OPTIONS.find((o) => o.value === statusFilter)?.label}
+              onChange={(label) => setStatusFilter(STATUS_OPTIONS.find((o) => o.label === label)?.value ?? 'all')}
+            />
           </div>
         </div>
         {(leaders.isPending || roles.isPending) && <LoadingState />}
@@ -285,132 +293,227 @@ export function Leaders() {
           <p className="type-caption">No leaders match these filters.</p>
         )}
         {leaders.data && filteredLeaders.length > 0 && (
-          <DataTable
-            columns={[
-              { key: 'name', label: 'Name' },
-              { key: 'roles', label: 'Roles' },
-              { key: 'member', label: 'Member record' },
-              { key: 'status', label: 'Account' },
-              { key: 'actions', label: 'Actions' },
-            ]}
-            rows={filteredLeaders.map((l) => {
-              const isMe = l.id === me.data?.id;
-              const theirRoles = rolesByUser.get(l.id) ?? [];
-              return {
-                id: l.id,
-                name: (
-                  <span>
-                    {l.display_name}
-                    {isMe && <span className="type-caption"> (you)</span>}
-                  </span>
-                ),
-                roles: (
-                  <div className="tec-row" style={{ padding: 0 }}>
-                    {theirRoles.length === 0 && <span className="type-caption">No roles</span>}
-                    {theirRoles.map((r) => (
-                      <span key={r.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
-                        <Chip tone="info">{roleLabel(r)}</Chip>
-                        {canInvite && !isMe && offer.includes(r.role) && (
+          // One fixed column grid shared by the header and every row, so cells line up;
+          // on a narrow screen the table scrolls sideways inside its own box.
+          <div className="app-leaders-scroll">
+            <div className="app-leaders-table" role="table" aria-label="Leaders">
+              <div className="app-leaders-row app-leaders-head" role="row">
+                <span role="columnheader">Leader</span>
+                <span role="columnheader">Roles</span>
+                <span role="columnheader">Member record</span>
+                <span role="columnheader">Account</span>
+                <span role="columnheader" className="app-leaders-end">Actions</span>
+              </div>
+              {filteredLeaders.map((l) => {
+                const isMe = l.id === me.data?.id;
+                const theirRoles = rolesByUser.get(l.id) ?? [];
+                // Migration 52: never your own; the Resident Pastor's login only by the Resident Pastor.
+                const rowCanLink =
+                  canLink && !isMe && (isResidentPastor || !theirRoles.some((r) => r.role === 'resident_pastor'));
+                const rowCanManage = canInvite && !isMe;
+                const isOpen = managing === l.id;
+                // SECURITY REVIEW 41 C02: a switched-off account still holding two also stops
+                // go-live, so it is marked as well. One chip per account, never two.
+                const status = !l.is_active
+                  ? combined.data?.has(l.id)
+                    ? { tone: 'warn' as const, label: 'Switched off, two senior roles' }
+                    : { tone: 'neutral' as const, label: 'Switched off' }
+                  : combined.data?.has(l.id)
+                    ? { tone: 'warn' as const, label: 'Two senior roles' }
+                    : pending.data?.has(l.id)
+                      ? // Never accepted: the link may have expired, so they can't sign in yet.
+                        { tone: 'warn' as const, label: 'Invited, not accepted' }
+                      : { tone: 'ok' as const, label: 'Active' };
+                const roleNames = theirRoles.map(roleLabel);
+                const personName = l.person_id ? linkedPeople.data?.get(l.person_id) : undefined;
+                return (
+                  <div key={l.id} role="presentation">
+                    <div className="app-leaders-row" role="row">
+                      {/* Leader: initials and name on one line; long names end in an ellipsis. */}
+                      <div role="cell" className="app-leaders-who">
+                        <span className="app-leaders-initials" aria-hidden="true">{initials(l.display_name)}</span>
+                        <span className="app-one" title={l.display_name}>
+                          {l.display_name}
+                          {isMe && <span className="app-leaders-you"> (you)</span>}
+                        </span>
+                      </div>
+                      {/* Roles: at most two chips, then +N; the full list is in the title and in Manage. */}
+                      <div role="cell" className="app-leaders-roles" title={roleNames.join(', ')}>
+                        {roleNames.length === 0 && <span className="type-caption">No roles</span>}
+                        {/* SECURITY REVIEW 64 A04: a title is not read by most screen readers and an
+                            aria-label on a plain span is ignored, and view-only leaders have no Manage
+                            panel, so the roles past two were lost to them. The full list is read out
+                            here instead, and the shortened chips are hidden from assistive tech. */}
+                        {roleNames.length > 0 && <span className="app-visually-hidden">{roleNames.join(', ')}</span>}
+                        {roleNames.slice(0, 2).map((name, i) => (
+                          <span key={theirRoles[i].id} aria-hidden="true" style={{ display: 'contents' }}>
+                            <Chip tone="info">{name}</Chip>
+                          </span>
+                        ))}
+                        {roleNames.length > 2 && (
+                          <span aria-hidden="true" style={{ display: 'contents' }}>
+                            <Chip tone="neutral">+{roleNames.length - 2}</Chip>
+                          </span>
+                        )}
+                      </div>
+                      {/* Member record: a name, or Not linked, in the same slot. Linking happens in Manage. */}
+                      <div role="cell" className="app-leaders-member">
+                        {l.person_id ? (
+                          <span className="app-one" title={personName}>{personName ?? 'Linked'}</span>
+                        ) : unlinked.data?.has(l.id) ? (
+                          <Chip tone="warn">Not linked</Chip>
+                        ) : (
+                          <span className="type-caption">Not linked</span>
+                        )}
+                        {!l.person_id && rowCanLink && (
                           <button
                             type="button"
                             className="app-link-button"
-                            aria-label={`Remove ${roleLabel(r)} from ${l.display_name}`}
-                            disabled={removeRole.isPending}
-                            onClick={() => {
-                              if (window.confirm(`Remove ${roleLabel(r)} from ${l.display_name}?`)) removeRole.mutate(r.id);
-                            }}
+                            // SECURITY REVIEW 64 A05: this only opens the Manage panel, whose own Link
+                            // button had the same name; say so, so the two are told apart.
+                            aria-label={`Link the member record for ${l.display_name} (opens Manage)`}
+                            onClick={() => setManaging(l.id)}
                           >
-                            Remove
+                            Link
                           </button>
                         )}
-                      </span>
-                    ))}
-                  </div>
-                ),
-                // Migration 52: never your own; the Resident Pastor's login only by the Resident Pastor.
-                member: (
-                  <LinkedMember
-                    userId={l.id}
-                    displayName={l.display_name}
-                    personId={l.person_id}
-                    personName={l.person_id ? linkedPeople.data?.get(l.person_id) : undefined}
-                    needsLink={!!unlinked.data?.has(l.id)}
-                    // A leader with roles stays linked (migration 53): change the link instead.
-                    canUnlink={theirRoles.length === 0}
-                    canLink={canLink && !isMe && (isResidentPastor || !theirRoles.some((r) => r.role === 'resident_pastor'))}
-                  />
-                ),
-                // SECURITY REVIEW 41 C02: a switched-off account still holding two also stops
-                // go-live, so it is marked as well.
-                status: !l.is_active ? (
-                  <Chip tone={combined.data?.has(l.id) ? 'warn' : 'neutral'}>
-                    {combined.data?.has(l.id) ? 'Switched off, two senior roles' : 'Switched off'}
-                  </Chip>
-                ) : combined.data?.has(l.id) ? (
-                  <Chip tone="warn">Two senior roles</Chip>
-                ) : pending.data?.has(l.id) ? (
-                  // Never accepted: the link may have expired, so they can't sign in yet.
-                  <Chip tone="warn">Invited, not accepted</Chip>
-                ) : (
-                  <Chip tone="ok">Active</Chip>
-                ),
-                actions:
-                  canInvite && !isMe ? (
-                    <div className="tec-row" style={{ padding: 0 }}>
-                      {isCoordinator && (
-                        <Button size="sm" variant="quiet" onClick={() => setEditing(editing === l.id ? null : l.id)}>
-                          Edit details
-                        </Button>
-                      )}
-                      {isCoordinator && l.is_active && !theirRoles.some((r) => r.role === 'resident_pastor') && (
-                        <AskToDelete
-                          label="Ask to delete leader"
-                          pending={deletion.askLeader.isPending}
-                          error={deletion.askLeader.variables?.userId === l.id ? deletion.askLeader.error : null}
-                          done={deletion.askLeader.isSuccess && deletion.askLeader.variables?.userId === l.id}
-                          onAsk={(reason) => deletion.askLeader.mutate({ userId: l.id, reason })}
-                        />
-                      )}
-                      <AddRole
-                        userId={l.id}
-                        // The two functions are offered only to a Purpose Head or the Resident Pastor.
-                        offer={offer.filter(
-                          (r) =>
-                            (!NEEDS_SENIOR_HOLDER.includes(r) || theirRoles.some((t) => SENIOR_HOLDERS.includes(t.role))) &&
-                            // Migration 42: never a second of Resident Pastor, Coordinator, Operations Lead.
-                            !clashesWithHeld(
-                              theirRoles.map((t) => t.role),
-                              r,
-                            ) &&
-                            // Migration 56: never a second Coordinator or Operations Lead.
-                            !heldBySomeoneElse(roles.data ?? [], l.id, r),
+                      </div>
+                      <div role="cell" className="app-leaders-status">
+                        <Chip tone={status.tone}>{status.label}</Chip>
+                      </div>
+                      {/* Actions: Manage opens the row's panel; the column never grows. */}
+                      <div role="cell" className="app-leaders-end">
+                        {(rowCanManage || rowCanLink) && (
+                          <Button
+                            size="sm"
+                            variant={isOpen ? 'primary' : 'secondary'}
+                            aria-expanded={isOpen}
+                            aria-controls={`manage-${l.id}`}
+                            // SECURITY REVIEW 64 A02: the name must contain the visible text
+                            // ("Close" when open), or voice control users cannot press it.
+                            aria-label={isOpen ? `Close Manage for ${l.display_name}` : `Manage ${l.display_name}`}
+                            onClick={() => setManaging(isOpen ? null : l.id)}
+                          >
+                            {isOpen ? 'Close' : 'Manage'}
+                          </Button>
                         )}
-                        ledTeams={ledTeams}
-                      />
-                      {l.is_active && pending.data?.has(l.id) && (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          icon="mail"
-                          disabled={resend.isPending}
-                          onClick={() => resend.mutate(l.id)}
-                        >
-                          {resend.isPending && resend.variables === l.id ? 'Sending…' : 'Resend invitation'}
-                        </Button>
-                      )}
-                      <Button
-                        size="sm"
-                        variant="quiet"
-                        disabled={setActive.isPending}
-                        onClick={() => setActive.mutate({ id: l.id, active: !l.is_active })}
-                      >
-                        {l.is_active ? 'Switch off' : 'Switch on'}
-                      </Button>
+                      </div>
                     </div>
-                  ) : null,
-              };
-            })}
-          />
+                    {isOpen && (
+                      // The row's panel holds every change that used to crowd the cells.
+                      // It is a full-width row with one cell, so the table semantics stay valid.
+                      <div role="row">
+                      {/* aria-colspan: the one cell spans all five columns (SECURITY REVIEW 64 A02). */}
+                      <div role="cell" aria-colspan={5} id={`manage-${l.id}`} className="app-leaders-panel" aria-label={`Manage ${l.display_name}`}>
+                        <section className="app-leaders-panel-col">
+                          <h3 className="app-leaders-panel-title">Roles</h3>
+                          {theirRoles.length === 0 && <p className="type-caption" style={{ margin: 0 }}>No roles</p>}
+                          {theirRoles.map((r) => (
+                            <div key={r.id} className="app-leaders-role-line">
+                              <span className="app-one" title={roleLabel(r)}>{roleLabel(r)}</span>
+                              {rowCanManage && offer.includes(r.role) && (
+                                <Button
+                                  size="sm"
+                                  variant="quiet"
+                                  aria-label={`Remove ${roleLabel(r)} from ${l.display_name}`}
+                                  disabled={removeRole.isPending}
+                                  onClick={() => {
+                                    if (window.confirm(`Remove ${roleLabel(r)} from ${l.display_name}?`)) removeRole.mutate(r.id);
+                                  }}
+                                >
+                                  Remove
+                                </Button>
+                              )}
+                            </div>
+                          ))}
+                          {rowCanManage && (
+                            <AddRole
+                              userId={l.id}
+                              // The two functions are offered only to a Purpose Head or the Resident Pastor.
+                              offer={offer.filter(
+                                (r) =>
+                                  (!NEEDS_SENIOR_HOLDER.includes(r) || theirRoles.some((t) => SENIOR_HOLDERS.includes(t.role))) &&
+                                  // Migration 42: never a second of Resident Pastor, Coordinator, Operations Lead.
+                                  !clashesWithHeld(
+                                    theirRoles.map((t) => t.role),
+                                    r,
+                                  ) &&
+                                  // Migration 56: never a second Coordinator or Operations Lead.
+                                  !heldBySomeoneElse(roles.data ?? [], l.id, r),
+                              )}
+                              ledTeams={ledTeams}
+                            />
+                          )}
+                        </section>
+                        <section className="app-leaders-panel-col">
+                          <h3 className="app-leaders-panel-title">Member record</h3>
+                          <LinkedMember
+                            userId={l.id}
+                            displayName={l.display_name}
+                            personId={l.person_id}
+                            personName={personName}
+                            needsLink={!!unlinked.data?.has(l.id)}
+                            // A leader with roles stays linked (migration 53): change the link instead.
+                            canUnlink={theirRoles.length === 0}
+                            canLink={rowCanLink}
+                          />
+                        </section>
+                        {rowCanManage && (
+                          <section className="app-leaders-panel-col">
+                            <h3 className="app-leaders-panel-title">Account</h3>
+                            <div className="app-leaders-panel-actions">
+                              {l.is_active && pending.data?.has(l.id) && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  icon="mail"
+                                  disabled={resend.isPending}
+                                  onClick={() => resend.mutate(l.id)}
+                                >
+                                  {resend.isPending && resend.variables === l.id ? 'Sending…' : 'Resend invitation'}
+                                </Button>
+                              )}
+                              {isCoordinator && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  aria-label={`Edit details of ${l.display_name}`}
+                                  onClick={() => setEditing(editing === l.id ? null : l.id)}
+                                >
+                                  Edit details
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={setActive.isPending}
+                                // SECURITY REVIEW 64 A03: Switch off acts at once (no confirmation), so its
+                                // name says whose account it is; the visible words stay at the start.
+                                aria-label={`${l.is_active ? 'Switch off' : 'Switch on'} ${l.display_name}`}
+                                onClick={() => setActive.mutate({ id: l.id, active: !l.is_active })}
+                              >
+                                {l.is_active ? 'Switch off' : 'Switch on'}
+                              </Button>
+                              {isCoordinator && l.is_active && !theirRoles.some((r) => r.role === 'resident_pastor') && (
+                                <AskToDelete
+                                  label="Ask to delete leader"
+                                  pending={deletion.askLeader.isPending}
+                                  error={deletion.askLeader.variables?.userId === l.id ? deletion.askLeader.error : null}
+                                  done={deletion.askLeader.isSuccess && deletion.askLeader.variables?.userId === l.id}
+                                  onAsk={(reason) => deletion.askLeader.mutate({ userId: l.id, reason })}
+                                />
+                              )}
+                            </div>
+                          </section>
+                        )}
+                      </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         )}
       </Card>
 

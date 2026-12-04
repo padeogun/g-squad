@@ -953,3 +953,34 @@
 .app-allclear-icon { display: inline-flex; color: var(--ok); }
 .app-fold-summary { display: flex; align-items: center; min-height: var(--control-height); color: var(--link); font-weight: 600; cursor: pointer; }
 .app-fold-summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* ---------- Leaders page table (redesign 4 Dec 2026, option A) ----------
+   Why: role chips, inline links and stacked buttons wrapped and pushed rows out of line.
+   One fixed column grid is shared by the header and every row; cells never wrap. */
+.app-one { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-leaders-filters { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(180px, 1fr) auto; align-items: end; gap: var(--space-4); padding-bottom: var(--space-2); }
+.app-leaders-seg { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.app-leaders-seg-label { font: 600 13px/18px var(--font-sans); color: var(--ink); }
+/* Segmented buttons are 40px; 41px plus the 1.5px border on each side matches the 44px inputs. */
+.app-leaders-seg .tec-seg button { min-height: 41px; white-space: nowrap; }
+.app-leaders-scroll { overflow-x: auto; margin: 0 -22px; }
+.app-leaders-table { min-width: 960px; }
+.app-leaders-row { display: grid; grid-template-columns: minmax(200px, 1.1fr) minmax(240px, 1.5fr) 200px 180px 120px; column-gap: var(--space-4); align-items: center; min-height: 64px; padding: 0 22px; border-bottom: 1px solid var(--line); }
+.app-leaders-head { min-height: 40px; border-top: 1px solid var(--line); background: var(--surface); font: 600 12px/16px var(--font-sans); color: var(--ink-muted); }
+.app-leaders-end { display: flex; justify-content: flex-end; text-align: right; }
+.app-leaders-who { display: flex; align-items: center; gap: var(--space-3); min-width: 0; font: 600 14px/20px var(--font-sans); }
+.app-leaders-initials { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-tint); color: var(--navy); font: 600 13px/1 var(--font-sans); }
+.app-leaders-you { font-weight: 500; color: var(--ink-muted); }
+.app-leaders-roles, .app-leaders-member, .app-leaders-status { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+.app-leaders-member { font: 500 14px/20px var(--font-sans); }
+/* Chips in fixed cells shrink with an ellipsis instead of wrapping; +N never shrinks. */
+.app-leaders-roles .tec-chip, .app-leaders-status .tec-chip, .app-leaders-member .tec-chip { display: inline-block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.app-leaders-roles .tec-chip-info { flex: 0 1 auto; }
+.app-leaders-roles .tec-chip-neutral { flex: none; }
+/* Manage panel: three equal columns under the row, stacking on a narrow screen. */
+.app-leaders-panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-6); padding: var(--space-4) 22px var(--space-6); background: var(--surface); border-bottom: 1px solid var(--line); }
+.app-leaders-panel-col { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.app-leaders-panel-title { margin: 0; font: 600 14px/20px var(--font-display); color: var(--ink); }
+.app-leaders-role-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-height: 40px; font: 500 14px/20px var(--font-sans); border-bottom: 1px solid var(--line); }
+.app-leaders-panel-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+@media (max-width: 720px) { .app-leaders-filters { grid-template-columns: minmax(0, 1fr); } }
