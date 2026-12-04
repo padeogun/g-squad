@@ -3,10 +3,10 @@
 // Supabase Auth's admin API, so they run here with the service key and never in the browser.
 //
 //   POST { action: 'approve_signin_change', request_id }
-//     The Resident Pastor approves a sign-in email change the G-Squad Coordinator asked for
-//     (public.request_signin_email_change; review 57 T01). The request is claimed AS THE
-//     CALLER (public.claim_signin_email_change checks the Resident Pastor and that the leader
-//     is still not senior). The old address is told first (T07: if that fails nothing is
+//     The Deputy Resident Pastor (Operations Lead; migration 55) approves a sign-in email
+//     change the G-Squad Coordinator asked for (public.request_signin_email_change; review 57
+//     T01). The request is claimed AS THE CALLER (public.claim_signin_email_change checks the
+//     Operations Lead and that the leader is still not senior); the Resident Pastor is told. The old address is told first (T07: if that fails nothing is
 //     sent), then Supabase's confirmation link goes to the new address; the change takes
 //     effect only when it is used. A failure gives the request back.
 //
@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
   if (meErr || !me.user) return json(401, { error: 'Sign in first' }, cors);
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
-  // ---- approve a sign-in email change (Resident Pastor) --------------------------------
+  // ---- approve a sign-in email change (Deputy Resident Pastor) -------------------------
   if (b.action === 'approve_signin_change') {
     const reqId = typeof b.request_id === 'string' ? b.request_id.trim().toLowerCase() : '';
     if (!UUID.test(reqId)) return json(400, { error: 'Give a valid request' }, cors);
@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
 
     // T07: the current address is told first; if it cannot be, nothing is sent.
     const errOld = await mail(oldEmail, 'Your G-Squad Planner sign-in email is being changed', [
-      'The Resident Pastor has approved a change of your G-Squad Planner sign-in email to a new address, asked for by the G-Squad Coordinator.',
+      'The Deputy Resident Pastor has approved a change of your G-Squad Planner sign-in email to a new address, asked for by the G-Squad Coordinator.',
       'It changes only once the new address confirms. If this is not what you expected, contact the Resident Pastor straight away.',
     ]);
     if (errOld) { await giveBack(); return json(502, { error: errOld }, cors); }

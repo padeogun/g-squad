@@ -7066,22 +7066,29 @@ select test.throws(format('select public.claim_signin_email_change((select id fr
                    'T01: the Coordinator cannot approve it');
 select test.throws('select new_email from public.signin_email_requests', 'T01: nobody reads the new address in the app');
 reset role;
-select test.ok(exists (select 1 from public.leader_notices where kind = 'signin_email_requested' and subject_user = test.id('ul_b')),
-               'T01: the Resident Pastor is told');
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'signin_email_requested' and subject_user = test.id('ul_b')
+                and audience in ('operations_lead', 'resident_pastor')),
+               'M55: the Deputy Resident Pastor and the Resident Pastor are both told');
 select test.login('rp'); set role authenticated;
+select test.throws(format('select public.claim_signin_email_change((select id from public.signin_email_requests where user_id = %L))', test.id('ul_b')),
+                   'M55: the Resident Pastor does not approve it (the Deputy does)');
+reset role;
+select test.login('ops'); set role authenticated;
 select test.ok((select new_email = 'new-ulb@example.org' from public.claim_signin_email_change((select id from public.signin_email_requests where user_id = test.id('ul_b')))),
-               'T01: the Resident Pastor approves (the function then sends the link)');
+               'M55: the Deputy Resident Pastor (Operations Lead) approves (the function then sends the link)');
 select test.lives(format('select public.finish_signin_email_change((select id from public.signin_email_requests where user_id = %L), true)', test.id('ul_b')),
                   'T01: ... and it is marked sent');
 reset role; select test.login('');
+select test.ok(exists (select 1 from public.leader_notices where kind = 'signin_email_changed' and audience = 'resident_pastor' and subject_user = test.id('ul_b')),
+               'M55: the Resident Pastor is told it was approved and sent');
 select test.ok((select status = 'sent' and new_email is null from public.signin_email_requests where user_id = test.id('ul_b')),
                'T01: the address is not kept once sent');
 select test.login('coord'); set role authenticated;
 select test.lives(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'again@example.org'), 'T07: a second ask this week');
 reset role;
-select test.login('rp'); set role authenticated;
+select test.login('ops'); set role authenticated;
 select test.lives(format('select public.decline_signin_email_change((select id from public.signin_email_requests where user_id = %L and status = %L))', test.id('ul_b'), 'pending'),
-                  'T01: the Resident Pastor declines one');
+                  'M55: the Deputy Resident Pastor declines one');
 reset role;
 select test.login('coord'); set role authenticated;
 select test.throws(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'third@example.org'),

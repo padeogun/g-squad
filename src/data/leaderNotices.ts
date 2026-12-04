@@ -51,10 +51,10 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
         text: `The leader ${who} was deleted${by}: roles ended and sign-in blocked; they stay a G-Squad member.${d.reason ? ` Reason: ${d.reason}` : ''}` };
     case 'signin_email_changed':
       return { tag: 'Sign-in email', tone: 'neutral',
-        text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. It changes when the new address confirms.` };
+        text: `The change of ${who}'s sign-in email was approved${by} and the confirmation link sent. It changes when the new address confirms.` };
     case 'signin_email_requested':
       return { tag: 'Sign-in email', tone: 'warn', link: '/admin/leaders',
-        text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. It needs your approval: only approve if you know they asked for it.` };
+        text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. The Deputy Resident Pastor approves (only if they know ${who} asked for it); the Resident Pastor is told.` };
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }
