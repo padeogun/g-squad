@@ -160,6 +160,32 @@ isOneToOne: false
       referencedColumns: ["church_id","person_id"]
     }
                   ]
+                },"attendance_restore_requests": {
+                  Row: {
+                    "applied_count": number | null,"backup_exported_at": string | null,"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"first_date": string | null,"id": string,"last_date": string | null,"ops_approved_at": string | null,"ops_approved_by": string | null,"requested_by": string | null,"row_count": number,"rows": NonNullable<Json>,"rp_approved_at": string | null,"rp_approved_by": string | null,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "applied_count"?: number | null,"backup_exported_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"first_date"?: string | null,"id"?: string,"last_date"?: string | null,"ops_approved_at"?: string | null,"ops_approved_by"?: string | null,"requested_by"?: string | null,"row_count": number,"rows": NonNullable<Json>,"rp_approved_at"?: string | null,"rp_approved_by"?: string | null,"status"?: string
+                  }
+                  Update: {
+                    "applied_count"?: number | null,"backup_exported_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"first_date"?: string | null,"id"?: string,"last_date"?: string | null,"ops_approved_at"?: string | null,"ops_approved_by"?: string | null,"requested_by"?: string | null,"row_count"?: number,"rows"?: NonNullable<Json>,"rp_approved_at"?: string | null,"rp_approved_by"?: string | null,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "attendance_restore_requests_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "attendance_restore_requests_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"audit_log": {
                   Row: {
                     "action": string,"actor_id": string | null,"at": string,"church_id": string | null,"detail": NonNullable<Json>,"id": number,"record_id": string | null,"table_name": string | null
@@ -746,6 +772,26 @@ isOneToOne: false
       foreignKeyName: "kyc_settings_church_id_fkey"
       columns: ["church_id"]
 isOneToOne: true
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"leader_notices": {
+                  Row: {
+                    "audience": Database["public"]['Enums']["app_role"],"changed_by": string | null,"changed_by_name": string | null,"church_id": string,"created_at": string,"detail": NonNullable<Json>,"emailed_at": string | null,"id": string,"kind": string,"seen_at": string | null,"seen_by": string | null,"subject_name": string | null,"subject_user": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "audience": Database["public"]['Enums']["app_role"],"changed_by"?: string | null,"changed_by_name"?: string | null,"church_id": string,"created_at"?: string,"detail"?: NonNullable<Json>,"emailed_at"?: string | null,"id"?: string,"kind": string,"seen_at"?: string | null,"seen_by"?: string | null,"subject_name"?: string | null,"subject_user"?: string | null
+                  }
+                  Update: {
+                    "audience"?: Database["public"]['Enums']["app_role"],"changed_by"?: string | null,"changed_by_name"?: string | null,"church_id"?: string,"created_at"?: string,"detail"?: NonNullable<Json>,"emailed_at"?: string | null,"id"?: string,"kind"?: string,"seen_at"?: string | null,"seen_by"?: string | null,"subject_name"?: string | null,"subject_user"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "leader_notices_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
       referencedRelation: "churches"
       referencedColumns: ["id"]
     }
@@ -1596,14 +1642,14 @@ isOneToOne: false
                   ]
                 },"project_types": {
                   Row: {
-                    "church_id": string,"created_at": string,"default_level": Database["public"]['Enums']["project_level"],"id": string,"is_active": boolean,"is_teci_kyc": boolean,"maturity_habit": boolean,"name": string,"newsletter_tag": string | null
+                    "church_id": string,"created_at": string,"default_level": Database["public"]['Enums']["project_level"],"id": string,"is_active": boolean,"is_builtin": boolean,"is_teci_kyc": boolean,"maturity_habit": boolean,"name": string,"newsletter_tag": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"is_teci_kyc"?: boolean,"maturity_habit"?: boolean,"name": string,"newsletter_tag"?: string | null
+                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"is_builtin"?: boolean,"is_teci_kyc"?: boolean,"maturity_habit"?: boolean,"name": string,"newsletter_tag"?: string | null
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"is_teci_kyc"?: boolean,"maturity_habit"?: boolean,"name"?: string,"newsletter_tag"?: string | null
+                    "church_id"?: string,"created_at"?: string,"default_level"?: Database["public"]['Enums']["project_level"],"id"?: string,"is_active"?: boolean,"is_builtin"?: boolean,"is_teci_kyc"?: boolean,"maturity_habit"?: boolean,"name"?: string,"newsletter_tag"?: string | null
                   }
                   Relationships: [
                     {
@@ -2248,6 +2294,9 @@ isOneToOne: false
 "decide_absence":
 { Args: { "p_approve": boolean,"p_id": string }; Returns: undefined
                            },
+"decide_attendance_restore":
+{ Args: { "p_approve": boolean,"p_id": string }; Returns: string
+                           },
 "decide_serving_approval":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string }; Returns: undefined
                            },
@@ -2447,6 +2496,9 @@ isOneToOne: false
 "request_absence":
 { Args: { "p_ends": string,"p_proxy": string,"p_starts": string }; Returns: string
                            },
+"request_attendance_restore":
+{ Args: { "p_exported_at"?: string,"p_rows": Json }; Returns: string
+                           },
 "restore_service_attendance":
 { Args: { "p_rows": Json }; Returns: number
                            },
@@ -2492,6 +2544,11 @@ isOneToOne: false
 "unit_dashboard":
 { Args: { "p_unit": string }; Returns: Json
                            },
+"unlinked_leaders":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "user_id": string
+            }[]
+                           },
 "values_in_action_counts":
 { Args: { "p_from": string,"p_to": string,"p_unit"?: string }; Returns: {
               "letter": string,"recognitions": number,"value_name": string
@@ -2501,6 +2558,9 @@ isOneToOne: false
 { Args: { "p_unit"?: string }; Returns: {
               "grid_id": string,"is_sunday_service": boolean,"month": string,"project_id": string,"project_name": string,"project_status": Database["public"]['Enums']["project_status"],"slots_needed": number,"spare": number,"unit_id": string,"unit_name": string
             }[]
+                           },
+"withdraw_attendance_restore":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "withdraw_recognition_sharing":
 { Args: { "p_recognition": string }; Returns: undefined

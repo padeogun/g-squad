@@ -293,9 +293,9 @@ export function KycInvite() {
         )}
         {projects.data?.length === 0 && (
           <Notice tone="info" title="No KYC sessions set up">
-            Mark a project type as a KYC session in{' '}
-            <Link to="/admin">Reference forms → Project types</Link>, then add an event of
-            that type in <Link to="/projects">Projects and events</Link>.
+            {/* Migration 53: KYC is TECi Stage 1; the event type is built in, nothing to mark. */}
+            Add the year's sessions in <Link to="/projects">Projects and events</Link> with the
+            event type <strong>TECi Stage 1 – Know Your Church</strong>. They appear here straight away.
           </Notice>
         )}
         {(projects.data?.length ?? 0) > 0 && (

@@ -13,23 +13,24 @@
 //   RESEND_API_KEY       Resend API key (email channel)
 //   KYC_FROM             "Name <addr@domain>" — sender for KYC invite emails; falls back
 //                        to NEWSLETTER_FROM if absent
-//   WHATSAPP_TOKEN       Meta Cloud API bearer token (WhatsApp channel)
-//   WHATSAPP_PHONE_ID    Meta Cloud API phone number ID
-//   WHATSAPP_TEMPLATE_ID Optional: approved template name; plain text is used without it
-//   WHATSAPP_TEMPLATE_LANG Optional: BCP-47 language code for the template (default: en)
+//   WhatsApp: Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM, optional
+//                     TWILIO_KYC_CONTENT_SID) or, if Twilio is not set, Meta Cloud API
+//                     (WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, optional WHATSAPP_TEMPLATE_ID /
+//                     WHATSAPP_TEMPLATE_LANG). See ../_shared/whatsapp.ts.
 //   ALLOWED_ORIGINS      Optional; comma-separated allowed browser origins
 // -------------------------------------------------------------------------------------
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 import { corsHeaders, defaultOrigins, parseOrigins } from '../invite-leader/logic.ts';
 import { readLimited, validFrom } from '../_shared/http.ts';
+import { sendWhatsApp, whatsAppConfig } from '../_shared/whatsapp.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY    = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const RESEND_KEY  = Deno.env.get('RESEND_API_KEY') ?? '';
 const FROM        = validFrom(Deno.env.get('KYC_FROM') ?? Deno.env.get('NEWSLETTER_FROM'));
-const WA_TOKEN    = Deno.env.get('WHATSAPP_TOKEN') ?? '';
-const WA_PHONE_ID = Deno.env.get('WHATSAPP_PHONE_ID') ?? '';
+// Twilio first, Meta Cloud API as the fallback (Paul, 4 Dec 2026).
+const WHATSAPP    = whatsAppConfig((k) => Deno.env.get(k));
 const ALLOWED     = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -124,63 +125,6 @@ async function sendEmail(
   if (!res.ok) {
     console.error('kyc email send failed', res.status); // no address in logs
     return `Email service error (${res.status})`;
-  }
-  return null;
-}
-
-// --- WhatsApp via Meta Cloud API ----------------------------------------------------
-// When WHATSAPP_TEMPLATE_ID is set, sends an approved template message (required for
-// contacts outside the 24-hour session window). Without it, falls back to a plain text
-// message (works within the 24-hour window after the contact last messaged the number).
-
-async function sendWhatsApp(
-  to: string,
-  name: string,
-  projectName: string,
-): Promise<string | null> {
-  const templateId   = Deno.env.get('WHATSAPP_TEMPLATE_ID') ?? '';
-  const templateLang = Deno.env.get('WHATSAPP_TEMPLATE_LANG') ?? 'en';
-  const toDigits     = to.replace(/\D/g, '');
-
-  const message: Record<string, unknown> = templateId
-    ? {
-        type: 'template',
-        template: {
-          name: templateId,
-          language: { code: templateLang },
-          components: [
-            {
-              type: 'body',
-              parameters: [
-                { type: 'text', text: name },
-                { type: 'text', text: projectName },
-              ],
-            },
-          ],
-        },
-      }
-    : {
-        type: 'text',
-        text: {
-          body: `Hi ${name}, you're invited to ${projectName} — Know Your Church at TEC Manchester. We look forward to seeing you!`,
-        },
-      };
-
-  let res: Response;
-  try {
-    res = await fetch(`https://graph.facebook.com/v19.0/${WA_PHONE_ID}/messages`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${WA_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messaging_product: 'whatsapp', to: toDigits, ...message }),
-      signal: AbortSignal.timeout(20_000),
-    });
-  } catch {
-    return 'The WhatsApp service could not be reached';
-  }
-  if (res.status === 429) return 'The WhatsApp service rate limit was reached; try again later';
-  if (!res.ok) {
-    console.error('kyc whatsapp send failed', res.status); // no phone number in logs
-    return `WhatsApp service error (${res.status})`;
   }
   return null;
 }
@@ -291,11 +235,10 @@ Deno.serve(async (req) => {
   }
 
   if (channels.includes('whatsapp')) {
-    const err = (!WA_TOKEN || !WA_PHONE_ID)
-      ? 'WhatsApp service is not configured on this server'
-      : !inv.invitee_phone
+    const err = !inv.invitee_phone
       ? 'No phone number on this invitation'
-      : await sendWhatsApp(inv.invitee_phone, inv.invitee_name, projectName);
+      : await sendWhatsApp(WHATSAPP, inv.invitee_phone,
+                           { name: inv.invitee_name, session: projectName, date: dateLabel(projectStartsAt) });
     if (err) errors.push(`whatsapp: ${err}`); else sentNow.push('whatsapp');
   }
   for (const h of held) errors.push(`${h}: held back (test mode)`);

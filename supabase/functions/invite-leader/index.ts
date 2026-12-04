@@ -2,7 +2,8 @@
 // Edge Function: invite-leader
 //
 // Invites a leader by email and gives them their G-Squad roles in one step.
-//   POST { email, display_name, roles: [{ role, unit_id?, purpose_id? }] }
+//   POST { email, display_name, roles: [{ role, unit_id?, purpose_id? }], person_id }
+//        person_id (migration 53): their G-Squad member record, linked to the new login.
 //   POST { resend_user_id }   (migration 40: a fresh link for a leader who hasn't accepted)
 //   Authorization: Bearer <the signed-in inviter's access token>
 //
@@ -162,9 +163,16 @@ Deno.serve(async (req) => {
   }
 
   // The leader's account row, as the caller: joins the caller's church automatically.
-  const { error: accountError } = await asCaller.from('app_users').insert({ id: newId, display_name: invite.display_name });
+  // Migration 53: linked to their member record as it is created (every leader is a member).
+  const { error: accountError } = await asCaller
+    .from('app_users')
+    .insert({ id: newId, display_name: invite.display_name, person_id: invite.person_id ?? null });
   if (accountError) {
     await rollback(false);
+    // The member record is already another login's, or not an active member (our own messages).
+    if (/member/i.test(accountError.message ?? '') || /one_login_per_person/.test(accountError.message ?? '')) {
+      return json(409, { error: /active/i.test(accountError.message ?? '') ? 'Choose an active G-Squad member' : 'That member is already linked to another login' }, cors);
+    }
     if (accountError.code === '23505') {
       return json(409, { error: 'This email address already has an account or a pending invitation' }, cors);
     }
