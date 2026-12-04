@@ -17,7 +17,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, usePurposes, useUnits, useLeaders } from '../../data/reference';
+import { byId, usePurposes, isServingUnit, useUnits, useLeaders } from '../../data/reference';
 import {
   grantableRoles,
   hasRole,
@@ -467,7 +467,7 @@ function RoleFields({
             { value: '', label: 'Choose a unit' },
             ...(units.data ?? [])
               // No co-leads: a team that has a Team Lead isn't offered for another.
-              .filter((u) => u.is_active && (value.role !== 'unit_lead' || !ledTeams.has(u.id)))
+              .filter((u) => isServingUnit(u) && (value.role !== 'unit_lead' || !ledTeams.has(u.id)))
               .map((u) => ({ value: u.id, label: u.name })),
           ]}
         />

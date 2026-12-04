@@ -2262,14 +2262,14 @@ isOneToOne: false
                   ]
                 },"units": {
                   Row: {
-                    "church_id": string,"created_at": string,"id": string,"is_active": boolean,"name": string,"objectives": string | null,"purpose_id": string | null,"regular_monthly_need": number,"scope": string | null,"target_headcount": number | null
+                    "church_id": string,"created_at": string,"id": string,"is_active": boolean,"is_leadership": boolean,"name": string,"objectives": string | null,"purpose_id": string | null,"regular_monthly_need": number,"scope": string | null,"target_headcount": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name": string,"objectives"?: string | null,"purpose_id"?: string | null,"regular_monthly_need"?: number,"scope"?: string | null,"target_headcount"?: number | null
+                    "church_id"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_leadership"?: boolean,"name": string,"objectives"?: string | null,"purpose_id"?: string | null,"regular_monthly_need"?: number,"scope"?: string | null,"target_headcount"?: number | null
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"objectives"?: string | null,"purpose_id"?: string | null,"regular_monthly_need"?: number,"scope"?: string | null,"target_headcount"?: number | null
+                    "church_id"?: string,"created_at"?: string,"id"?: string,"is_active"?: boolean,"is_leadership"?: boolean,"name"?: string,"objectives"?: string | null,"purpose_id"?: string | null,"regular_monthly_need"?: number,"scope"?: string | null,"target_headcount"?: number | null
                   }
                   Relationships: [
                     {

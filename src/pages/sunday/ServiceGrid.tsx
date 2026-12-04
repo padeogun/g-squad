@@ -15,7 +15,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, useChurchRoles, useUnits } from '../../data/reference';
+import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
 import {
   endOf,
   finaliseDeadline,
@@ -446,7 +446,7 @@ function SegmentForm({
           hint="(optional)"
           value={unitId}
           onChange={(e) => setUnitId(e.target.value)}
-          options={[{ value: '', label: 'None' }, ...(units.data ?? []).filter((u) => u.is_active).map((u) => ({ value: u.id, label: u.name }))]}
+          options={[{ value: '', label: 'None' }, ...(units.data ?? []).filter(isServingUnit).map((u) => ({ value: u.id, label: u.name }))]}
         />
         <MemberPicker
           id="seg-person"
@@ -718,7 +718,7 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
             }}
             options={[
               { value: '', label: 'Choose a unit' },
-              ...(units.data ?? []).filter((u) => u.is_active && mayEdit(u.id)).map((u) => ({ value: u.id, label: u.name })),
+              ...(units.data ?? []).filter((u) => isServingUnit(u) && mayEdit(u.id)).map((u) => ({ value: u.id, label: u.name })),
             ]}
           />
           <SelectField

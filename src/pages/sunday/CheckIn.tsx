@@ -10,7 +10,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, useChurchRoles, useUnits } from '../../data/reference';
+import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
 import { fullName, usePersonNames } from '../../data/people';
 import { longDate, todayIso } from '../../data/sundays';
 import { useUnitAssignments, type Assignment } from '../../data/rota';
@@ -32,7 +32,7 @@ export function CheckIn() {
   const units = useUnits();
   const isOps = hasRole(me.data, 'operations_lead');
   const led = ledUnitIds(me.data);
-  const choices = (units.data ?? []).filter((u) => u.is_active && (isOps || led.includes(u.id)));
+  const choices = (units.data ?? []).filter((u) => isServingUnit(u) && (isOps || led.includes(u.id)));
   const [chosen, setChosen] = useState('');
   const unitId = chosen || choices[0]?.id || '';
   const [date, setDate] = useState(latestSunday);
