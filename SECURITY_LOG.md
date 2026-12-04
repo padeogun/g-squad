@@ -2080,3 +2080,7 @@ Nothing above Info. No database change.
 **Checks:** `npm run db:test` on local Postgres: **1589 of 1589 checks pass** (unchanged by this review). S02–S08 were shown by hand on `gsquad_test` inside rolled-back transactions. S01 was found by reading `invite-leader` together with the test "M53: no leader role until the login is linked", which shows the refusal. S09 was found by reading the code. The re-created functions were compared with their earlier text. `npm run check` was not re-run. Line numbers refer to migration 53 as it was in 773c26a. Commit fa75621 ("Invites link the new leader to their member record") arrived during this review and changes `invite-leader` and migration 53 for S01. It is outside this scope and was not reviewed. The 1589 count is from 773c26a's tests (fa75621 reports 1593).
 
 **Fixes (same branch, before migration 53 was applied anywhere):** all ten. `npm run db:test`: **1609 of 1609 checks passed**. `npm run check` passes (305 unit tests); Deno check passes.
+
+## Dependency update — DOMPurify 3.5.1 (4 Dec 2026)
+
+`npm audit` (CI) reported DOMPurify <=3.4.18 (high: GHSA-qm7q-q8h9-jg8q, GHSA-hrxw-jjj6-2g2j, SAFE_FOR_TEMPLATES bypass). DOMPurify is an optional dependency of jsPDF (PDF export); the app does not use SAFE_FOR_TEMPLATES. Lockfile updated to 3.5.1 only. `npm audit --omit=dev --audit-level=high`: 0 vulnerabilities.
