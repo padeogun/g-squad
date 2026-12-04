@@ -239,7 +239,9 @@ select test.login('b_ops');
 set role authenticated;
 -- Migration 53: plus the leaders' own member records (every leader is a member).
 select test.ok((select count(*) from public.people) = 1 + (select count(*) from public.app_users where person_id is not null), 'Other church sees only its own person');
-select test.ok((select count(*) from public.units) = 1, 'Other church sees only its own unit');
+-- Migration 58: plus its own Leadership team.
+select test.ok((select count(*) from public.units where not is_leadership) = 1
+               and (select count(*) from public.units where is_leadership) = 1, 'Other church sees only its own unit');
 select test.ok((select count(*) from public.projects) = 0, 'Other church sees no TEC projects');
 select test.throws(format('insert into public.people (church_id, first_name, surname, created_by) values (%L, %L, %L, %L)',
                           test.id('churchA'), 'X', 'Y', test.id('b_ops')),
@@ -1157,6 +1159,7 @@ select test.throws(format('delete from public.church_settings where church_id = 
 -- admin (service role) job that clears its reference lists first.
 select test.login('nobody');
 delete from public.church_roles where church_id = (select id from public.churches where slug = 'third-church');
+delete from public.units where church_id = (select id from public.churches where slug = 'third-church');   -- migration 58: its Leadership team
 select test.lives($q$delete from public.churches where slug = 'third-church'$q$,
                   'I01/I04: a church can still be deleted, and its settings row goes with it (cascade)');
 select test.ok(not exists (select 1 from public.church_settings s where not exists (select 1 from public.churches c where c.id = s.church_id)),
@@ -7367,6 +7370,106 @@ select test.ok(test.err(format($q$delete from public.team_demand d where d.proje
                                               and a.serve_date = d.on_date and a.status = 'planned')$q$, test.id('rota'), test.id('A1')))
                like 'People are already booked for this%', 'X03: a need with people booked cannot be removed by the unit');
 reset role;
+
+-- Migration 58 (Paul, 4 Dec 2026): every leader is a member of the Leadership team, led by
+-- the Resident Pastor. The team is kept by the database and is not a serving team.
+reset role; select test.login('');
+insert into test.ids select 'lt_a', u.id from public.units u where u.church_id = test.id('churchA') and u.is_leadership;
+select test.ok((select count(*) from public.units where is_leadership) = (select count(*) from public.churches)
+               and test.id('lt_a') is not null, 'M58: every church has one Leadership team');
+select test.ok((select purpose_id is null and is_active and regular_monthly_need = 0 from public.units where id = test.id('lt_a')),
+               'M58: ... with no purpose, active, needing no regular volunteers');
+select test.ok(not exists (select 1 from app.leadership_people(test.id('churchA')) l
+                           where not exists (select 1 from public.unit_memberships m
+                                             where m.unit_id = test.id('lt_a') and m.person_id = l.person_id and m.status = 'active')),
+               'M58: every linked leader with a role is a member');
+select test.ok(not exists (select 1 from public.unit_memberships m
+                           where m.unit_id = test.id('lt_a') and m.status <> 'ended'
+                             and not exists (select 1 from app.leadership_people(test.id('churchA')) l where l.person_id = m.person_id)),
+               'M58: ... and nobody else is');
+select test.ok(not exists (select 1 from public.unit_memberships m
+                           where m.unit_id = test.id('lt_a') and m.status <> 'ended' and m.is_team_leader
+                             and not exists (select 1 from app.leadership_people(test.id('churchA')) l where l.person_id = m.person_id and l.is_rp)),
+               'M58: only a Resident Pastor''s record carries the Team Lead label');
+
+insert into test.ids select 'lt_member', m.person_id from public.unit_memberships m
+ where m.unit_id = test.id('lt_a') and m.status = 'active' and not m.is_team_leader order by m.person_id limit 1;
+
+-- Who leads it.
+select test.login('rp'); set role authenticated;
+select test.ok(app.is_unit_lead_of(test.id('lt_a')), 'M58: the Resident Pastor leads the Leadership team');
+select test.ok((select count(*) > 0 from public.unit_memberships where unit_id = test.id('lt_a')), 'M58: ... and sees its members');
+select test.lives(format('insert into public.one_to_ones (person_id, unit_id, quarter_start, held_on, feeling) values (%L, %L, %L, %L, %L)',
+                         test.id('lt_member'), test.id('lt_a'), date_trunc('quarter', current_date)::date, current_date, 'doing_well'),
+                  'M58: the Resident Pastor records a one-to-one with a leader');
+select test.throws(format('update public.unit_memberships set leadership_stage_id = null, church_role_id = null where unit_id = %L and person_id = %L',
+                          test.id('lt_a'), test.id('lt_member')),
+                   'M58: ... but cannot change its places by hand');
+select test.ok(not exists (select 1 from jsonb_array_elements(public.church_dashboard()->'units_table') e
+                           where (e->>'unit_id')::uuid = test.id('lt_a')), 'M58: the dashboard''s Units table leaves it out');
+select test.ok(not exists (select 1 from public.capacity_calendar(extract(year from current_date)::int) c where c.unit_id = test.id('lt_a')),
+               'M58: ... and so does the capacity calendar');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.ok(not app.is_unit_lead_of(test.id('lt_a')), 'M58: the Operations Lead does not lead it');
+select test.throws(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', test.id('p1'), test.id('lt_a')),
+                   'M58: nobody adds a member by hand');
+select test.throws(format('insert into public.team_demand (project_id, unit_id, on_date, slots_needed, hours) select %L, %L, on_date, 1, 1 from public.team_demand where project_id = %L limit 1',
+                          test.id('rota'), test.id('lt_a'), test.id('rota')),
+                   'M58: no rota needs on it');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)', test.id('ul_b'), 'deputy_unit_lead', test.id('lt_a')),
+                   'M58: no Team Lead or Deputy assignment on it');
+select test.throws(format('update public.units set is_active = false where id = %L', test.id('lt_a')), 'M58: it cannot be switched off');
+select test.throws(format('update public.units set purpose_id = (select id from public.purposes limit 1) where id = %L', test.id('lt_a')),
+                   'M58: ... nor put under a purpose (Purpose Heads never read leaders'' one-to-ones)');
+select test.throws(format('update public.units set is_leadership = true where id = %L', test.id('A1')), 'M58: no other team can be made the Leadership team');
+select test.throws(format('delete from public.units where id = %L', test.id('lt_a')), 'M58: it cannot be deleted');
+reset role;
+
+-- It follows roles: ending a leader's last role ends their place; giving one back restores it.
+select test.login('');
+insert into test.ids select 'lt_user', u.id from public.app_users u
+ where u.church_id = test.id('churchA') and u.person_id = test.id('lt_member');
+create temp table m58_roles as select id from public.role_assignments where user_id = test.id('lt_user') and is_active;
+update public.role_assignments set is_active = false where id in (select id from m58_roles);
+select test.ok(not exists (select 1 from public.unit_memberships where unit_id = test.id('lt_a') and person_id = test.id('lt_member') and status <> 'ended'),
+               'M58: a leader with no role leaves the Leadership team');
+update public.role_assignments set is_active = true where id in (select id from m58_roles);
+select test.ok(exists (select 1 from public.unit_memberships where unit_id = test.id('lt_a') and person_id = test.id('lt_member') and status = 'active'),
+               'M58: ... and rejoins when given a role again');
+drop table m58_roles;
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('lt_user'), 'resident_pastor');
+select test.ok((select is_team_leader from public.unit_memberships where unit_id = test.id('lt_a') and person_id = test.id('lt_member') and status = 'active'),
+               'M58: a Resident Pastor with a member record is the team''s Team Lead');
+update public.role_assignments set is_active = false where user_id = test.id('lt_user') and role = 'resident_pastor';
+select test.ok((select not is_team_leader from public.unit_memberships where unit_id = test.id('lt_a') and person_id = test.id('lt_member') and status = 'active'),
+               'M58: ... and goes back to Member when the role ends');
+
+-- Leading is not serving: the Leadership team does not count towards the R3 team limit.
+update public.church_settings set units_before_approval = 1 where church_id = test.id('churchA');
+insert into test.ids
+select 'lt_r3', l.person_id from app.leadership_people(test.id('churchA')) l
+where not exists (select 1 from public.unit_memberships m where m.person_id = l.person_id and m.status <> 'ended' and m.unit_id <> test.id('lt_a'))
+order by l.person_id limit 1;
+insert into test.ids
+select 'lt_r3_unit', u.id from public.units u
+where u.church_id = test.id('churchA') and u.is_active and not u.is_leadership
+  and not exists (select 1 from public.unit_memberships m where m.unit_id = u.id and m.person_id = test.id('lt_r3') and m.status <> 'ended')
+order by u.name limit 1;
+select test.login('ops'); set role authenticated;
+select test.lives(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', test.id('lt_r3'), test.id('lt_r3_unit')),
+                  'M58: a leader joins one more serving team');
+reset role;
+select test.ok((select status = 'active' from public.unit_memberships
+                where person_id = test.id('lt_r3') and unit_id = test.id('lt_r3_unit') and status <> 'ended'),
+               'M58: ... without waiting for approval (the Leadership team is not counted)');
+update public.church_settings set units_before_approval = 2 where church_id = test.id('churchA');
+select test.ok(not has_function_privilege('authenticated', 'app.sync_leadership_team(uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.leadership_people(uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.add_leadership_team(uuid)', 'execute'),
+               'M58: signed-in users cannot run the sync or add a Leadership team');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
