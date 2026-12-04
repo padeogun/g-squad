@@ -2237,3 +2237,25 @@ Nothing above Info. No database change.
 ## Security review 63 — Leadership team: engagement and pipeline cards hidden (front end, 4 Dec 2026)
 
 **Scope:** `MyUnit.tsx` only: the Engagement mix and Leadership pipeline cards are not shown on the Leadership team (Paul, 4 Dec 2026). **Reviewer:** independent AI review agent. **Result:** no findings. No data access changes (row-level security still decides reads; the same query runs), no hooks-order change (plain JSX), no new injection surface. `npm run check` passes (331 unit tests).
+
+## Security review 64 — Leaders table redesign: fixed columns and a per-row Manage panel (front end, 4 Dec 2026)
+
+**Date:** 4 Dec 2026. **Scope:** branch `claude/leaders-table-redesign`, front end only (no migration): `src/pages/admin/Leaders.tsx` (fixed grid table, role chips capped at two plus +N, account filter as one segmented control, every per-row change moved into a "Manage" panel) and the new `.app-leaders-*` rules in `app.css`. **Reviewer:** independent AI review agent, comparing the diff with `HEAD:src/pages/admin/Leaders.tsx` and `LinkedMember.tsx`. Row-level security and the Edge Functions remain the real gate; this review checks the screen did not offer more than before.
+
+**Checked and found sound:**
+- **Every action is offered under the same conditions as before.** Remove role: `canInvite && !isMe && offer.includes(role)`. Add role: `canInvite && !isMe`, with the same offer filter (senior holder, migration 42 clash, migration 56 single holder). Resend invitation: also active and pending. Switch on/off: `canInvite && !isMe`. Edit details: also `isCoordinator`. Ask to delete: also `isCoordinator`, active, not the Resident Pastor. Link/Change: `canLink && !isMe` and the Resident Pastor's login only by the Resident Pastor (migration 52), passed to `LinkedMember` unchanged; Unlink still needs `canLink` and no roles (migration 53). The new inline "Link" button in the Member record cell appears only when unlinked and the row may be linked, and only opens the panel. The Manage button appears only when one of the two rules allows something; the panel's Account section only for `canInvite && !isMe`.
+- **No new data shown.** The cells show the same name, roles, linked member name and status as before; initials and `title` attributes repeat text already on screen; the panel's role list and `LinkedMember` are the same as the old cells. The pending, combined and unlinked queries are still enabled only for inviters.
+- **No injection or secrets.** No `dangerouslySetInnerHTML`; all text goes through React's escaping; no keys or secrets added.
+- **Destructive actions keep their confirmations.** Remove role and Unlink still confirm with the role and leader named; Ask to delete still asks for a reason.
+- **ASHLIE.** No scores or rankings added.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| A01 | Info | All per-row actions are offered under exactly the conditions of the old table (listed above); no widening. | None. | — | `Leaders.tsx` |
+| A02 | Low | When the panel was open, the Manage button read "Close" but was named "Manage {leader}", so voice control users could not press it by what they saw (WCAG 2.5.3); the panel's single cell did not say it spans the five columns. | Name it by its visible text; `aria-colspan`. | Fixed: "Close Manage for {leader}" when open; `aria-colspan={5}` on the panel cell. | `Leaders.tsx` |
+| A03 | Low | Switch off (which acts at once, with no confirmation) and Edit details did not name the leader (as before, but now in a panel away from the name). | Put the leader's name in the button's name. | Fixed: "Switch off {leader}", "Switch on {leader}", "Edit details of {leader}". | `Leaders.tsx` |
+| A04 | Low | Roles past the first two were only in a `title` and an `aria-label` on a plain span (ignored by most screen readers). View-only leaders have no Manage panel, so the rest of the list was lost to them, unlike the old table. | Give screen readers the whole list. | Fixed: the full list is in visually hidden text; the shortened chips are hidden from assistive tech. Accepted: a sighted keyboard-only viewer sees the rest only on hover (no data is withheld by the database). | `Leaders.tsx` |
+| A05 | Info | The inline "Link" button and the panel's own Link button had the same name. | Tell them apart. | Fixed: the inline one is "Link the member record for {leader} (opens Manage)". | `Leaders.tsx` |
+| A06 | Info | No XSS, no secrets, no new data, no ASHLIE scoring. | None. | — | — |
+
+**Checks:** `npm run check` passes (331 unit tests). `npm run db:test` not run (no database change).
