@@ -20,10 +20,15 @@ export const useUnits = () =>
       rows(
         supabase
           .from('units')
-          .select('id, name, purpose_id, target_headcount, regular_monthly_need, is_active, objectives, scope')
+          .select('id, name, purpose_id, target_headcount, regular_monthly_need, is_active, is_leadership, objectives, scope')
           .order('name'),
       ),
   });
+
+// Migration 58: the Leadership team (every leader, led by the Resident Pastor) is a team but
+// not a serving unit, so pickers for rotas, bookings, projects, new members and Team Lead
+// roles leave it out. The database refuses it there anyway; this keeps it off the list.
+export const isServingUnit = (u: { is_active: boolean; is_leadership: boolean }) => u.is_active && !u.is_leadership;
 
 export const usePurposes = () =>
   useQuery({ queryKey: ['ref', 'purposes'], queryFn: () => rows(supabase.from('purposes').select('id, name').order('name')) });

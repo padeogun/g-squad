@@ -94,6 +94,9 @@ export const FORMS: FormDef[] = [
         inList: true,
       },
     ],
+    // Migration 58: the Leadership team (every leader, led by the Resident Pastor) is made and
+    // kept by the app: only its objectives, scope and target size can be changed.
+    protectedRows: { flag: 'is_leadership', editable: ['objectives', 'scope', 'target_headcount'], label: 'Leadership team' },
   },
   {
     id: 'roles',

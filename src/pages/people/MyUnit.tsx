@@ -76,12 +76,41 @@ export function MyUnit() {
           not shown.
         </Notice>
       )}
-      {unitId && <Team key={unitId} unitId={unitId} target={unit?.target_headcount ?? null} canEdit={canEdit} />}
+      {/* Migration 58: the Leadership team's places follow leaders' roles, so they are not edited here. */}
+      {unit?.is_leadership && (
+        <Notice tone="info" title="Every leader, by default">
+          Leaders join this team automatically when they are given a role, and leave it when their last role ends. Change a
+          leader's roles on <Link to="/admin/leaders">Leaders</Link>. A leader appears here once their login is linked to their
+          member record.
+        </Notice>
+      )}
+      {unitId && (
+        <Team
+          key={unitId}
+          unitId={unitId}
+          target={unit?.target_headcount ?? null}
+          canEdit={canEdit}
+          isLeadership={!!unit?.is_leadership}
+        />
+      )}
     </>
   );
 }
 
-function Team({ unitId, target, canEdit }: { unitId: string; target: number | null; canEdit: boolean }) {
+function Team({
+  unitId,
+  target,
+  canEdit,
+  isLeadership,
+}: {
+  unitId: string;
+  target: number | null;
+  canEdit: boolean;
+  isLeadership: boolean;
+}) {
+  // Migration 58: the Leadership team is led by the Resident Pastor (one-to-ones as usual) but
+  // its places are kept by the database, and it has no rota, so serving parts are left out.
+  const editPlaces = canEdit && !isLeadership;
   const qc = useQueryClient();
   const people = usePeople();
   const memberships = useMemberships();
@@ -139,12 +168,14 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
               tone="brand"
             />
             <StatTile label="Active" value={dash.data.engagement.active} note="served 2+ times in 8 weeks" />
-            <StatTile
-              label="Next 8 weeks"
-              value={dash.data.open_8_weeks}
-              note="slots still unfilled"
-              tone={dash.data.open_8_weeks ? 'danger' : 'default'}
-            />
+            {!isLeadership && (
+              <StatTile
+                label="Next 8 weeks"
+                value={dash.data.open_8_weeks}
+                note="slots still unfilled"
+                tone={dash.data.open_8_weeks ? 'danger' : 'default'}
+              />
+            )}
             {/* Only one-to-ones this leader may read (the ones they wrote; R01). */}
             {dash.data.one_to_ones_visible && (
               <StatTile label="One-to-ones" value={dash.data.one_to_ones_quarter ?? 0} note={`yours this quarter, of ${dash.data.headcount}`} />
@@ -152,7 +183,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
             <StatTile label="Check-ins raised" value={dash.data.checkins_open} note="open, needing a conversation" />
           </div>
           {/* Coming projects short of volunteers from this team (decision of 25 Oct 2026). */}
-          <ShortfallsCard unitId={unitId} />
+          {!isLeadership && <ShortfallsCard unitId={unitId} />}
           <div className="app-card-grid">
             <Card title="Engagement mix">
               <EngagementBar mix={dash.data.engagement} />
@@ -176,11 +207,11 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
       )}
       {/* Migration 33: the team's quarterly conversation on the four focus areas. */}
       {/* Migration 34: new members settling in (steps are ticked on each member's record). */}
-      <SettlingInCard unitId={unitId} />
+      {!isLeadership && <SettlingInCard unitId={unitId} />}
       {/* Migration 36: attending and serving at events as team engagement. */}
       <TeamEngagementCard key={`te-${unitId}`} unitId={unitId} />
       {/* Migration 37: the team's programmes; reporting ones feed the monthly programme report. */}
-      <ProgrammesCard key={`pg-${unitId}`} unitId={unitId} canEdit={canEdit} />
+      {!isLeadership && <ProgrammesCard key={`pg-${unitId}`} unitId={unitId} canEdit={canEdit} />}
       <TeamConversation key={unitId} unitId={unitId} canEdit={canEdit} />
       {update.isError && (
         <Notice tone="danger" title="That change wasn't made">
@@ -190,7 +221,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
       <Card
         title="Team"
         action={
-          canEdit ? (
+          editPlaces ? (
             <Link to="/members/new" className="tec-btn tec-btn-primary tec-btn-sm">
               Add a member
             </Link>
@@ -225,7 +256,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
                     {p?.status === 'paused' && <Chip tone="warn">Paused</Chip>}
                   </span>
                 ),
-                role: !canEdit ? (
+                role: !editPlaces ? (
                   roleName(m.church_role_id)
                 ) : (
                   <SelectField
@@ -238,7 +269,7 @@ function Team({ unitId, target, canEdit }: { unitId: string; target: number | nu
                     onChange={(e) => update.mutate({ id: m.id, patch: { church_role_id: e.target.value || null } })}
                   />
                 ),
-                stage: !canEdit ? (
+                stage: !editPlaces ? (
                   stageName(m.leadership_stage_id)
                 ) : (
                   <SelectField

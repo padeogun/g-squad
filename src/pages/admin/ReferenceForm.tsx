@@ -131,7 +131,7 @@ function FormScreen({ def }: { def: FormDef }) {
               const cells: Record<string, ReactNode> = { id: r.id };
               for (const f of listFields) cells[f.key] = display(f, r[f.key], lookups);
               // App-owned rows (default team roles) are marked, and can't be switched off or removed.
-              const isProtected = !!def.protectedRows && r[def.protectedRows.flag] != null;
+              const isProtected = isProtectedRow(def, r);
               if (def.hasActive)
                 cells._status = (
                   <>
@@ -198,7 +198,7 @@ function EditPanel({
   });
   // On an app-owned row only some fields can change; the rest are shown but locked.
   const locked = (key: string) =>
-    !!row && !!def.protectedRows && row[def.protectedRows.flag] != null && !def.protectedRows.editable.includes(key);
+    !!row && isProtectedRow(def, row) && !def.protectedRows!.editable.includes(key);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const save = useMutation({
@@ -232,7 +232,7 @@ function EditPanel({
       <form className="app-form" onSubmit={onSubmit} noValidate>
         {/* SECURITY REVIEW 13 (S09): say why some fields are greyed out, rather than leaving
             locked controls unexplained (screen readers only announce "dimmed"). */}
-        {row && def.protectedRows && row[def.protectedRows.flag] != null && (
+        {row && isProtectedRow(def, row) && (
           <p className="type-caption" style={{ margin: 0 }}>
             This is one of the app's default {def.title.toLowerCase()}. Only{' '}
             {def.fields
@@ -359,13 +359,24 @@ function Field({
 type Lookups = Record<LookupName, { value: string; label: string }[]>;
 
 // One lookup list (id + name), fetched only when the form has a field that uses it.
+// A row the app made and keeps (a default team role, a report section, the Leadership team).
+// A boolean flag counts only when true (units.is_leadership is false on every other unit).
+function isProtectedRow(def: FormDef, row: Record<string, unknown>): boolean {
+  if (!def.protectedRows) return false;
+  const v = row[def.protectedRows.flag];
+  return v != null && v !== false;
+}
+
 function useLookupList(name: LookupName, enabled: boolean) {
   return (
     useQuery({
       queryKey: ['ref', name, 'options'],
       enabled,
       queryFn: async () => {
-        const { data, error } = await db.from(name).select('id, name').order('name');
+        let q = db.from(name).select('id, name');
+        // Migration 58: the Leadership team is not a serving unit, so it is never offered here.
+        if (name === 'units') q = q.eq('is_leadership', false);
+        const { data, error } = await q.order('name');
         if (error) throw error;
         return (data as { id: string; name: string }[]).map((r) => ({ value: r.id, label: r.name }));
       },

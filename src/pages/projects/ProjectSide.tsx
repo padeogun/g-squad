@@ -11,7 +11,7 @@ import { useMutation } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, useChurchRoles, useLeaders, useUnits } from '../../data/reference';
+import { byId, useChurchRoles, useLeaders, isServingUnit, useUnits } from '../../data/reference';
 import { useDemand, shortDate, todayIso } from '../../data/sundays';
 import { useSettings } from '../../data/newsletter';
 import { isoToLondon, safeHttpsUrl, SHORTFALL_ACTIONS, useInputs, useRefreshProject, weeklyDates, type Input, type Project, type Readiness } from '../../data/projects';
@@ -199,7 +199,7 @@ export function DemandCard({ p, canManage, shortfall }: { p: Project; canManage:
             label="Unit"
             value={v.unit}
             onChange={(e) => setV({ ...v, unit: e.target.value, role: '' })}
-            options={[{ value: '', label: 'Choose a unit' }, ...(units.data ?? []).filter((u) => u.is_active).map((u) => ({ value: u.id, label: u.name }))]}
+            options={[{ value: '', label: 'Choose a unit' }, ...(units.data ?? []).filter(isServingUnit).map((u) => ({ value: u.id, label: u.name }))]}
           />
           <SelectField
             id="dm-role"
@@ -338,7 +338,7 @@ export function InputsCard({ projectId, canManage, myId }: { projectId: string; 
               hint="(optional)"
               value={v.unit}
               onChange={(e) => setV({ ...v, unit: e.target.value })}
-              options={[{ value: '', label: 'Not a unit' }, ...(units.data ?? []).filter((u) => u.is_active).map((u) => ({ value: u.id, label: u.name }))]}
+              options={[{ value: '', label: 'Not a unit' }, ...(units.data ?? []).filter(isServingUnit).map((u) => ({ value: u.id, label: u.name }))]}
             />
             <Checkbox id="in-req" label="Required before the project closes" checked={v.required} onChange={(e) => setV({ ...v, required: e.target.checked })} />
           </div>

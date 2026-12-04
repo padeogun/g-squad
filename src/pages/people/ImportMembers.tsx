@@ -16,7 +16,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { useChurchRoles, useLeadershipStages, useTeciStages, useUnits } from '../../data/reference';
+import { useChurchRoles, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
 import { buildImport, COLUMNS, MAX_ROWS, serverProblems, templateCsv, type Problem } from '../../data/importMembers';
 import { readSpreadsheet } from '../../data/readSpreadsheet';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
@@ -81,7 +81,7 @@ export function ImportMembers() {
         buildImport(
           cells,
           {
-            units: units.data!,
+            units: units.data!.filter(isServingUnit),   // migration 58: never the Leadership team
             roles: roles.data!,
             stages: stages.data!,
             teciStages: teci.data!,

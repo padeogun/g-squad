@@ -19,7 +19,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { usePurposes, useUnits } from '../../data/reference';
+import { usePurposes, isServingUnit, useUnits } from '../../data/reference';
 import { useProgrammes } from '../../data/programmes';
 import { londonToIso, PROJECT_CREATORS, useProjectTypes, useSites } from '../../data/projects';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
@@ -45,7 +45,7 @@ export function NewProject() {
   const myPurposes = (me.data?.roles ?? []).filter((r) => r.role === 'purpose_head').map((r) => r.purpose_id);
   const led = ledUnitIds(me.data);
   // Units this leader may start a project for.
-  const unitChoices = (units.data ?? []).filter((u) => u.is_active && (wide || led.includes(u.id) || myPurposes.includes(u.purpose_id)));
+  const unitChoices = (units.data ?? []).filter((u) => isServingUnit(u) && (wide || led.includes(u.id) || myPurposes.includes(u.purpose_id)));
 
   const [v, setV] = useState({
     name: '',

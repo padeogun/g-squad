@@ -15,6 +15,9 @@ export interface Me {
   displayName: string;
   churchId: string;
   roles: { role: AppRole; unit_id: string | null; purpose_id: string | null }[];
+  // Migration 58: the church's Leadership team. The Resident Pastor leads it by role (not by
+  // a Team Lead assignment), so ledUnitIds adds it for them.
+  leadershipUnitId: string | null;
 }
 
 // Plain-English names for roles, used across the app.
@@ -41,12 +44,14 @@ export function useMe() {
     // Roles change rarely; refresh every few minutes rather than on every screen.
     staleTime: 5 * 60_000,
     queryFn: async (): Promise<Me | null> => {
-      const [account, roles] = await Promise.all([
+      const [account, roles, leadership] = await Promise.all([
         supabase.from('app_users').select('id, display_name, church_id').eq('id', userId!).maybeSingle(),
         supabase.from('role_assignments').select('role, unit_id, purpose_id').eq('user_id', userId!).eq('is_active', true),
+        supabase.from('units').select('id').eq('is_leadership', true).maybeSingle(),
       ]);
       if (account.error) throw account.error;
       if (roles.error) throw roles.error;
+      if (leadership.error) throw leadership.error;
       // Signed in to Supabase but no active G-Squad account (not invited, or switched off).
       if (!account.data) return null;
       return {
@@ -54,6 +59,7 @@ export function useMe() {
         displayName: account.data.display_name,
         churchId: account.data.church_id,
         roles: roles.data,
+        leadershipUnitId: leadership.data?.id ?? null,
       };
     },
   });
@@ -66,7 +72,10 @@ export function hasRole(me: Me | null | undefined, ...roles: AppRole[]): boolean
 
 // Units this leader leads (Team Lead role): the units they may CHANGE (members, rota, check-in).
 export function ledUnitIds(me: Me | null | undefined): string[] {
-  return (me?.roles ?? []).filter((r) => r.role === 'unit_lead' && r.unit_id).map((r) => r.unit_id!);
+  const teams = (me?.roles ?? []).filter((r) => r.role === 'unit_lead' && r.unit_id).map((r) => r.unit_id!);
+  // Migration 58: the Resident Pastor leads the Leadership team (app.is_unit_lead_of agrees).
+  if (me?.leadershipUnitId && hasRole(me, 'resident_pastor')) teams.push(me.leadershipUnitId);
+  return teams;
 }
 
 // Units this leader may VIEW as a team leader: those they lead, then those they deputise for

@@ -14,7 +14,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, useChurchRoles, useUnits } from '../../data/reference';
+import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
 import { fullName, usePersonNames } from '../../data/people';
 import { shortDate, todayIso } from '../../data/sundays';
 import { needsSundayOff, buildEvents, buildRota, fitsLimit, monthBounds, placeHours, useCandidates, useMonthSundays, useUnitAssignments, useUnitDemand, useUnitEventDemand, type RotaSlot } from '../../data/rota';
@@ -43,7 +43,7 @@ export function Rota() {
   // Units this leader can see the rota of: all for the Operations Lead and Coordinator, otherwise
   // those they lead or deputise for. Only the Team Lead (or Ops Lead) changes it (canEdit below).
   const seen = viewedUnitIds(me.data);
-  const choices = (units.data ?? []).filter((u) => u.is_active && (isAdmin || seen.includes(u.id)));
+  const choices = (units.data ?? []).filter((u) => isServingUnit(u) && (isAdmin || seen.includes(u.id)));
   const [chosen, setChosen] = useState('');
   const unitId = chosen || choices[0]?.id || '';
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));

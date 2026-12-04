@@ -14,7 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, useChurchRoles, useCommunities, useLeadershipStages, useTeciStages, useUnits } from '../../data/reference';
+import { byId, useChurchRoles, useCommunities, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
 import {
   changedColumns,
   cleanFaith,
@@ -233,7 +233,7 @@ function MemberFormInner({ person }: { person?: Person }) {
 
   // Unit for a NEW member: a Unit Lead picks one of their units; the Operations Lead any unit.
   // The Operations Lead and G-Squad Coordinator add to any unit (migration 23); a Team Lead to theirs.
-  const unitChoices = (units.data ?? []).filter((u) => u.is_active && (isOps || isCoordinator || myUnits.includes(u.id)));
+  const unitChoices = (units.data ?? []).filter((u) => isServingUnit(u) && (isOps || isCoordinator || myUnits.includes(u.id)));
   const [unitId, setUnitId] = useState(() => (myUnits.length === 1 ? myUnits[0] : ''));
   // SECURITY REVIEW FIX L05: for a new member, the faith panel is offered only when the chosen
   // unit is one this leader leads (an Operations Lead who also leads another unit could not
