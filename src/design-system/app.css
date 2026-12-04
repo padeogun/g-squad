@@ -198,7 +198,13 @@
 
 /* ---------- Care and growth (slice 5) ---------- */
 /* Values in Action counts: the value's letter, its name and the count (by value, never per person). */
-.app-values-count { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-2); }
+/* 4 Dec 2026: equal columns (geometric alignment), each at least wide enough for the longest
+   name, "Accountability", with its letter and count (measured 243px at body size), so no name
+   ever splits. Was 160px, which split it. Tiles wrap onto further rows when space runs out. */
+.app-values-count { list-style: none; margin: 0; padding: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-16) * 4)), 1fr)); gap: var(--space-2); }
+.app-values-count li > span:nth-child(2) { white-space: nowrap; }
+@media (max-width: 360px) { .app-values-count li > span:nth-child(2) { white-space: normal; } }
 .app-values-count li { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); }
 .app-values-count li > span:nth-child(2) { flex: 1; min-width: 0; }
 .app-value-letter { width: 28px; height: 28px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -867,3 +873,26 @@
   flex-direction: column;
   gap: var(--space-4);
 }
+
+/* Collapsible sidebar groups (4 Dec 2026): the group heading is a button that looks like the
+   design system's .tec-nav-label, with a +/− marker. Instant, no transition (TEC motion rule). */
+.app-nav-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  width: 100%; min-height: var(--space-8); background: none; border: 0; cursor: pointer; text-align: left;
+  border-radius: var(--radius-sm); }
+.app-nav-toggle:hover:not(:disabled) { color: var(--on-navy); }
+.app-nav-toggle:disabled { cursor: default; }
+.app-nav-toggle:focus-visible { outline: 2px solid var(--on-navy); outline-offset: 2px; }
+.app-nav-chevron { font-size: var(--space-4); line-height: 1; }
+.app-nav-items { display: flex; flex-direction: column; gap: 2px; }
+.app-nav-items[hidden] { display: none; }
+
+/* No text overflows (Paul, 4 Dec 2026). Words wrap whole where they fit; only a word longer
+   than its box (an email address, a link) is broken, with a hyphen where the language allows.
+   Flex and grid children may shrink below their content, so text wraps instead of pushing
+   out of cards and tiles. Tables keep scrolling sideways in their own wrapper. */
+.app-content { overflow-wrap: break-word; hyphens: manual; }
+.app-content :where(.tec-card, .tec-stat, .tec-row > *, .tec-fields > *, .app-checks li > span, li > span, dd, dt) { min-width: 0; }
+.app-content :where(h1, h2, h3, h4, p, li, dd, dt, label, .tec-stat-label, .tec-card-title) { overflow-wrap: break-word; }
+/* The compact values strip: as many columns as fit, never squeezing a value name. */
+.tec-values-compact { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-16) * 2 + var(--space-8))), 1fr)); }
+@media (max-width: 560px) { .tec-values-compact { grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-16) * 2 + var(--space-8))), 1fr)); } }

@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// The signed-in layout: the design system's navy SideNav, a top bar with the user, and
+// The signed-in layout: the navy sidebar (CollapsibleNav, styled as the design system's SideNav), a top bar with the user, and
 // the current page. SideNav renders plain <a href> links; clicks on them are routed inside
 // the app (no full page reload) by onNavClick below.
 // -------------------------------------------------------------------------------------
@@ -12,8 +12,9 @@ import { navFor } from './navigation';
 import { byId, usePurposes, useUnits } from '../data/reference';
 import { roleLines, roleSummary } from '../data/profile';
 import { FeedbackButton } from '../components/FeedbackButton';
+import { CollapsibleNav } from './CollapsibleNav';
 
-const { SideNav, Button, Notice, Card } = TEC;
+const { Button, Notice, Card } = TEC;
 
 export function AppShell() {
   const { session, signOut } = useAuth();
@@ -88,7 +89,8 @@ export function AppShell() {
         </button>
       </div>
       <div id="app-nav" className="app-nav" data-open={menuOpen} onClick={onNavClick}>
-        <SideNav logo={tecMark} groups={groups} />
+        {/* Sub-menus fold under their main menu (4 Dec 2026); same look as the design system's SideNav. */}
+        <CollapsibleNav logo={tecMark} groups={groups} />
       </div>
       <div className="app-main">
         {/* Feedback button is available to every signed-in leader (migration 46). */}

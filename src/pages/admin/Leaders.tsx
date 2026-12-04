@@ -107,6 +107,17 @@ export function Leaders() {
   const linkedIds = useMemo(() => (leaders.data ?? []).map((l) => l.person_id).filter((x): x is string => !!x), [leaders.data]);
   const linkedPeople = useLinkedPeople(linkedIds);
   const canLink = hasRole(me.data, ...LINKERS);
+  // Migration 53: every leader is a G-Squad member. Leaders holding roles but not linked are
+  // flagged; go-live (sending to members) waits until none is left.
+  const unlinked = useQuery({
+    queryKey: ['unlinked-leaders'],
+    enabled: canInvite,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('unlinked_leaders');
+      if (error) throw error;
+      return new Set((data ?? []).map((d) => d.user_id));
+    },
+  });
   const isResidentPastor = hasRole(me.data, 'resident_pastor');
 
   const unitMap = byId(units.data);
@@ -199,6 +210,13 @@ export function Leaders() {
       {resend.isSuccess && (
         <Notice tone="ok" title="Invitation sent again">
           The new link works for one hour. Ask them to open it soon after it arrives.
+        </Notice>
+      )}
+
+      {(unlinked.data?.size ?? 0) > 0 && (
+        <Notice tone="warn" title={`${unlinked.data!.size} leader${unlinked.data!.size === 1 ? ' is' : 's are'} not linked to a member record`}>
+          Every leader is a G-Squad member. Link each one under Member record below. Until they are linked they
+          can't be given another role, and sending the Greatness Brief to members can't be switched on at go-live.
         </Notice>
       )}
 
@@ -306,6 +324,9 @@ export function Leaders() {
                     displayName={l.display_name}
                     personId={l.person_id}
                     personName={l.person_id ? linkedPeople.data?.get(l.person_id) : undefined}
+                    needsLink={!!unlinked.data?.has(l.id)}
+                    // A leader with roles stays linked (migration 53): change the link instead.
+                    canUnlink={theirRoles.length === 0}
                     canLink={canLink && !isMe && (isResidentPastor || !theirRoles.some((r) => r.role === 'resident_pastor'))}
                   />
                 ),

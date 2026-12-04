@@ -94,7 +94,8 @@ export async function fetchKycContact(personId: string): Promise<{ email: string
 
 // ---- Sessions and invitations ---------------------------------------------------------
 
-// Projects whose type is marked as a KYC session (project_types.is_teci_kyc), newest first.
+// Projects of the built-in KYC event type, "TECi Stage 1 – Know Your Church" (migration 53:
+// is_teci_kyc is set only on that type, by the database), newest first.
 export const useKycProjects = () =>
   useQuery({
     queryKey: ['kyc-projects'],

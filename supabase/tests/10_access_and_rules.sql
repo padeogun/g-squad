@@ -58,6 +58,21 @@ begin
   insert into test.ids values ('churchB', b);
 end $$;
 
+-- Migration 53: every leader is a G-Squad member. Test only: an account added during set-up
+-- (a system insert) gets its own member record, linked, so role checks see a member.
+create or replace function test.link_new_leader() returns trigger language plpgsql as $tl$
+declare v uuid;
+begin
+  if app.is_system() and new.person_id is null then
+    insert into public.people (church_id, first_name, surname, date_joined)
+    values (new.church_id, 'Leader', new.display_name, current_date - 400) returning id into v;
+    update public.app_users set person_id = v where id = new.id;
+  end if;
+  return null;
+end $tl$;
+create trigger zz_test_link_new_leader after insert on public.app_users
+  for each row execute function test.link_new_leader();
+
 do $$
 declare
   a uuid := test.id('churchA');
@@ -215,7 +230,8 @@ create trigger zz_test_auto_goal after insert on public.projects
 -- =====================================================================================
 select test.login('b_ops');
 set role authenticated;
-select test.ok((select count(*) from public.people) = 1, 'Other church sees only its own person');
+-- Migration 53: plus the leaders' own member records (every leader is a member).
+select test.ok((select count(*) from public.people) = 1 + (select count(*) from public.app_users where person_id is not null), 'Other church sees only its own person');
 select test.ok((select count(*) from public.units) = 1, 'Other church sees only its own unit');
 select test.ok((select count(*) from public.projects) = 0, 'Other church sees no TEC projects');
 select test.throws(format('insert into public.people (church_id, first_name, surname, created_by) values (%L, %L, %L, %L)',
@@ -248,7 +264,7 @@ select test.ok((select count(*) from public.people) = 0, 'Newsletter editor sees
 reset role;
 
 select test.login('ops'); set role authenticated;
-select test.ok((select count(*) from public.people) = 3, 'Operations Lead sees every TEC member');
+select test.ok((select count(*) from public.people) = 3 + (select count(*) from public.app_users where person_id is not null), 'Operations Lead sees every TEC member');
 reset role;
 
 -- =====================================================================================
@@ -605,7 +621,7 @@ select test.ok(not exists (select 1 from public.person_faith where person_id = t
 select test.login('rp'); set role authenticated;
 select test.ok(public.export_person(test.id('p1')) -> 'faith' <> 'null'::jsonb, 'Export by the Resident Pastor includes faith fields');
 select test.ok((select count(*) from public.capacity_calendar(extract(year from current_date)::int)) = 84, 'Capacity calendar: 7 units x 12 months');
-select test.ok((select count(*) from public.v_engagement) = 3, 'Engagement view works under RLS');
+select test.ok((select count(*) from public.v_engagement) = 3 + (select count(*) from public.app_users where person_id is not null), 'Engagement view works under RLS');
 reset role;
 
 select test.ok(app.raise_automatic_flags() >= 0, 'Nightly flag job runs');
@@ -919,7 +935,7 @@ select test.throws(format('insert into public.recognitions (person_id, unit_id, 
                           test.id('p4'), test.id('A1'), 'S', 'Recognising myself.', current_date - 1),
                    'G02: a leader cannot recognise themselves');
 reset role; select test.login('');
-update public.app_users set person_id = null where id = test.id('ul_a');
+update public.app_users set person_id = (select id from public.people where first_name = 'Leader' and surname = 'Ul_A') where id = test.id('ul_a');  -- migration 53: leaders stay linked
 
 -- G03: a retired value cannot be used for a new recognition.
 update public.core_values set is_active = false where letter = 'H';
@@ -1192,6 +1208,11 @@ select test.lives(format('insert into public.app_users (id, display_name) values
                   'S1: Coordinator adds an invited leader''s account');
 select test.ok((select church_id from public.app_users where id = test.id('newlead')) = test.id('churchA'),
                'S1: the new account joins the inviter''s church automatically');
+-- Migration 53: link the new leader to a member record (as the Coordinator would on Leaders).
+reset role; select test.login('');
+insert into public.people (church_id, first_name, surname, date_joined) values (test.id('churchA'), 'Leader', 'Newlead', current_date - 400);
+update public.app_users set person_id = (select id from public.people where surname = 'Newlead') where id = test.id('newlead');
+select test.login('coord'); set role authenticated;
 select test.lives(format('insert into public.role_assignments (user_id, role, unit_id) values (%L, %L, %L)',
                          test.id('newlead'), 'unit_lead', test.id('A6')),
                   'S1: Coordinator makes the new leader a Unit Lead');
@@ -4982,7 +5003,7 @@ select test.ok(exists (select 1 from public.leaders_carrying_too_much() where us
 reset role;
 select test.login('');
 update public.church_settings set committees_max = 2 where church_id = test.id('churchA');
-update public.app_users set person_id = null where id = test.id('ul_a');
+update public.app_users set person_id = (select id from public.people where first_name = 'Leader' and surname = 'Ul_A') where id = test.id('ul_a');  -- migration 53: leaders stay linked
 
 -- Anonymising removes attendance and committee seats.
 do $$
@@ -6757,8 +6778,11 @@ select test.throws(format('update public.app_users set person_id = %L where id =
                    'L52: the Coordinator does not link the Resident Pastor''s login');
 select test.throws(format('update public.app_users set person_id = %L where id = %L', test.id('p_gone'), test.id('coord')),
                    'L52: nobody changes their own link (K04)');
-select test.lives(format('update public.app_users set person_id = null where id = %L', test.id('ul_b')),
-                  'L52: the Coordinator removes a link');
+select test.throws(format('update public.app_users set person_id = null where id = %L', test.id('ul_b')),
+                   'M53: a leader with roles cannot be left unlinked');
+select test.lives(format('update public.app_users set person_id = (select id from public.people where first_name = %L and surname = %L) where id = %L',
+                         'Leader', 'Ul_B', test.id('ul_b')),
+                  'L52: the Coordinator changes a link');
 reset role;
 select test.login('rp'); set role authenticated;
 select test.lives(format('update public.app_users set person_id = %L where id = %L', test.id('p_link'), test.id('ops')),
@@ -6814,6 +6838,109 @@ update public.app_users set person_id = null where id = test.id('ul_b');
 select test.ok(exists (select 1 from public.audit_log where table_name = 'app_users' and record_id = test.id('ul_b')),
                'L52: link changes are audited');
 update public.app_users set person_id = null where id = test.id('ops');
+
+-- ---------- Migration 53: settling in, notices, leaders as members, restore approval, KYC type
+-- 1. Settling in: a Team Lead unticks a step (the bug: 'record "old" has no field "ended_on"').
+select test.login('ul_a'); set role authenticated;
+delete from public.assimilation_steps where person_id = test.id('pN') and step = 'values_session';
+select test.lives(format($q$insert into public.assimilation_steps (person_id, step) values (%L, 'values_session')$q$, test.id('pN')),
+                  'M53: a Team Lead ticks a Settling-in step');
+select test.lives(format($q$delete from public.assimilation_steps where person_id = %L and step = 'values_session'$q$, test.id('pN')),
+                  'M53: ... and unticks it again');
+reset role;
+
+-- 2. Notices: a link change tells the Resident Pastor; only the audience reads its notices.
+select test.ok(exists (select 1 from public.leader_notices where kind = 'member_linked' and audience = 'resident_pastor'
+                       and subject_user = test.id('ul_b')),
+               'M53: the Resident Pastor is told when a login is linked to a member');
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.leader_notices), 'M53: a Team Lead reads no notices');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok((select count(*) = 0 from public.leader_notices), 'M53: nor does the Coordinator');
+select test.throws('insert into public.leader_notices (church_id, audience, kind) values (app.current_church_id(), ''resident_pastor'', ''member_linked'')',
+                   'M53: nobody writes a notice by hand');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('update public.leader_notices set seen_by = %L where kind = %L', test.id('rp'), 'member_linked'),
+                  'M53: the Resident Pastor ticks a notice as seen');
+select test.throws(format('update public.leader_notices set detail = %L where kind = %L', '{}', 'member_linked'),
+                   'M53: ... and changes nothing else');
+reset role;
+
+-- 3. Every leader is a member.
+reset role; select test.login('');
+insert into auth.users (id, email) values (gen_random_uuid(), 'nomember@example.org');
+insert into test.ids select 'nomember', id from auth.users where email = 'nomember@example.org';
+select test.login('ops'); set role authenticated;
+select test.lives(format('insert into public.app_users (id, display_name) values (%L, %L)', test.id('nomember'), 'No Member'),
+                  'M53: a new leader''s account is added');
+select test.throws(format('insert into public.role_assignments (user_id, role, unit_id) values ((select id from public.app_users where display_name = %L), %L, %L)',
+                          'No Member', 'deputy_unit_lead', test.id('A2')),
+                   'M53: no leader role until the login is linked to a member record');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok(not exists (select 1 from public.unlinked_leaders() where user_id = test.id('pastoral')), 'M53: a linked leader is not listed as unlinked');
+update public.church_settings set newsletter_live = false;
+reset role; select test.login('');
+update public.app_users set person_id = null where id = test.id('pastoral');
+select test.login('coord'); set role authenticated;
+select test.ok(exists (select 1 from public.unlinked_leaders() where user_id = test.id('pastoral')), 'M53: an unlinked leader is listed on Leaders');
+select test.throws('update public.church_settings set newsletter_live = true',
+                   'M53: sending to members is not switched on while a leader is unlinked');
+reset role; select test.login('');
+update public.app_users set person_id = (select id from public.people where first_name = 'Leader' and surname = 'Pastoral') where id = test.id('pastoral');
+
+-- 4. Restore needs both the Resident Pastor and the Operations Lead.
+select test.login('coord'); set role authenticated;
+select test.throws($q$select public.restore_service_attendance('[]'::jsonb)$q$, 'M53: the one-step restore is closed');
+select test.throws($q$select public.request_attendance_restore('[{"service_date":"x","section":"service_experience"}]'::jsonb)$q$,
+                   'M53: a bad backup is refused at the request');
+select test.lives($q$select public.request_attendance_restore('[{"service_date":"2026-01-04","section":"service_experience","males":10,"females":12,"infants":1,"cars":5}]'::jsonb, '2026-12-04')$q$,
+                  'M53: the Coordinator asks for a restore');
+select test.throws($q$select public.request_attendance_restore('[]'::jsonb)$q$, 'M53: only one waiting at a time');
+select test.throws(format('select public.decide_attendance_restore((select id from public.attendance_restore_requests where status = %L), true)', 'pending'),
+                   'M53: the Coordinator does not approve');
+reset role;
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'restore_requested'),
+               'M53: the Resident Pastor and the Operations Lead are both told');
+select test.login('ops'); set role authenticated;
+select test.ok((select public.decide_attendance_restore((select id from public.attendance_restore_requests where status = 'pending'), true) = 'approved'),
+               'M53: the Operations Lead approves; it waits for the Resident Pastor');
+select test.throws(format('select public.decide_attendance_restore((select id from public.attendance_restore_requests where status = %L), true)', 'pending'),
+                   'M53: not twice');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select public.decide_attendance_restore((select id from public.attendance_restore_requests where status = 'pending'), true) = 'applied'),
+               'M53: the Resident Pastor approves and the restore runs');
+reset role; select test.login('');
+select test.ok((select count(*) = 1 from public.service_attendance where church_id = test.id('churchA'))
+               and (select rows = '[]'::jsonb and applied_count = 1 from public.attendance_restore_requests where status = 'applied'),
+               'M53: the backup replaced the records, and the stored copy is cleared');
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'restore_applied'), 'M53: both are told it ran');
+select test.login('ops'); set role authenticated;
+select test.lives($q$select public.request_attendance_restore('[]'::jsonb)$q$, 'M53: the Operations Lead asks (their request is their approval)');
+select test.throws(format('select public.decide_attendance_restore((select id from public.attendance_restore_requests where status = %L), true)', 'pending'),
+                   'M53: ... and cannot approve it again');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select public.decide_attendance_restore((select id from public.attendance_restore_requests where status = 'pending'), false) = 'declined'),
+               'M53: the Resident Pastor declines');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.attendance_restore_requests), 'M53: a Team Lead sees no restore requests');
+reset role;
+
+-- 5. KYC is TECi Stage 1: one built-in type, which nobody marks, renames or deletes.
+select test.ok((select count(*) = 1 from public.project_types where church_id = test.id('churchA') and is_builtin and is_teci_kyc),
+               'M53: each church has the built-in KYC event type');
+select test.login('ops'); set role authenticated;
+select test.throws($q$insert into public.project_types (name, default_level, is_teci_kyc) values ('My KYC', 'church', true)$q$,
+                   'M53: nobody marks a type as KYC');
+select test.throws($q$update public.project_types set name = 'Renamed' where is_builtin$q$, 'M53: the built-in type is not renamed');
+select test.throws($q$update public.project_types set is_active = false where is_builtin$q$, 'M53: nor switched off');
+select test.throws($q$delete from public.project_types where is_builtin$q$, 'M53: nor deleted');
+reset role;
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

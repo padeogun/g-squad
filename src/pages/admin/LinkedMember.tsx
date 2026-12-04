@@ -11,7 +11,7 @@ import { friendlyError } from '../../data/errors';
 import { searchPattern, useLinkSearch, useSetLink } from '../../data/linkedMember';
 import { LoadingState } from '../../components/LoadingState';
 
-const { Button, Notice, TextField } = TEC;
+const { Button, Notice, TextField, Chip } = TEC;
 
 export function LinkedMember({
   userId,
@@ -19,12 +19,17 @@ export function LinkedMember({
   personId,
   personName,
   canLink,
+  needsLink = false,
+  canUnlink = true,
 }: {
   userId: string;
   displayName: string;
   personId: string | null;
   personName: string | undefined;
   canLink: boolean;
+  // Migration 53: a leader holding roles but not linked (flagged), and whether Unlink is offered.
+  needsLink?: boolean;
+  canUnlink?: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [term, setTerm] = useState('');
@@ -33,7 +38,11 @@ export function LinkedMember({
   const setLink = useSetLink();
   const done = () => { setEditing(false); setTerm(''); };
 
-  const label = personId ? (personName ?? 'Linked') : <span className="type-caption">Not linked</span>;
+  const label = personId
+    ? (personName ?? 'Linked')
+    : needsLink
+      ? <Chip tone="warn">Not linked</Chip>
+      : <span className="type-caption">Not linked</span>;
 
   if (!editing)
     return (
@@ -45,7 +54,7 @@ export function LinkedMember({
             {personId ? 'Change' : 'Link'}
           </button>
         )}
-        {canLink && personId && (
+        {canLink && canUnlink && personId && (
           <button type="button" className="app-link-button" disabled={setLink.isPending}
             aria-label={`Remove the member record link for ${displayName}`}
             onClick={() => {
