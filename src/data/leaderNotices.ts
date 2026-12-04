@@ -7,7 +7,7 @@ export interface LeaderNotice {
   kind: string;
   subject_name: string | null;
   changed_by_name: string | null;
-  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number; service_date?: string; section?: string } | null;
+  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number; service_date?: string; section?: string; kind?: string; reason?: string | null } | null;
   created_at: string;
   seen_at: string | null;
 }
@@ -41,6 +41,20 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
     case 'attendance_deleted':
       return { tag: 'Attendance', tone: 'warn', link: '/attendance',
         text: `${who} removed an attendance record more than a week old (${d.service_date ?? ''}, ${(d.section ?? '').replace(/_/g, ' ')}). It is in the audit log.` };
+    case 'deletion_requested':
+      return { tag: 'Deletion', tone: 'warn', link: '/admin/leaders',
+        text: d.kind === 'leader'
+          ? `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to delete the leader ${who}. The Operations Lead approves; the Resident Pastor is told.`
+          : `${n.changed_by_name ?? 'A leader'} asked to delete a member. It needs your approval.` };
+    case 'leader_deleted':
+      return { tag: 'Leader deleted', tone: 'warn',
+        text: `The leader ${who} was deleted${by}: roles ended and sign-in blocked; they stay a G-Squad member.${d.reason ? ` Reason: ${d.reason}` : ''}` };
+    case 'signin_email_changed':
+      return { tag: 'Sign-in email', tone: 'neutral',
+        text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. It changes when the new address confirms.` };
+    case 'signin_email_requested':
+      return { tag: 'Sign-in email', tone: 'warn', link: '/admin/leaders',
+        text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. It needs your approval: only approve if you know they asked for it.` };
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }

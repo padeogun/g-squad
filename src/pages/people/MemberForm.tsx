@@ -32,6 +32,8 @@ import { NotFound } from '../NotFound';
 import { MemberGrowth } from './MemberGrowth';
 import { MemberMaturity } from './MemberMaturity';
 import { LoadingState } from '../../components/LoadingState';
+import { AskToDelete } from '../admin/DeletionRequests';
+import { useDeletionActions } from '../../data/leaderAccount';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip, DataTable } = TEC;
 
@@ -218,6 +220,10 @@ function MemberFormInner({ person }: { person?: Person }) {
   const isOps = hasRole(me.data, 'operations_lead');
   const myUnits = ledUnitIds(me.data);
   const isCoordinator = hasRole(me.data, 'gsquad_coordinator');
+  // Migration 54: the Coordinator, or a Team Lead (for someone serving only in their teams;
+  // the database checks), asks the Operations Lead to delete (anonymise) this member.
+  const deletion = useDeletionActions();
+  const canAskDelete = isCoordinator || hasRole(me.data, 'unit_lead');
   const liveUnits = (memberships.data ?? []).filter((m) => m.person_id === person?.id && m.status !== 'ended');
   const canEditRecord = !person || isCoordinator || liveUnits.some((m) => myUnits.includes(m.unit_id));
   // TECi stage: on an existing record the TECi Coordinator only; when adding, also the Ops Lead.
@@ -573,6 +579,15 @@ function MemberFormInner({ person }: { person?: Person }) {
         />
         {/* Migration 35: leadership stage history, and the pathway (treated like faith fields). */}
         <MemberMaturity person={person} canSeePathway={mayRecordFaith} canEditPathway={canEditFaith} />
+        {canAskDelete && (
+          <AskToDelete
+            label="Ask to delete this member"
+            pending={deletion.askMember.isPending}
+            error={deletion.askMember.error}
+            done={deletion.askMember.isSuccess}
+            onAsk={(reason) => deletion.askMember.mutate({ personId: person.id, reason })}
+          />
+        )}
         </>
       )}
     </>

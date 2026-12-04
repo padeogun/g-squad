@@ -1,7 +1,9 @@
 // -------------------------------------------------------------------------------------
 // My profile (request of 1 Dec 2026): who is signed in, with which email, and every active
-// role with its team or purpose. Read-only. Roles are changed on Leaders by the Operations
-// Lead, the G-Squad Coordinator or the Resident Pastor, so this page says who to ask.
+// role with its team or purpose. Roles are changed on Leaders by the Operations Lead, the
+// G-Squad Coordinator or the Resident Pastor, so this page says who to ask.
+// Migration 54 (4 Dec 2026): a leader edits their own display name, contact details and
+// sign-in email here.
 // -------------------------------------------------------------------------------------
 import { TEC } from '../design-system';
 import { useAuth } from '../auth/AuthProvider';
@@ -10,6 +12,7 @@ import { byId, usePurposes, useUnits } from '../data/reference';
 import { roleLines } from '../data/profile';
 import { friendlyError } from '../data/errors';
 import { LoadingState } from '../components/LoadingState';
+import { LeaderDetailsForm } from './admin/LeaderDetailsForm';
 
 const { SectionHeading, Card, Chip, Notice } = TEC;
 
@@ -32,6 +35,9 @@ export function Profile() {
           <dd>{session?.user.email ?? '…'}</dd>
         </dl>
       </Card>
+      {me.data?.id && (
+        <LeaderDetailsForm userId={me.data.id} isSelf name={me.data.displayName ?? ''} signinEmail={session?.user.email} />
+      )}
       <Card title="Your roles">
         {me.isLoading ? (
           <LoadingState />

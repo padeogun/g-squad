@@ -33,6 +33,10 @@ import { LoadingState } from '../../components/LoadingState';
 import { LINKERS, useLinkedPeople } from '../../data/linkedMember';
 import { LinkedMember } from './LinkedMember';
 import { MemberPicker, type PickedMember } from './MemberPicker';
+import { LeaderDetailsForm } from './LeaderDetailsForm';
+import { AskToDelete, DeletionRequests } from './DeletionRequests';
+import { SigninRequests } from './SigninRequests';
+import { useDeletionActions } from '../../data/leaderAccount';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, DataTable } = TEC;
 
@@ -108,6 +112,10 @@ export function Leaders() {
   const linkedIds = useMemo(() => (leaders.data ?? []).map((l) => l.person_id).filter((x): x is string => !!x), [leaders.data]);
   const linkedPeople = useLinkedPeople(linkedIds);
   const canLink = hasRole(me.data, ...LINKERS);
+  // Migration 54: the G-Squad Coordinator edits other leaders' details and asks to delete leaders.
+  const isCoordinator = hasRole(me.data, 'gsquad_coordinator');
+  const [editing, setEditing] = useState<string | null>(null);
+  const deletion = useDeletionActions();
   // Migration 53: every leader is a G-Squad member. Leaders holding roles but not linked are
   // flagged; go-live (sending to members) waits until none is left.
   const unlinked = useQuery({
@@ -348,6 +356,20 @@ export function Leaders() {
                 actions:
                   canInvite && !isMe ? (
                     <div className="tec-row" style={{ padding: 0 }}>
+                      {isCoordinator && (
+                        <Button size="sm" variant="quiet" onClick={() => setEditing(editing === l.id ? null : l.id)}>
+                          Edit details
+                        </Button>
+                      )}
+                      {isCoordinator && l.is_active && !theirRoles.some((r) => r.role === 'resident_pastor') && (
+                        <AskToDelete
+                          label="Ask to delete leader"
+                          pending={deletion.askLeader.isPending}
+                          error={deletion.askLeader.variables?.userId === l.id ? deletion.askLeader.error : null}
+                          done={deletion.askLeader.isSuccess && deletion.askLeader.variables?.userId === l.id}
+                          onAsk={(reason) => deletion.askLeader.mutate({ userId: l.id, reason })}
+                        />
+                      )}
                       <AddRole
                         userId={l.id}
                         // The two functions are offered only to a Purpose Head or the Resident Pastor.
@@ -388,6 +410,20 @@ export function Leaders() {
           />
         )}
       </Card>
+
+      {/* Migration 54: the Coordinator edits another leader's details here. */}
+      {editing && (
+        <LeaderDetailsForm
+          key={editing}
+          userId={editing}
+          isSelf={false}
+          name={leaders.data?.find((x) => x.id === editing)?.display_name ?? ''}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      <DeletionRequests />
+      <SigninRequests />
     </>
   );
 }

@@ -416,6 +416,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"deletion_requests": {
+                  Row: {
+                    "applied_at": string | null,"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"kind": string,"person_id": string | null,"reason": string | null,"requested_by": string | null,"status": string,"subject_name": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "applied_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"kind": string,"person_id"?: string | null,"reason"?: string | null,"requested_by"?: string | null,"status"?: string,"subject_name"?: string | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "applied_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"kind"?: string,"person_id"?: string | null,"reason"?: string | null,"requested_by"?: string | null,"status"?: string,"subject_name"?: string | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "deletion_requests_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "deletion_requests_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "deletion_requests_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"email_link_tokens": {
                   Row: {
                     "church_id": string,"expires_at": string,"issue_id": string,"person_id": string,"purpose": Database["public"]['Enums']["link_purpose"],"reaction": Database["public"]['Enums']["reaction_kind"] | null,"target_project": string | null,"token_hash": string,"used_at": string | null
@@ -1962,6 +1994,44 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"signin_email_requests": {
+                  Row: {
+                    "church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"id": string,"new_email": string | null,"requested_by": string | null,"status": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"new_email"?: string | null,"requested_by"?: string | null,"status"?: string,"user_id": string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"id"?: string,"new_email"?: string | null,"requested_by"?: string | null,"status"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "signin_email_requests_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "signin_email_requests_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "signin_email_requests_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "signin_email_requests_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"sites": {
                   Row: {
                     "area": string | null,"church_id": string,"created_at": string,"id": string,"name": string
@@ -2266,6 +2336,9 @@ isOneToOne: false
               "holy_spirit_baptisms": number,"water_baptisms": number
             }[]
                            },
+"can_change_signin_email":
+{ Args: { "p_user": string }; Returns: boolean
+                           },
 "cancel_absence":
 { Args: { "p_id": string }; Returns: undefined
                            },
@@ -2279,6 +2352,11 @@ isOneToOne: false
                            },
 "claim_invitation_email":
 { Args: { "p_limit": number,"p_user": string }; Returns: string
+                           },
+"claim_signin_email_change":
+{ Args: { "p_id": string }; Returns: {
+              "new_email": string,"user_id": string
+            }[]
                            },
 "combined_senior_roles":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -2297,8 +2375,14 @@ isOneToOne: false
 "decide_attendance_restore":
 { Args: { "p_approve": boolean,"p_id": string }; Returns: string
                            },
+"decide_deletion":
+{ Args: { "p_approve": boolean,"p_id": string }; Returns: string
+                           },
 "decide_serving_approval":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string }; Returns: undefined
+                           },
+"decline_signin_email_change":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "event_attendance_candidates":
 { Args: { "p_on": string,"p_project": string }; Returns: {
@@ -2310,6 +2394,12 @@ isOneToOne: false
                            },
 "fair_share":
 { Args: { "p_month": string }; Returns: Json
+                           },
+"finish_leader_deletion":
+{ Args: { "p_id": string }; Returns: string
+                           },
+"finish_signin_email_change":
+{ Args: { "p_id": string,"p_sent": boolean }; Returns: undefined
                            },
 "focus_areas_summary":
 { Args: { "p_quarter"?: string }; Returns: Json
@@ -2386,6 +2476,11 @@ isOneToOne: false
                            },
 "kyc_record_attended":
 { Args: { "p_add_new"?: boolean,"p_confirm_person"?: string,"p_first_name"?: string,"p_invitation_id": string,"p_surname"?: string }; Returns: Json
+                           },
+"leader_contact":
+{ Args: { "p_user": string }; Returns: {
+              "email": string,"phones": (string)[]
+            }[]
                            },
 "leaders_carrying_too_much":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -2499,6 +2594,15 @@ isOneToOne: false
 "request_attendance_restore":
 { Args: { "p_exported_at"?: string,"p_rows": Json }; Returns: string
                            },
+"request_leader_deletion":
+{ Args: { "p_reason"?: string,"p_user": string }; Returns: string
+                           },
+"request_member_deletion":
+{ Args: { "p_person": string,"p_reason"?: string }; Returns: string
+                           },
+"request_signin_email_change":
+{ Args: { "p_email": string,"p_user": string }; Returns: string
+                           },
 "restore_service_attendance":
 { Args: { "p_rows": Json }; Returns: number
                            },
@@ -2522,6 +2626,9 @@ isOneToOne: false
                            },
 "set_event_safeguarding":
 { Args: { "p_notes": string,"p_project": string }; Returns: undefined
+                           },
+"set_leader_contact":
+{ Args: { "p_email": string,"p_phones": (string)[],"p_user": string }; Returns: undefined
                            },
 "set_one_to_one_walk":
 { Args: { "p_notes": string,"p_one_to_one": string }; Returns: undefined
@@ -2560,6 +2667,9 @@ isOneToOne: false
             }[]
                            },
 "withdraw_attendance_restore":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
+"withdraw_deletion":
 { Args: { "p_id": string }; Returns: undefined
                            },
 "withdraw_recognition_sharing":
