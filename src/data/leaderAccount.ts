@@ -72,8 +72,8 @@ export function useLeaderDetailsChange(userId: string, isSelf: boolean) {
     onSuccess: refresh,
   });
   // Your own: Supabase Auth emails a confirmation (to the new address, and to the old one
-  // when "secure email change" is on). Another leader's (review 57 T01): the Coordinator
-  // only asks; the Resident Pastor approves before any link is sent.
+  // when "secure email change" is on). Another leader's (review 57 T01, migration 55): the
+  // Coordinator only asks; the Deputy Resident Pastor approves before any link is sent.
   const signin = useMutation({
     mutationFn: async (email: string) => {
       if (isSelf) {
@@ -158,7 +158,7 @@ export function useDeletionActions() {
 }
 
 // Sign-in email changes asked for by the Coordinator (review 57 T01). The new address is
-// never read here; only the Resident Pastor's approval (through the Edge Function) uses it.
+// never read here; only the Deputy Resident Pastor's approval (through the Edge Function) uses it.
 export interface SigninRequest { id: string; user_id: string; requested_by: string | null; status: string; created_at: string }
 
 export const useSigninRequests = () =>

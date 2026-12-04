@@ -1226,12 +1226,21 @@ select test.throws(format('insert into public.role_assignments (user_id, role) v
                    'M22: Operations Lead cannot be given to someone who is not a Purpose Head');
 select test.lives(format('insert into public.role_assignments (user_id, role, purpose_id) values (%L, %L, %L)', test.id('newlead'), 'purpose_head', test.id('P2')),
                   'M22: Coordinator makes them a Purpose Head first');
+-- Migration 55 (review 58 U01): only the Resident Pastor appoints or removes the Operations Lead.
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
+                   'U01: the Coordinator cannot give the Operations Lead role');
+reset role; select test.login('rp'); set role authenticated;
 select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
-                  'M18: Coordinator gives the Operations Lead role');
+                  'U01: the Resident Pastor gives the Operations Lead role');
+reset role; select test.login('coord'); set role authenticated;
 select test.throws(format('update public.role_assignments set is_active = false where user_id = %L and role = %L', test.id('newlead'), 'purpose_head'),
                    'M22: their last Purpose Head role cannot be removed while they hold the Operations Lead function');
+select test.throws(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('newlead'), 'operations_lead'),
+                   'U01: the Coordinator cannot remove the Operations Lead role');
+reset role; select test.login('rp'); set role authenticated;
 select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('newlead'), 'operations_lead'),
-                  'M18: Coordinator removes the Operations Lead role');
+                  'U01: the Resident Pastor removes it');
+reset role; select test.login('coord'); set role authenticated;
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'resident_pastor'),
                    'M18: Coordinator cannot give the Resident Pastor role');
 select test.throws(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('rp'), 'resident_pastor'),
@@ -1257,10 +1266,8 @@ select test.throws(format('update public.app_users set is_active = false where i
                    'S1: Operations Lead cannot switch off their own account');
 select test.throws(format('update public.app_users set is_active = false where id = %L', test.id('coord')),
                    'S1: Operations Lead cannot switch off a senior leader''s account');
-select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
-                  'S1: an Operations Lead can give the Operations Lead role');
-select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('newlead'), 'operations_lead'),
-                  'S1: an Operations Lead can remove the Operations Lead role from someone else');
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('newlead'), 'operations_lead'),
+                   'U01: an Operations Lead cannot give the Operations Lead role (Resident Pastor only, migration 55)');
 reset role;
 
 select test.login('coord'); set role authenticated;
@@ -2191,12 +2198,16 @@ select test.throws(format('insert into public.role_assignments (user_id, role, u
                    'M22: the Team Lead is not also the Deputy of the same team');
 select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('pastoral'), 'gsquad_coordinator'),
                    'M22: the G-Squad Coordinator function needs a Purpose Head or the Resident Pastor');
+reset role; select test.login('rp'); set role authenticated;
 select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('ph'), 'operations_lead'),
-                  'M22: a Purpose Head can be given the Operations Lead function');
+                  'M22: a Purpose Head can be given the Operations Lead function (by the Resident Pastor, migration 55)');
+reset role; select test.login('coord'); set role authenticated;
 select test.throws(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('ph'), 'purpose_head'),
                    'M22: ... and keeps their Purpose Head role while they hold it');
+reset role; select test.login('rp'); set role authenticated;
 select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('ph'), 'operations_lead'),
                   'M22: the function can be removed first');
+reset role; select test.login('coord'); set role authenticated;
 reset role;
 
 -- Default team roles.
@@ -7066,22 +7077,36 @@ select test.throws(format('select public.claim_signin_email_change((select id fr
                    'T01: the Coordinator cannot approve it');
 select test.throws('select new_email from public.signin_email_requests', 'T01: nobody reads the new address in the app');
 reset role;
-select test.ok(exists (select 1 from public.leader_notices where kind = 'signin_email_requested' and subject_user = test.id('ul_b')),
-               'T01: the Resident Pastor is told');
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'signin_email_requested' and subject_user = test.id('ul_b')
+                and audience in ('operations_lead', 'resident_pastor')),
+               'M55: the Deputy Resident Pastor and the Resident Pastor are both told');
 select test.login('rp'); set role authenticated;
+select test.throws(format('select public.claim_signin_email_change((select id from public.signin_email_requests where user_id = %L))', test.id('ul_b')),
+                   'M55: the Resident Pastor does not approve it (the Deputy does)');
+reset role;
+select test.login('ops'); set role authenticated;
 select test.ok((select new_email = 'new-ulb@example.org' from public.claim_signin_email_change((select id from public.signin_email_requests where user_id = test.id('ul_b')))),
-               'T01: the Resident Pastor approves (the function then sends the link)');
+               'M55: the Deputy Resident Pastor (Operations Lead) approves (the function then sends the link)');
 select test.lives(format('select public.finish_signin_email_change((select id from public.signin_email_requests where user_id = %L), true)', test.id('ul_b')),
                   'T01: ... and it is marked sent');
 reset role; select test.login('');
+select test.ok(exists (select 1 from public.leader_notices where kind = 'signin_email_changed' and audience = 'resident_pastor' and subject_user = test.id('ul_b')),
+               'M55: the Resident Pastor is told it was approved and sent');
 select test.ok((select status = 'sent' and new_email is null from public.signin_email_requests where user_id = test.id('ul_b')),
                'T01: the address is not kept once sent');
 select test.login('coord'); set role authenticated;
 select test.lives(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'again@example.org'), 'T07: a second ask this week');
 reset role;
+select test.login('ops'); set role authenticated;
+-- U02: "approved and sent" is recorded only for a request being sent.
+select test.throws(format('select public.finish_signin_email_change((select id from public.signin_email_requests where user_id = %L and status = %L), true)', test.id('ul_b'), 'pending'),
+                   'U02: a waiting request cannot be marked sent');
+select test.throws('select public.finish_signin_email_change(gen_random_uuid(), true)', 'U02: nor a made-up one');
+reset role;
+-- U04: the Resident Pastor may decline (a veto).
 select test.login('rp'); set role authenticated;
 select test.lives(format('select public.decline_signin_email_change((select id from public.signin_email_requests where user_id = %L and status = %L))', test.id('ul_b'), 'pending'),
-                  'T01: the Resident Pastor declines one');
+                  'U04: the Resident Pastor declines one (a veto)');
 reset role;
 select test.login('coord'); set role authenticated;
 select test.throws(format('select public.request_signin_email_change(%L, %L)', test.id('ul_b'), 'third@example.org'),

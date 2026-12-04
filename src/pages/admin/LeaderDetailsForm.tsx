@@ -60,20 +60,20 @@ export function LeaderDetailsForm({ userId, isSelf, name, signinEmail, onClose }
           <p className="type-caption" style={{ margin: 0 }}>
             {isSelf
               ? `Sign-in email${signinEmail ? `: now ${signinEmail}` : ''}. It changes only when you confirm the link we email.`
-              : 'Sign-in email: the Resident Pastor approves the change, then a confirmation link goes to the new address. Their current address is told.'}
+              : 'Sign-in email: the Deputy Resident Pastor approves (the Resident Pastor is told); the leader is then emailed at their current address and makes the change themselves on My profile.'}
           </p>
           <TextField id={`si-${userId}`} label="New sign-in email" type="email" maxLength={254} value={newSignin} onChange={field(setNewSignin)} />
           <div>
             <Button size="sm" disabled={signin.isPending || !newSignin.includes('@')}
               onClick={() => signin.mutate(newSignin, { onSuccess: () => setNewSignin('') })}>
-              {isSelf ? 'Send confirmation' : 'Ask the Resident Pastor'}
+              {isSelf ? 'Send confirmation' : 'Ask the Deputy Resident Pastor'}
             </Button>
           </div>
           {signin.isError && <Notice tone="danger">{friendlyError(signin.error)}</Notice>}
           {signin.isSuccess && (
             <Notice tone="ok">
               {signin.data === 'requested'
-                ? 'Asked. The Resident Pastor approves before anything is sent.'
+                ? 'Asked. Once the Deputy Resident Pastor approves, the leader is emailed to make the change themselves.'
                 : 'Confirmation sent. Nothing changes until it is confirmed.'}
             </Notice>
           )}
