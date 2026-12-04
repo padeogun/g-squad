@@ -184,25 +184,29 @@ function Team({
           </div>
           {/* Coming projects short of volunteers from this team (decision of 25 Oct 2026). */}
           {!isLeadership && <ShortfallsCard unitId={unitId} />}
-          <div className="app-card-grid">
-            <Card title="Engagement mix">
-              <EngagementBar mix={dash.data.engagement} />
-            </Card>
-            <Card title="Leadership pipeline">
-              {dash.data.pipeline.length === 0 ? (
-                <p>No leadership stages recorded yet.</p>
-              ) : (
-                <ul className="app-candidates">
-                  {dash.data.pipeline.map((s) => (
-                    <li key={s.stage}>
-                      <span>{s.stage}</span>
-                      <strong>{s.count}</strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </div>
+          {/* Paul, 4 Dec 2026: engagement and the leadership pipeline are about serving teams,
+              so the Leadership team leaves them out. */}
+          {!isLeadership && (
+            <div className="app-card-grid">
+              <Card title="Engagement mix">
+                <EngagementBar mix={dash.data.engagement} />
+              </Card>
+              <Card title="Leadership pipeline">
+                {dash.data.pipeline.length === 0 ? (
+                  <p>No leadership stages recorded yet.</p>
+                ) : (
+                  <ul className="app-candidates">
+                    {dash.data.pipeline.map((s) => (
+                      <li key={s.stage}>
+                        <span>{s.stage}</span>
+                        <strong>{s.count}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
+            </div>
+          )}
         </>
       )}
       {/* Migration 33: the team's quarterly conversation on the four focus areas. */}

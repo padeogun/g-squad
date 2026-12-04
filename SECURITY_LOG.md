@@ -2233,3 +2233,7 @@ Nothing above Info. No database change.
 | Z12 | Info | Anonymised leader's place ends today rather than on `date_left`; the database allows renaming the team (the screen does not); `kyc_duplicate_check` now reports leaders as in a unit; `rota_candidates` works on the team for the Resident Pastor. | Tidy as convenient. | Accepted. | — |
 
 **Checks:** `npm run db:test`: **1731 of 1731** (32 for migration 58 and this review). `npm run check` passes (331 unit tests, 4 new).
+
+## Security review 63 — Leadership team: engagement and pipeline cards hidden (front end, 4 Dec 2026)
+
+**Scope:** `MyUnit.tsx` only: the Engagement mix and Leadership pipeline cards are not shown on the Leadership team (Paul, 4 Dec 2026). **Reviewer:** independent AI review agent. **Result:** no findings. No data access changes (row-level security still decides reads; the same query runs), no hooks-order change (plain JSX), no new injection surface. `npm run check` passes (331 unit tests).
