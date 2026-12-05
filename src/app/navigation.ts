@@ -150,6 +150,14 @@ export const NAV: NavGroup[] = [
         built: true,
         roles: ['operations_lead', 'gsquad_coordinator'] as const,
       },
+      // Migration 59 (Paul, 5 Dec 2026): load or remove sample data, and the go-live reset.
+      {
+        label: 'Sample data and go-live',
+        path: '/admin/data',
+        slice: 7,
+        built: true,
+        roles: ['gsquad_coordinator'] as const,
+      },
     ],
   },
 ];
