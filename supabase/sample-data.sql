@@ -161,7 +161,7 @@ begin
     on conflict do nothing;
   end loop;
 
-  -- 4. Sunday services: the next four Sundays, each with a short draft grid.
+  -- 4. Sunday services: the next four free Sundays (no grid yet), each with a short draft grid.
   v_sunday := current_date + (7 - extract(isodow from current_date)::int);
   if v_sunday = current_date then v_sunday := v_sunday + 7; end if;
   -- 5 Dec 2026: a Sunday can have only one grid, and testers had already started Sundays of
@@ -177,6 +177,10 @@ begin
         where not exists (select 1 from public.service_grids g
                           where g.church_id = v_church and g.is_sunday and g.service_date = v_sunday - 7 * k)
         order by k limit 8) x;
+  -- SECURITY REVIEW 66 (V01): a clear stop if testers have taken nearly every Sunday.
+  if coalesce(array_length(v_coming, 1), 0) < 4 or coalesce(array_length(v_past, 1), 0) < 8 then
+    raise exception 'Too few Sundays without a grid of their own (4 ahead and 8 behind are needed): sample data is not loaded';
+  end if;
   for i in 0 .. 3 loop
     insert into public.projects (church_id, owner_user_id, name, description, level, is_sunday_service, status, starts_at, ends_at)
     values (v_church, v_owner, 'Sunday service ' || to_char(v_coming[i + 1], 'FMDD Mon YYYY'), 'Sample data',

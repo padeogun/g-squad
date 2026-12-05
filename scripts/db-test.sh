@@ -415,6 +415,14 @@ expect "load skips Sundays a tester already started" "$(sq "select (select count
   || ',' || (select count(*) from public.service_grids g join public.projects p on p.id = g.project_id where p.name like 'Typed-in Sunday %')
   || ',' || (select count(*) from public.service_attendance a join public.service_grids g on g.service_date = a.service_date and g.is_sunday
              join public.projects p on p.id = g.project_id where p.name like 'Typed-in Sunday %')")" "30,12,2,0"
+# SECURITY REVIEW 66 (V02): nothing of the sample lands on a tester's Sunday, and nobody passes
+# their monthly hours when Sundays are skipped.
+expect "tester Sundays untouched, hours kept" "$(sq "select (select count(*) from public.service_segments s join public.service_grids g on g.id = s.grid_id
+             join public.projects p on p.id = g.project_id where p.name like 'Typed-in Sunday %')
+  + (select count(*) from public.assignments a join public.projects p on p.id = a.project_id where p.name like 'Typed-in Sunday %')
+  + (select count(*) from (select sum(a.hours) h, min(coalesce(least(p.available_hours_month, 9), 9)) lim
+       from public.assignments a join public.people p on p.id = a.person_id where a.status in ('planned', 'served')
+       group by a.person_id, date_trunc('month', a.serve_date)) x where h > lim)")" 0
 # K03: once sending to members is on, loading is refused.
 sq "update public.church_settings set newsletter_live = true" > /dev/null
 if psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/load.sql" > /dev/null 2>&1; then
