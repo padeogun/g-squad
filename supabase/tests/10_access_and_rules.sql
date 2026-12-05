@@ -7657,6 +7657,10 @@ select test.login('m59_tl'); set role authenticated;
 select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('m59_dep')),
                   'M59: ... who still decides that time off');
 reset role;
+select test.ok((select handed_roles = '[]'::jsonb from public.absences where user_id = test.id('m59_dep')),
+               'Y04: a Deputy''s time off hands no roles to their Team Lead');
+select test.ok(not has_function_privilege('authenticated', 'app.unit_capacity(uuid, date, uuid)', 'execute'),
+               'Y02: signed-in users cannot ask any unit''s capacity directly');
 select test.login('m59_mem'); set role authenticated;
 select test.lives(format('select public.request_absence(app.london_today() + 30, app.london_today() + 31, %L)', test.id('m59_out')),
                   'M59: a leader with no team of their own (Leadership team) may name any leader');

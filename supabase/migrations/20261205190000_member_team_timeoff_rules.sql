@@ -208,8 +208,9 @@ create table public.unit_need_seasons (
   check (ends_month >= starts_month and ends_month < (starts_month + interval '12 months')::date),
   foreign key (church_id, unit_id) references public.units (church_id, id) on delete cascade,
   -- One season at a time for a team: overlapping seasons would leave the month's figure unclear.
+  -- SECURITY REVIEW 67 (Y03): church first, so a clash can never be with another church's team.
   constraint unit_need_seasons_no_overlap exclude using gist (
-    unit_id with =, daterange(starts_month, ends_month, '[]') with &&)
+    church_id with =, unit_id with =, daterange(starts_month, ends_month, '[]') with &&)
 );
 comment on table public.unit_need_seasons is
   'Migration 59: months in which a team needs a different number of slots, or a different team size.';
@@ -323,6 +324,11 @@ AS $function$
                - app.unit_monthly_need(p_unit, p_month)
                - (select slots from demand), 1)
 $function$;
+
+-- SECURITY REVIEW 67 (Y02): unit_capacity answered for any unit id, another church's included
+-- (built from members' holiday days and now seasons). Only definer functions call it
+-- (capacity_calendar, volunteer_shortfalls, app.project_shortfall), so callers lose EXECUTE.
+revoke all on function app.unit_capacity(uuid, date, uuid) from public, anon, authenticated;
 
 -- Dashboards, re-created whole from migrations 28 and 58: this month's target.
 CREATE OR REPLACE FUNCTION public.unit_dashboard(p_unit uuid)
@@ -497,8 +503,11 @@ as $$
     or exists (select 1 from public.role_assignments ra
                 where ra.user_id = p_proxy and ra.is_active and ra.unit_id = any (p_units)
                   and ra.role in ('unit_lead','deputy_unit_lead'))
+    -- SECURITY REVIEW 67 (Y05): an active member of an active team only.
     or exists (select 1 from public.app_users u
                  join public.unit_memberships m on m.person_id = u.person_id and m.status = 'active'
+                 join public.people pp on pp.id = u.person_id and pp.status = 'active' and pp.anonymised_at is null
+                 join public.units un on un.id = m.unit_id and un.is_active
                 where u.id = p_proxy and m.unit_id = any (p_units))
 $$;
 revoke all on function app.proxy_team_units(uuid), app.is_from_team(uuid[], uuid) from public, anon, authenticated;
@@ -612,7 +621,9 @@ as $$
        -- Migration 59: a Deputy's proxy now comes from their own team, which is usually their
        -- Team Lead, who also decides their time off. That one case is allowed: the Team Lead
        -- gains nothing by covering (a Deputy's decisions are a part of their own).
-       and (a.proxy_user_id is distinct from (select auth.uid()) or a.approver_role = 'unit_lead')
+       -- SECURITY REVIEW 67 (Y04): only the Deputy's own Team Lead, not any other decider.
+       and (a.proxy_user_id is distinct from (select auth.uid())
+            or (a.approver_role = 'unit_lead' and exists (select 1 from unnest(a.approver_unit_ids) u where app.is_unit_lead_of(u))))
        and a.status = 'pending' and a.ends_on >= app.london_today() and (
          app.has_role('resident_pastor')
       -- Migration 51: the Operations Lead is the Deputy Resident Pastor, and decides what would
