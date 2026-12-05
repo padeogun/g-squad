@@ -90,7 +90,8 @@ export const FORMS: FormDef[] = [
         required: true,
         min: 0,
         max: 500,
-        hint: 'Used for spare capacity',
+        // Migration 60: a month's own value can replace this (and the target size).
+        hint: 'Used for spare capacity. For busier or quieter months, set them under Team needs through the year',
         inList: true,
       },
     ],

@@ -19,7 +19,7 @@ import { friendlyError } from '../../data/errors';
 import { useChurchRoles, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
 import { buildImport, COLUMNS, MAX_ROWS, serverProblems, templateCsv, type Problem } from '../../data/importMembers';
 import { readSpreadsheet } from '../../data/readSpreadsheet';
-import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
+import { hasRole, useMe } from '../../auth/useMe';
 import type { Json } from '../../lib/database.types';
 import { LoadingState } from '../../components/LoadingState';
 
@@ -40,11 +40,10 @@ export function ImportMembers() {
   const [skipExisting, setSkipExisting] = useState(true);
   const [reading, setReading] = useState(false);
 
-  // Who may upload, and into which units (mirrors the database; it checks every row anyway).
-  const isWide = hasRole(me.data, 'gsquad_coordinator', 'operations_lead');
-  const led = ledUnitIds(me.data);
-  const allowed = isWide || led.length > 0;
+  // Who may upload (mirrors the database; it checks every row anyway). Migration 60 (Paul,
+  // 5 Dec 2026): bulk upload is the G-Squad Coordinator's alone, into any team.
   const isCoordinator = hasRole(me.data, 'gsquad_coordinator');
+  const allowed = isCoordinator;
   const refsReady = !!(units.data && roles.data && stages.data && teci.data);
 
   const save = useMutation({
@@ -87,8 +86,9 @@ export function ImportMembers() {
             teciStages: teci.data!,
           },
           {
-            allowedUnitIds: isWide ? null : led,
-            canRecordFaith: (unitId) => isCoordinator || led.includes(unitId),
+            allowedUnitIds: null,
+            // The Coordinator records faith fields for any team (app.can_edit_faith).
+            canRecordFaith: () => isCoordinator,
             canSetTeci: hasRole(me.data, 'teci_coordinator', 'operations_lead', 'gsquad_coordinator'),
           },
         ),
@@ -117,7 +117,7 @@ export function ImportMembers() {
     return (
       <>
         <SectionHeading eyebrow="People and Teams" title="Upload members" rule />
-        <Notice tone="info">Members are uploaded by the G-Squad Coordinator, the Operations Lead or a Team Lead for their own team.</Notice>
+        <Notice tone="info">Members are uploaded in bulk by the G-Squad Coordinator only. You can add members one at a time from the Members page.</Notice>
       </>
     );
 
@@ -139,8 +139,8 @@ export function ImportMembers() {
 
       <Card title="1. Prepare the file">
         <p style={{ margin: 0 }}>
-          Download the template, or use your own spreadsheet with these headings in the first row. Only First name, Surname and
-          Unit are needed{isWide ? '' : ' (Unit can be left empty for your own team)'}; leave anything you don't know empty.
+          Download the template, or use your own spreadsheet with these headings in the first row. Only First name, Surname,
+          Email, Phone 1 and Unit are needed; leave anything you don't know empty and add it later.
         </p>
         <ul className="app-points">
           <li>Dates are day first (14/03/2025); birthdays and anniversaries are day and month only (14/03).</li>

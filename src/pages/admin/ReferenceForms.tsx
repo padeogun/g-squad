@@ -29,6 +29,18 @@ export function ReferenceForms() {
             </div>
           </Card>
         ))}
+        {/* Migration 60: a team's own slots and size for each month. */}
+        <Card title="Team needs through the year">
+          <p style={{ margin: 0 }}>
+            A team's slots and target size for each month of the year, where they differ from the usual, for example over Christmas.
+          </p>
+          <div className="tec-row" style={{ padding: 0 }}>
+            <Chip tone={hasRole(me.data, 'operations_lead', 'gsquad_coordinator') ? 'ok' : 'neutral'}>
+              {hasRole(me.data, 'operations_lead', 'gsquad_coordinator') ? 'You can edit' : 'Kept by Operations Lead or G-Squad Coordinator'}
+            </Chip>
+            <Link to="/admin/team-needs">Open team needs</Link>
+          </div>
+        </Card>
       </div>
     </>
   );

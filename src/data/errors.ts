@@ -23,6 +23,9 @@ export function friendlyError(err: unknown): string {
   // Say what the rule is, not "that name is in use".
   if (e.code === '23505' && /role_assignments_one_(coordinator|ops_lead)/.test(msg))
     return 'Someone already holds that role. Only one person can hold it at a time, so end their role first.';
+  // Migration 60 (review 68, Y14): one value per team per month.
+  if (e.code === '23505' && /unit_month_needs_one_per_month/.test(msg))
+    return 'That month already has a value for this team. Reload the page and try again.';
   // 23505 = unique violation, e.g. two units with the same name.
   if (e.code === '23505') return 'That name is already in use. Choose a different one.';
   // 23503 = foreign key: something still uses this record.

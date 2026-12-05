@@ -2234,6 +2234,38 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"unit_month_needs": {
+                  Row: {
+                    "church_id": string,"id": string,"month": string,"monthly_need": number,"target_headcount": number | null,"unit_id": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"id"?: string,"month": string,"monthly_need": number,"target_headcount"?: number | null,"unit_id": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "church_id"?: string,"id"?: string,"month"?: string,"monthly_need"?: number,"target_headcount"?: number | null,"unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "unit_month_needs_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "unit_month_needs_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "unit_month_needs_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"unit_programmes": {
                   Row: {
                     "church_id": string,"created_at": string,"description": string | null,"id": string,"is_active": boolean,"name": string,"report_area": Database["public"]['Enums']["programme_area"] | null,"unit_id": string

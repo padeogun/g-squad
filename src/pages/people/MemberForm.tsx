@@ -7,6 +7,9 @@
 //   * the TECi stage is set by the TECi Coordinator (the database refuses others).
 // Saving a new member: one call to create_member, which adds the person, their unit
 // membership and any faith fields in a single transaction (all or nothing).
+// Migration 60 (Paul, 5 Dec 2026): a new member needs only their name, email, a phone number
+// and the team they join. The other fields stay folded away ("Add more details now") and can
+// be filled in later from the member's record.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -156,10 +159,14 @@ function toPersonRow(v: Values, includeTeci: boolean) {
 }
 
 // Checks before saving, matching the database's rules, so the message sits by the field.
-function checkPerson(v: Values): Record<string, string> {
+function checkPerson(v: Values, isNew: boolean): Record<string, string> {
   const e: Record<string, string> = {};
   if (!v.first_name.trim()) e.first_name = 'First name is required';
   if (!v.surname.trim()) e.surname = 'Surname is required';
+  // Migration 60: email and a phone number are needed to add a member (create_member checks too).
+  // Not forced on existing records: older ones may not have them yet.
+  if (isNew && !v.email.trim()) e.email = 'Email is required';
+  if (isNew && !v.phone1.trim()) e.phone1 = 'Phone is required';
   if (v.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email.trim())) e.email = 'Enter a valid email address';
   for (const k of ['email2', 'email3'] as const)
     if (v[k].trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v[k].trim())) e[k] = 'Enter a valid email address';
@@ -257,6 +264,10 @@ function MemberFormInner({ person }: { person?: Person }) {
   const canSave = canEditRecord || canSetTeci || canEditFaith;
   const [roleId, setRoleId] = useState('');
   const [stageId, setStageId] = useState('');
+  // Migration 60: when adding, only the required fields show until the leader asks for more.
+  // An existing record always shows everything.
+  const [moreDetails, setMoreDetails] = useState(false);
+  const showAll = !!person || moreDetails;
 
   // SECURITY REVIEW FIX L04: faith fields (special category data) are loaded only when the
   // leader asks to see them, not every time a record is opened to change an email address.
@@ -340,7 +351,7 @@ function MemberFormInner({ person }: { person?: Person }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const found = checkPerson(v);
+    const found = checkPerson(v, !person);
     if (!person && !unitId) found.unit = 'Choose the unit they are joining';
     setErrors(found);
     if (Object.keys(found).length === 0) save.mutate();
@@ -372,17 +383,24 @@ function MemberFormInner({ person }: { person?: Person }) {
           {/* A disabled fieldset makes every field in it read-only in one place. */}
           <fieldset className="app-fieldset tec-fields" disabled={ro}>
             <TextField id="m-first" label="First name" hint={hint('first_name')} required maxLength={100} value={v.first_name} onChange={(e) => set('first_name', e.target.value)} />
-            <TextField id="m-other" label="Other names" hint="(optional)" maxLength={200} value={v.other_names} onChange={(e) => set('other_names', e.target.value)} />
+            {showAll && <TextField id="m-other" label="Other names" hint="(optional)" maxLength={200} value={v.other_names} onChange={(e) => set('other_names', e.target.value)} />}
             <TextField id="m-surname" label="Surname" hint={hint('surname')} required maxLength={100} value={v.surname} onChange={(e) => set('surname', e.target.value)} />
             {/* Section divider: name group → contact details group. */}
             <div className="app-section-divider"><span>Contact details</span></div>
-            <TextField id="m-email" label="Main email" hint={hint('email', '(optional; used for the newsletter)')} type="email" maxLength={254} value={v.email} onChange={(e) => set('email', e.target.value)} />
-            <TextField id="m-email2" label="Email 2" hint={hint('email2', '(optional)')} type="email" maxLength={254} value={v.email2} onChange={(e) => set('email2', e.target.value)} />
-            <TextField id="m-email3" label="Email 3" hint={hint('email3', '(optional)')} type="email" maxLength={254} value={v.email3} onChange={(e) => set('email3', e.target.value)} />
-            <TextField id="m-phone1" label="Phone 1" hint={hint('phone1', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone1} onChange={(e) => set('phone1', e.target.value)} />
-            <TextField id="m-phone2" label="Phone 2" hint={hint('phone2', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone2} onChange={(e) => set('phone2', e.target.value)} />
-            <TextField id="m-phone3" label="Phone 3" hint={hint('phone3', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone3} onChange={(e) => set('phone3', e.target.value)} />
-            <TextField id="m-area" label="Area" hint="Town or postcode district only, e.g. M6" maxLength={100} value={v.area} onChange={(e) => set('area', e.target.value)} />
+            {/* Migration 60: main email and Phone 1 are required when adding a member. */}
+            <TextField id="m-email" label="Main email" hint={hint('email', person ? '(used for the newsletter)' : undefined)} type="email" required={!person} maxLength={254} value={v.email} onChange={(e) => set('email', e.target.value)} />
+            {showAll && <TextField id="m-email2" label="Email 2" hint={hint('email2', '(optional)')} type="email" maxLength={254} value={v.email2} onChange={(e) => set('email2', e.target.value)} />}
+            {showAll && <TextField id="m-email3" label="Email 3" hint={hint('email3', '(optional)')} type="email" maxLength={254} value={v.email3} onChange={(e) => set('email3', e.target.value)} />}
+            <TextField id="m-phone1" label="Phone 1" hint={hint('phone1', person ? '(optional)' : undefined)} type="tel" required={!person} autoComplete="off" maxLength={20} value={v.phone1} onChange={(e) => set('phone1', e.target.value)} />
+            {showAll && (
+              <>
+                <TextField id="m-phone2" label="Phone 2" hint={hint('phone2', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone2} onChange={(e) => set('phone2', e.target.value)} />
+                <TextField id="m-phone3" label="Phone 3" hint={hint('phone3', '(optional)')} type="tel" autoComplete="off" maxLength={20} value={v.phone3} onChange={(e) => set('phone3', e.target.value)} />
+                <TextField id="m-area" label="Area" hint="Town or postcode district only, e.g. M6" maxLength={100} value={v.area} onChange={(e) => set('area', e.target.value)} />
+              </>
+            )}
+            {showAll && (
+            <>
             {/* Section divider: contact details group → birthday and dates group. */}
             <div className="app-section-divider"><span>Birthday &amp; dates</span></div>
             <SelectField id="m-bday" label="Birthday: day" hint={hint('birth_day', '(no year)')} options={dayOptions} value={v.birth_day} onChange={(e) => set('birth_day', e.target.value)} />
@@ -401,9 +419,17 @@ function MemberFormInner({ person }: { person?: Person }) {
                 <SelectField id="m-amonth" label="Anniversary: month" options={monthOptions} value={v.anniversary_month} onChange={(e) => set('anniversary_month', e.target.value)} />
               </>
             )}
+            </>
+            )}
           </fieldset>
+          {!showAll && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => setMoreDetails(true)}>
+              Add more details now (optional)
+            </Button>
+          )}
         </Card>
 
+        {showAll && (
         <Card title="In G-Squad">
           <div className="tec-fields">
             <TextField id="m-joined" label="Date joined" hint={hint('date_joined')} type="date" required disabled={ro} value={v.date_joined} onChange={(e) => set('date_joined', e.target.value)} />
@@ -440,6 +466,7 @@ function MemberFormInner({ person }: { person?: Person }) {
             <Checkbox id="m-celebrate" label="Agrees to birthday and anniversary greetings in the newsletter" disabled={ro} checked={v.celebration_opt_in} onChange={(e) => set('celebration_opt_in', e.target.checked)} />
           </div>
         </Card>
+        )}
 
         {person ? (
           <Card title="Units">
@@ -483,6 +510,8 @@ function MemberFormInner({ person }: { person?: Person }) {
                   setRoleId('');
                 }}
               />
+              {showAll && (
+              <>
               <SelectField
                 id="m-role"
                 label="Team role"
@@ -511,6 +540,8 @@ function MemberFormInner({ person }: { person?: Person }) {
                 value={stageId}
                 onChange={(e) => setStageId(e.target.value)}
               />
+              </>
+              )}
             </div>
             {unitChoices.length === 0 && (
               <Notice tone="warn" title="No unit to add to">
@@ -520,12 +551,12 @@ function MemberFormInner({ person }: { person?: Person }) {
           </Card>
         )}
 
-        {mayRecordFaith && faithRestricted && (
+        {showAll && mayRecordFaith && faithRestricted && (
           <Notice tone="info" title="Faith journey">
             Only the Resident Pastor, G-Squad Coordinator, TECi Coordinator and the person's own Team Lead and Deputy see these fields.
           </Notice>
         )}
-        {mayRecordFaith && !faithRestricted && (
+        {showAll && mayRecordFaith && !faithRestricted && (
           <RestrictedPanel title="Faith journey" audience="Resident Pastor, G-Squad Coordinator, TECi Coordinator, their Team Lead and Deputy">
             {person && !showFaith ? (
               <Button type="button" variant="secondary" size="sm" onClick={() => setShowFaith(true)}>

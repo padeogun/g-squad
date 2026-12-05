@@ -31,6 +31,7 @@ import { Calendar } from '../pages/projects/Calendar';
 import { Goals } from '../pages/dashboard/Goals';
 import { Teci } from '../pages/people/Teci';
 import { ImportMembers } from '../pages/people/ImportMembers';
+import { TeamMonths } from '../pages/admin/TeamMonths';
 import { Projects } from '../pages/projects/Projects';
 import { NewProject } from '../pages/projects/NewProject';
 import { Project } from '../pages/projects/Project';
@@ -95,6 +96,8 @@ export const router = createBrowserRouter([
           { path: '/newsletter', element: <Issues /> },
           { path: '/newsletter/:id', element: <Issue /> },
           { path: '/admin/forms/:formId', element: <ReferenceForm /> },
+          // Migration 60: a team's own slots and size for each month.
+          { path: '/admin/team-needs', element: <TeamMonths /> },
           { path: '/admin/backup', element: <BackupRestore /> },
           // Migration 46: KYC session invites (TECi Coordinator / Operations Lead).
           { path: '/teci/invite', element: <KycInvite /> },
