@@ -4,9 +4,9 @@
 --   1. Bulk upload of members is the G-Squad Coordinator's alone (public.import_members).
 --      Team Leads and the Operations Lead still add members one at a time.
 --   2. Team needs through the year: a unit keeps its usual "slots needed a month" and
---      "target team size", and the Operations Lead or G-Squad Coordinator may add SEASONS
---      (whole months, e.g. December to January) that replace them while they run. Spare
---      capacity and the dashboards' target use the month's own figures.
+--      "target team size", and the Operations Lead or G-Squad Coordinator may set a value for
+--      each month (Paul chose this over seasons, 5 Dec 2026) that replaces them in that month.
+--      Spare capacity and the dashboards' target use the month's own figures.
 --   3. A time-off proxy comes from the leader's own team: for a Team Lead or Deputy, a leader
 --      who leads, deputises in or serves in one of the teams they lead. Senior leaders (and
 --      roles with no team) belong to the Leadership team (migration 58), which every leader
@@ -186,96 +186,87 @@ begin
 end $$;
 
 -- -------------------------------------------------------------------------------------
--- 2. Team needs through the year (seasons).
+-- 2. Team needs through the year: a value for each month (Paul's choice, 5 Dec 2026).
 -- -------------------------------------------------------------------------------------
--- A season is whole months: starts_month and ends_month are the first day of their month,
--- and the season covers every month from one to the other, both included.
-create table public.unit_need_seasons (
+-- One row per team per calendar month (month = the first day of that month, so each year is
+-- set on its own). A month with no row uses the team's usual figures on the unit.
+create table public.unit_month_needs (
   id               uuid primary key default gen_random_uuid(),
   church_id        uuid not null default app.current_church_id() references public.churches(id) on delete restrict,
   unit_id          uuid not null,
-  -- A short name the screens show, e.g. "Christmas" or "Summer holidays".
-  label            text not null check (char_length(btrim(label)) between 1 and 60),
-  starts_month     date not null check (starts_month = date_trunc('month', starts_month)::date),
-  ends_month       date not null check (ends_month = date_trunc('month', ends_month)::date),
-  -- Replaces the unit's regular_monthly_need in these months (same limits as the unit form).
+  month            date not null check (month = date_trunc('month', month)::date),
+  -- Replaces the unit's regular_monthly_need in this month (same limits as the unit form).
   monthly_need     smallint not null check (monthly_need between 0 and 500),
-  -- Replaces the unit's target_headcount in these months; empty keeps the usual target.
+  -- Replaces the unit's target_headcount in this month; empty keeps the usual target.
   target_headcount smallint check (target_headcount between 0 and 500),
-  created_by       uuid default auth.uid() references public.app_users(id) on delete set null,
-  created_at       timestamptz not null default now(),
-  -- At most a year: a need that lasts longer is the team's usual need, kept on the unit.
-  check (ends_month >= starts_month and ends_month < (starts_month + interval '12 months')::date),
-  foreign key (church_id, unit_id) references public.units (church_id, id) on delete cascade,
-  -- One season at a time for a team: overlapping seasons would leave the month's figure unclear.
-  -- SECURITY REVIEW 68 (Y03): church first, so a clash can never be with another church's team.
-  constraint unit_need_seasons_no_overlap exclude using gist (
-    church_id with =, unit_id with =, daterange(starts_month, ends_month, '[]') with &&)
+  -- Who last set it, and when: stamped by the database, never taken from the screen.
+  updated_by       uuid references public.app_users(id) on delete set null,
+  updated_at       timestamptz not null default now(),
+  -- One value per team per month. Church first, so a clash is only ever within the church.
+  unique (church_id, unit_id, month),
+  foreign key (church_id, unit_id) references public.units (church_id, id) on delete cascade
 );
-comment on table public.unit_need_seasons is
-  'Migration 60: months in which a team needs a different number of slots, or a different team size.';
-create index unit_need_seasons_unit on public.unit_need_seasons (unit_id, starts_month);
+comment on table public.unit_month_needs is
+  'Migration 60: a team''s slots needed and target size for one calendar month (else the unit''s usual figures).';
 
-alter table public.unit_need_seasons enable row level security;
+alter table public.unit_month_needs enable row level security;
 -- K01: Supabase grants every right on new tables; grant only what the policies cover.
-revoke all on public.unit_need_seasons from public, anon, authenticated;
-grant select, insert, update, delete on public.unit_need_seasons to authenticated;
+revoke all on public.unit_month_needs from public, anon, authenticated;
+grant select, insert, update, delete on public.unit_month_needs to authenticated;
 -- Read like units themselves: every signed-in leader of the church (no personal data).
-create policy unit_need_seasons_read on public.unit_need_seasons for select to authenticated
+create policy unit_month_needs_read on public.unit_month_needs for select to authenticated
   using (church_id = (select app.current_church_id()));
 -- Kept by those who keep the units form (units_write, migration 18).
-create policy unit_need_seasons_write on public.unit_need_seasons for all to authenticated
+create policy unit_month_needs_write on public.unit_month_needs for all to authenticated
   using (church_id = (select app.current_church_id())
          and (select app.has_any_role(array['operations_lead','gsquad_coordinator']::public.app_role[])))
   with check (church_id = (select app.current_church_id())
          and (select app.has_any_role(array['operations_lead','gsquad_coordinator']::public.app_role[])));
-create trigger unit_need_seasons_audit after insert or update or delete on public.unit_need_seasons
+create trigger unit_month_needs_audit after insert or update or delete on public.unit_month_needs
   for each row execute function app.audit_row_change();
 
--- The Leadership team is not a serving team (migration 58): it has no slots, so no seasons.
--- The creator is stamped by the database, never sent by the screen.
-create or replace function app.unit_need_seasons_guard() returns trigger
+-- The Leadership team is not a serving team (migration 58): it has no slots to plan. A row
+-- keeps its church, team and month once made (change the value, or remove the row).
+create or replace function app.unit_month_needs_guard() returns trigger
 language plpgsql security definer set search_path = ''
 as $$
 begin
   if app.is_leadership_unit(new.unit_id) then
     raise exception 'The Leadership team has no slots to plan' using errcode = '22023';
   end if;
-  if tg_op = 'INSERT' then
-    new.created_by := (select auth.uid());
-    new.created_at := now();
-  else
-    new.created_by := old.created_by;
-    new.created_at := old.created_at;
+  if tg_op = 'UPDATE' then
     new.church_id := old.church_id;
+    new.unit_id := old.unit_id;
+    new.month := old.month;
   end if;
-  new.label := btrim(new.label);
+  new.updated_by := (select auth.uid());
+  new.updated_at := now();
   return new;
 end $$;
-revoke all on function app.unit_need_seasons_guard() from public, anon, authenticated;
-create trigger unit_need_seasons_guard before insert or update on public.unit_need_seasons
-  for each row execute function app.unit_need_seasons_guard();
+revoke all on function app.unit_month_needs_guard() from public, anon, authenticated;
+create trigger unit_month_needs_guard before insert or update on public.unit_month_needs
+  for each row execute function app.unit_month_needs_guard();
 
--- A team's slots needed in the month holding p_month: the season's figure, else the usual.
+-- A team's slots needed in the month holding p_month: that month's value, else the usual.
 create or replace function app.unit_monthly_need(p_unit uuid, p_month date) returns smallint
 language sql stable security definer set search_path = ''
 as $$
   select coalesce(
-    (select s.monthly_need from public.unit_need_seasons s
-      where s.unit_id = p_unit and date_trunc('month', p_month)::date between s.starts_month and s.ends_month),
+    (select n.monthly_need from public.unit_month_needs n
+      where n.unit_id = p_unit and n.month = date_trunc('month', p_month)::date),
     (select u.regular_monthly_need from public.units u where u.id = p_unit))
 $$;
--- A team's target size in the month holding p_month: the season's, else the usual (may be empty).
+-- A team's target size in the month holding p_month: that month's, else the usual (may be empty).
 create or replace function app.unit_target_headcount(p_unit uuid, p_month date) returns smallint
 language sql stable security definer set search_path = ''
 as $$
   select coalesce(
-    (select s.target_headcount from public.unit_need_seasons s
-      where s.unit_id = p_unit and date_trunc('month', p_month)::date between s.starts_month and s.ends_month),
+    (select n.target_headcount from public.unit_month_needs n
+      where n.unit_id = p_unit and n.month = date_trunc('month', p_month)::date),
     (select u.target_headcount from public.units u where u.id = p_unit))
 $$;
--- Both read only what every leader may read already (units and seasons); used inside the
--- dashboard and capacity functions, so not offered to callers directly.
+-- Both read only what every leader may read already (units and monthly values); used inside
+-- the dashboard and capacity functions, so not offered to callers directly.
 revoke all on function app.unit_monthly_need(uuid, date), app.unit_target_headcount(uuid, date) from public, anon, authenticated;
 
 -- Spare capacity, re-created whole from migration 58: the month's own need.
@@ -320,13 +311,13 @@ AS $function$
       and (p_exclude_project is null or pr.id <> p_exclude_project)
   )
   select round(coalesce((select sum(offer) from offers), 0)
-               -- Migration 60: the month's own need (a season's, when one covers this month).
+               -- Migration 60: the month's own need (its own value, else the usual).
                - app.unit_monthly_need(p_unit, p_month)
                - (select slots from demand), 1)
 $function$;
 
 -- SECURITY REVIEW 68 (Y02): unit_capacity answered for any unit id, another church's included
--- (built from members' holiday days and now seasons). Only definer functions call it
+-- (built from members' holiday days and now monthly values). Only definer functions call it
 -- (capacity_calendar, volunteer_shortfalls, app.project_shortfall), so callers lose EXECUTE.
 revoke all on function app.unit_capacity(uuid, date, uuid) from public, anon, authenticated;
 
@@ -357,7 +348,7 @@ begin
   select jsonb_build_object(
     'as_of', v_today,
     'headcount', (select count(*) from team),
-    -- Migration 60: this month's target (a season's, when one covers this month).
+    -- Migration 60: this month's target (its own value, else the usual).
     'target', app.unit_target_headcount(p_unit, v_today),
     'engagement', jsonb_build_object(
         'active',     (select count(*) from team where eng = 'active'),

@@ -18,7 +18,7 @@ import { byId, useChurchRoles, useLeadershipStages, useUnits } from '../../data/
 import { fullName, useMemberships, usePeople, type Membership } from '../../data/people';
 import { ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
 import { useUnitDashboard } from '../../data/dashboards';
-import { londonToday, needsFor, useTeamSeasons } from '../../data/teamSeasons';
+import { londonToday, needsFor, useMonthNeeds } from '../../data/teamMonths';
 import { shortDate } from '../../data/sundays';
 import { EngagementBar } from '../dashboard/EngagementBar';
 import { ShortfallsCard } from '../dashboard/Shortfalls';
@@ -39,9 +39,9 @@ export function MyUnit() {
   const [chosen, setChosen] = useState<string>('');
   const unitId = chosen || myUnits[0] || '';
   const unit = byId(units.data).get(unitId);
-  // Migration 60: this month's target size (a season's, when one covers this month).
-  const seasons = useTeamSeasons();
-  const target = unit ? needsFor(unit, seasons.data ?? [], londonToday()).target_headcount : null;
+  // Migration 60: this month's target size (the month's own, else the usual).
+  const monthNeeds = useMonthNeeds();
+  const target = unit ? needsFor(unit, monthNeeds.data ?? [], londonToday()).target_headcount : null;
   // Only the Team Lead changes the team; the Deputy's view is read-only.
   const canEdit = ledUnitIds(me.data).includes(unitId);
 

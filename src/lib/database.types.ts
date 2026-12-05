@@ -2234,33 +2234,33 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
-                },"unit_need_seasons": {
+                },"unit_month_needs": {
                   Row: {
-                    "church_id": string,"created_at": string,"created_by": string | null,"ends_month": string,"id": string,"label": string,"monthly_need": number,"starts_month": string,"target_headcount": number | null,"unit_id": string
+                    "church_id": string,"id": string,"month": string,"monthly_need": number,"target_headcount": number | null,"unit_id": string,"updated_at": string,"updated_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"ends_month": string,"id"?: string,"label": string,"monthly_need": number,"starts_month": string,"target_headcount"?: number | null,"unit_id": string
+                    "church_id"?: string,"id"?: string,"month": string,"monthly_need": number,"target_headcount"?: number | null,"unit_id": string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"ends_month"?: string,"id"?: string,"label"?: string,"monthly_need"?: number,"starts_month"?: string,"target_headcount"?: number | null,"unit_id"?: string
+                    "church_id"?: string,"id"?: string,"month"?: string,"monthly_need"?: number,"target_headcount"?: number | null,"unit_id"?: string,"updated_at"?: string,"updated_by"?: string | null
                   }
                   Relationships: [
                     {
-      foreignKeyName: "unit_need_seasons_church_id_fkey"
+      foreignKeyName: "unit_month_needs_church_id_fkey"
       columns: ["church_id"]
 isOneToOne: false
       referencedRelation: "churches"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "unit_need_seasons_church_id_unit_id_fkey"
+      foreignKeyName: "unit_month_needs_church_id_unit_id_fkey"
       columns: ["church_id","unit_id"]
 isOneToOne: false
       referencedRelation: "units"
       referencedColumns: ["church_id","id"]
     },{
-      foreignKeyName: "unit_need_seasons_created_by_fkey"
-      columns: ["created_by"]
+      foreignKeyName: "unit_month_needs_updated_by_fkey"
+      columns: ["updated_by"]
 isOneToOne: false
       referencedRelation: "app_users"
       referencedColumns: ["id"]

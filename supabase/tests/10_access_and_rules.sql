@@ -7537,55 +7537,61 @@ select test.ok(test.err($q$select public.import_members('[]'::jsonb)$q$) = 'Only
                'M60: other leaders learn only that bulk upload is the Coordinator''s');
 reset role;
 
--- 2. Team needs through the year.
+-- 2. Team needs through the year: a value for each month.
 select test.login('');
 create temp table m60_cap as select app.unit_capacity(test.id('A1'), date_trunc('month', current_date)::date) as before;
 update public.units set target_headcount = 4 where id = test.id('A1');
 select test.login('coord'); set role authenticated;
-select test.lives(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need, target_headcount, created_by)
-                            values (%L, ' Christmas ', date_trunc('month', current_date)::date, (date_trunc('month', current_date) + interval '1 month')::date, 7, 9, %L)$q$,
-                         test.id('A1'), test.id('ops')),
-                  'M60: the G-Squad Coordinator adds a season for a team');
-select test.ok((select created_by = test.id('coord') and label = 'Christmas' from public.unit_need_seasons where unit_id = test.id('A1')),
-               'M60: ... recorded as them (a supplied creator is ignored), label trimmed');
+select test.lives(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need, target_headcount, updated_by)
+                            values (%L, date_trunc('month', current_date)::date, 7, 9, %L),
+                                   (%L, (date_trunc('month', current_date) + interval '1 month')::date, 2, null, null)$q$,
+                         test.id('A1'), test.id('ops'), test.id('A1')),
+                  'M60: the G-Squad Coordinator sets a team''s values for months');
+select test.ok((select bool_and(updated_by = test.id('coord')) from public.unit_month_needs where unit_id = test.id('A1')),
+               'M60: ... recorded as them (a supplied name is ignored)');
 reset role;   -- the helpers are not offered to signed-in users (checked below)
 select test.ok(app.unit_monthly_need(test.id('A1'), current_date) = 7
-               and app.unit_monthly_need(test.id('A1'), (current_date + interval '1 month')::date) = 7
+               and app.unit_monthly_need(test.id('A1'), (current_date + interval '1 month')::date) = 2
                and app.unit_monthly_need(test.id('A1'), (current_date + interval '3 months')::date) = (select regular_monthly_need from public.units where id = test.id('A1')),
-               'M60: the season''s slots apply in its months only; the usual figure otherwise');
-select test.ok(app.unit_target_headcount(test.id('A1'), (current_date + interval '3 months')::date) = 4,
-               'M60: the usual target size applies outside the season');
+               'M60: each month uses its own slots; a month with none uses the usual figure');
+select test.ok(app.unit_target_headcount(test.id('A1'), (current_date + interval '1 month')::date) = 4
+               and app.unit_target_headcount(test.id('A1'), (current_date + interval '3 months')::date) = 4,
+               'M60: an empty target, or a month with no value, keeps the usual target size');
 select test.ok(app.unit_capacity(test.id('A1'), date_trunc('month', current_date)::date) = (select before from m60_cap) - 7,
-               'M60: spare capacity counts the season''s slots');
+               'M60: spare capacity counts the month''s own slots');
 set role authenticated;
 select test.ok((public.unit_dashboard(test.id('A1')) ->> 'target')::int = 9,
-               'M60: the team dashboard shows the season''s target size this month');
+               'M60: the team dashboard shows this month''s target size');
 select test.ok((select (u ->> 'target')::int = 9 from jsonb_array_elements(public.church_dashboard() -> 'units_table') u
                 where (u ->> 'unit_id')::uuid = test.id('A1')),
                'M60: ... and so does the church dashboard');
-select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
-                             values (%L, 'Overlap', (date_trunc('month', current_date) + interval '1 month')::date, (date_trunc('month', current_date) + interval '2 months')::date, 3)$q$, test.id('A1')),
-                   'M60: a team''s seasons cannot overlap');
-select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
-                             values (%L, 'Mid-month', date_trunc('month', current_date)::date + 14, (date_trunc('month', current_date) + interval '6 months')::date, 3)$q$, test.id('A2')),
-                   'M60: a season is whole months');
-select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
-                             values (%L, 'Too long', date_trunc('month', current_date)::date, (date_trunc('month', current_date) + interval '12 months')::date, 3)$q$, test.id('A2')),
-                   'M60: a season lasts at most a year');
-select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
-                             values (%L, 'Leaders', date_trunc('month', current_date)::date, date_trunc('month', current_date)::date, 3)$q$,
+select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 3)$q$, test.id('A1')),
+                   'M60: one value per team per month');
+select test.lives(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 8)
+                            on conflict (church_id, unit_id, month) do update set monthly_need = excluded.monthly_need$q$, test.id('A1')),
+                  'M60: ... which the screen updates in place');
+select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date + 14, 3)$q$, test.id('A2')),
+                   'M60: a value is for a whole month (the first day names it)');
+select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 501)$q$, test.id('A2')),
+                   'M60: at most 500 slots a month');
+select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 3)$q$,
                           (select id from public.units where church_id = test.id('churchA') and is_leadership)),
-                   'M60: the Leadership team has no seasons');
+                   'M60: the Leadership team has no monthly values');
+do $$
+begin
+  update public.unit_month_needs set unit_id = test.id('A2'), month = month + 31 where unit_id = test.id('A1') and month = date_trunc('month', current_date)::date;
+  perform test.ok(exists (select 1 from public.unit_month_needs where unit_id = test.id('A1') and month = date_trunc('month', current_date)::date),
+                  'M60: a value keeps its team and month once made');
+end $$;
 reset role;
 select test.login('ul_a'); set role authenticated;
-select test.ok((select count(*) = 1 from public.unit_need_seasons), 'M60: every leader reads the seasons');
-select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
-                             values (%L, 'Mine', (date_trunc('month', current_date) + interval '4 months')::date, (date_trunc('month', current_date) + interval '4 months')::date, 1)$q$, test.id('A1')),
-                   'M60: a Team Lead does not add seasons (units are kept by the Ops Lead and Coordinator)');
+select test.ok((select count(*) = 2 from public.unit_month_needs), 'M60: every leader reads the monthly values');
+select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, (date_trunc('month', current_date) + interval '4 months')::date, 1)$q$, test.id('A1')),
+                   'M60: a Team Lead does not set monthly values (units are kept by the Ops Lead and Coordinator)');
 do $$
 declare n int;
 begin
-  update public.unit_need_seasons set monthly_need = 0 where unit_id = test.id('A1');
+  update public.unit_month_needs set monthly_need = 0 where unit_id = test.id('A1');
   get diagnostics n = row_count;
   perform test.ok(n = 0, 'M60: ... nor change them');
 end $$;
@@ -7594,23 +7600,23 @@ select test.ok(not has_function_privilege('authenticated', 'app.unit_monthly_nee
                'M60: the helper functions are not offered to signed-in users');
 reset role;
 select test.login('b_ops'); set role authenticated;
-select test.ok((select count(*) = 0 from public.unit_need_seasons), 'M60: another church sees none of these seasons');
-select test.throws(format($q$insert into public.unit_need_seasons (church_id, unit_id, label, starts_month, ends_month, monthly_need)
-                             values (%L, %L, 'Cross', (date_trunc('month', current_date) + interval '5 months')::date, (date_trunc('month', current_date) + interval '5 months')::date, 1)$q$,
+select test.ok((select count(*) = 0 from public.unit_month_needs), 'M60: another church sees none of these values');
+select test.throws(format($q$insert into public.unit_month_needs (church_id, unit_id, month, monthly_need)
+                             values (%L, %L, (date_trunc('month', current_date) + interval '5 months')::date, 1)$q$,
                           test.id('churchA'), test.id('A1')),
-                   'M60: ... and cannot add one to another church''s team');
+                   'M60: ... and cannot set one for another church''s team');
 reset role;
 set role anon;
-select test.throws($q$select * from public.unit_need_seasons$q$, 'M60: signed-out visitors cannot read seasons');
+select test.throws($q$select * from public.unit_month_needs$q$, 'M60: signed-out visitors cannot read monthly values');
 reset role;
 select test.login('ops'); set role authenticated;
-select test.lives(format($q$delete from public.unit_need_seasons where unit_id = %L$q$, test.id('A1')),
-                  'M60: the Operations Lead removes a season');
+select test.lives(format($q$delete from public.unit_month_needs where unit_id = %L$q$, test.id('A1')),
+                  'M60: the Operations Lead removes monthly values');
 reset role;
 select test.login('');
 select test.ok(app.unit_monthly_need(test.id('A1'), current_date) = (select regular_monthly_need from public.units where id = test.id('A1')),
                'M60: ... and the usual figure applies again');
-select test.ok((select count(*) >= 2 from public.audit_log where table_name = 'unit_need_seasons'), 'M60: season changes are audited');
+select test.ok((select count(*) >= 3 from public.audit_log where table_name = 'unit_month_needs'), 'M60: monthly value changes are audited');
 update public.units set target_headcount = null where id = test.id('A1');
 drop table m60_cap;
 
