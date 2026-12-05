@@ -7574,6 +7574,8 @@ select test.throws(format($q$insert into public.unit_month_needs (unit_id, month
                    'M60: a value is for a whole month (the first day names it)');
 select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 501)$q$, test.id('A2')),
                    'M60: at most 500 slots a month');
+select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, '9999-12-01', 3)$q$, test.id('A2')),
+                   'Y11: months far in the future (or past) are refused');
 select test.throws(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 3)$q$,
                           (select id from public.units where church_id = test.id('churchA') and is_leadership)),
                    'M60: the Leadership team has no monthly values');
@@ -7583,6 +7585,14 @@ begin
   perform test.ok(exists (select 1 from public.unit_month_needs where unit_id = test.id('A1') and month = date_trunc('month', current_date)::date),
                   'M60: a value keeps its team and month once made');
 end $$;
+-- Y13: the screen's upsert cannot move a row either.
+select test.lives(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 6)
+                            on conflict (unit_id, month, church_id) do update set church_id = %L, unit_id = %L, month = excluded.month + 31, monthly_need = 6$q$,
+                         test.id('A1'), test.id('churchB'), test.id('A2')),
+                  'Y13: an upsert that tries to move a value runs');
+select test.ok((select church_id = test.id('churchA') and monthly_need = 6 from public.unit_month_needs
+                where unit_id = test.id('A1') and month = date_trunc('month', current_date)::date),
+               'Y13: ... but only changes the value, not its church, team or month');
 reset role;
 select test.login('ul_a'); set role authenticated;
 select test.ok((select count(*) = 2 from public.unit_month_needs), 'M60: every leader reads the monthly values');
@@ -7605,6 +7615,11 @@ select test.throws(format($q$insert into public.unit_month_needs (church_id, uni
                              values (%L, %L, (date_trunc('month', current_date) + interval '5 months')::date, 1)$q$,
                           test.id('churchA'), test.id('A1')),
                    'M60: ... and cannot set one for another church''s team');
+select test.ok(test.err(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 1)
+                                 on conflict (unit_id, month, church_id) do update set monthly_need = 1$q$, test.id('A1'))) <> ''
+               and test.err(format($q$insert into public.unit_month_needs (unit_id, month, monthly_need) values (%L, date_trunc('month', current_date)::date, 1)$q$,
+                                   (select id from public.units where church_id = test.id('churchA') and is_leadership))) not like '%Leadership%',
+               'Y10/Y13: another church''s upsert fails, and does not learn which team is the Leadership team');
 reset role;
 set role anon;
 select test.throws($q$select * from public.unit_month_needs$q$, 'M60: signed-out visitors cannot read monthly values');

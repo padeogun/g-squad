@@ -194,7 +194,8 @@ create table public.unit_month_needs (
   id               uuid primary key default gen_random_uuid(),
   church_id        uuid not null default app.current_church_id() references public.churches(id) on delete restrict,
   unit_id          uuid not null,
-  month            date not null check (month = date_trunc('month', month)::date),
+  -- SECURITY REVIEW 68 (Y11): a sensible range of years, so no stray far-off rows.
+  month            date not null check (month = date_trunc('month', month)::date and month between '2020-01-01' and '2100-12-01'),
   -- Replaces the unit's regular_monthly_need in this month (same limits as the unit form).
   monthly_need     smallint not null check (monthly_need between 0 and 500),
   -- Replaces the unit's target_headcount in this month; empty keeps the usual target.
@@ -202,8 +203,9 @@ create table public.unit_month_needs (
   -- Who last set it, and when: stamped by the database, never taken from the screen.
   updated_by       uuid references public.app_users(id) on delete set null,
   updated_at       timestamptz not null default now(),
-  -- One value per team per month. Church first, so a clash is only ever within the church.
-  unique (church_id, unit_id, month),
+  -- One value per team per month. Church included, so a clash is only ever within the church.
+  -- SECURITY REVIEW 68 (Y15): team and month first, the order the look-ups use.
+  constraint unit_month_needs_one_per_month unique (unit_id, month, church_id),
   foreign key (church_id, unit_id) references public.units (church_id, id) on delete cascade
 );
 comment on table public.unit_month_needs is
@@ -227,17 +229,21 @@ create trigger unit_month_needs_audit after insert or update or delete on public
 
 -- The Leadership team is not a serving team (migration 58): it has no slots to plan. A row
 -- keeps its church, team and month once made (change the value, or remove the row).
+-- SECURITY REVIEW 68 (Y12): security invoker; it needs no more rights than the caller.
 create or replace function app.unit_month_needs_guard() returns trigger
-language plpgsql security definer set search_path = ''
+language plpgsql security invoker set search_path = ''
 as $$
 begin
-  if app.is_leadership_unit(new.unit_id) then
-    raise exception 'The Leadership team has no slots to plan' using errcode = '22023';
-  end if;
+  -- Church, team and month stay as made (restored first, so the check below sees them).
   if tg_op = 'UPDATE' then
     new.church_id := old.church_id;
     new.unit_id := old.unit_id;
     new.month := old.month;
+  end if;
+  -- SECURITY REVIEW 68 (Y10): only the caller's own church's Leadership team is named, so
+  -- another church's team id gets the plain foreign-key refusal and learns nothing.
+  if exists (select 1 from public.units u where u.id = new.unit_id and u.church_id = new.church_id and u.is_leadership) then
+    raise exception 'The Leadership team has no slots to plan' using errcode = '22023';
   end if;
   new.updated_by := (select auth.uid());
   new.updated_at := now();

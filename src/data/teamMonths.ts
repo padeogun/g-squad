@@ -134,7 +134,7 @@ export function useSaveMonthNeeds() {
       // church_id comes from the column default and updated_by from the database's guard;
       // neither is sent. One value per team per month: an existing month is updated in place.
       if (upsert.length) {
-        const { error } = await supabase.from('unit_month_needs').upsert(upsert, { onConflict: 'church_id,unit_id,month' }).select('id');
+        const { error } = await supabase.from('unit_month_needs').upsert(upsert, { onConflict: 'unit_id,month,church_id' }).select('id');
         if (error) throw error;
       }
       if (remove.length) {
