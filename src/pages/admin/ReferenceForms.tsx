@@ -29,6 +29,18 @@ export function ReferenceForms() {
             </div>
           </Card>
         ))}
+        {/* Migration 59: seasons that change a team's slots and size for some months. */}
+        <Card title="Team needs through the year">
+          <p style={{ margin: 0 }}>
+            Seasons when a team needs more or fewer slots a month, or a different team size, for example over Christmas.
+          </p>
+          <div className="tec-row" style={{ padding: 0 }}>
+            <Chip tone={hasRole(me.data, 'operations_lead', 'gsquad_coordinator') ? 'ok' : 'neutral'}>
+              {hasRole(me.data, 'operations_lead', 'gsquad_coordinator') ? 'You can edit' : 'Kept by Operations Lead or G-Squad Coordinator'}
+            </Chip>
+            <Link to="/admin/team-needs">Open team needs</Link>
+          </div>
+        </Card>
       </div>
     </>
   );

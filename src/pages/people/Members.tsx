@@ -26,9 +26,11 @@ export function Members() {
   const unitMap = byId(useUnits().data);
   const roleMap = byId(useChurchRoles().data);
   const [query, setQuery] = useState('');
-  // Team Leads, the Operations Lead and the G-Squad Coordinator add members, one at a time or
-  // by uploading a spreadsheet (people_insert policy, migration 23).
+  // Team Leads, the Operations Lead and the G-Squad Coordinator add members one at a time
+  // (people_insert policy, migration 23). Uploading a spreadsheet is the G-Squad Coordinator's
+  // alone (migration 59; public.import_members refuses everyone else).
   const canAdd = hasRole(me.data, 'unit_lead', 'operations_lead', 'gsquad_coordinator');
+  const canUpload = hasRole(me.data, 'gsquad_coordinator');
 
   // Each person's live memberships, as "Production · Camera (lead)" labels.
   const unitsByPerson = useMemo(() => {
@@ -68,9 +70,11 @@ export function Members() {
         action={
           canAdd ? (
             <span className="app-inline-row">
-              <Link to="/members/import" className="tec-btn tec-btn-secondary tec-btn-sm">
-                Upload members
-              </Link>
+              {canUpload && (
+                <Link to="/members/import" className="tec-btn tec-btn-secondary tec-btn-sm">
+                  Upload members
+                </Link>
+              )}
               <Link to="/members/new" className="tec-btn tec-btn-primary tec-btn-sm">
                 Add a member
               </Link>

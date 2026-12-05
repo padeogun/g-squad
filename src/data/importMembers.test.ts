@@ -16,7 +16,8 @@ const refs: Refs = {
   teciStages: [{ id: 't1', stage_no: 1, name: 'Foundations' }],
 };
 const coordinator: Context = { allowedUnitIds: null, canRecordFaith: () => true, canSetTeci: true };
-const head = ['First name', 'Surname', 'Email', 'Birthday', 'Unit', 'Team role', 'Water baptism', 'Water baptism date', 'TECi stage'];
+// Migration 59: Email and Phone 1 are required columns (and values).
+const head = ['First name', 'Surname', 'Email', 'Birthday', 'Unit', 'Team role', 'Water baptism', 'Water baptism date', 'TECi stage', 'Phone 1'];
 
 describe('cell readers', () => {
   it('reads UK dates, ISO dates and spreadsheet dates', () => {
@@ -44,8 +45,8 @@ describe('cell readers', () => {
 
 describe('headings', () => {
   it('matches headings and aliases, whatever the case', () => {
-    const m = mapHeadings(['FIRST NAME', 'surname', 'Email address', 'Team', 'Shoe size']);
-    expect(m.index).toMatchObject({ first_name: 0, surname: 1, email: 2, unit: 3 });
+    const m = mapHeadings(['FIRST NAME', 'surname', 'Email address', 'Team', 'Shoe size', 'Mobile']);
+    expect(m.index).toMatchObject({ first_name: 0, surname: 1, email: 2, unit: 3, phone_1: 5 });
     expect(m.unknown).toEqual(['Shoe size']);
     expect(m.missing).toEqual([]);
   });
@@ -53,14 +54,14 @@ describe('headings', () => {
     expect(mapHeadings(templateCsv().trim().split(',')).missing).toEqual([]);
   });
   it('reports missing required columns', () => {
-    expect(buildImport([['Email']], refs, coordinator).headingProblem).toMatch(/First name, Surname/);
+    expect(buildImport([['Email']], refs, coordinator).headingProblem).toMatch(/First name, Surname, Phone 1/);
   });
 });
 
 describe('buildImport', () => {
   it('turns good rows into import rows', () => {
     const res = buildImport(
-      [head, ['Ada', 'Obi', 'ADA@example.org', '14/03', 'production', 'Camera operator', 'Yes', '01/06/2026', '1']],
+      [head, ['Ada', 'Obi', 'ADA@example.org', '14/03', 'production', 'Camera operator', 'Yes', '01/06/2026', '1', '07700 900123']],
       refs,
       coordinator,
     );
@@ -78,10 +79,10 @@ describe('buildImport', () => {
     const res = buildImport(
       [
         head,
-        ['', 'Obi', 'not-an-email', '31/02', 'Kitchen', '', '', '', ''],
-        [null, null, null, null, null, null, null, null, null],
-        ['Bo', 'Bell', '', '', 'Hospitality', 'Camera operator', '', '', ''],
-        ['Cy', 'Cole', '', '', 'Production', 'Harvest steward', '', '', ''],
+        ['', 'Obi', 'not-an-email', '31/02', 'Kitchen', '', '', '', '', '07700 900123'],
+        [null, null, null, null, null, null, null, null, null, null],
+        ['Bo', 'Bell', 'bo@example.org', '', 'Hospitality', 'Camera operator', '', '', '', '07700 900124'],
+        ['Cy', 'Cole', 'cy@example.org', '', 'Production', 'Harvest steward', '', '', '', '07700 900125'],
       ],
       refs,
       coordinator,
@@ -93,21 +94,29 @@ describe('buildImport', () => {
     expect(res.problems[2].messages[0]).toMatch(/project role/);
   });
 
-  it('a Team Lead uploads into their own unit only, which may be left blank', () => {
+  it('a leader limited to one unit uploads into it only, and may leave it blank', () => {
     const lead: Context = { allowedUnitIds: ['u2'], canRecordFaith: (u) => u === 'u2', canSetTeci: false };
-    const res = buildImport([head, ['Ada', 'Obi', '', '', '', '', '', '', ''], ['Bo', 'Bell', '', '', 'Production', '', '', '', '']], refs, lead);
+    const res = buildImport(
+      [head, ['Ada', 'Obi', 'ada@example.org', '', '', '', '', '', '', '07700 900123'], ['Bo', 'Bell', 'bo@example.org', '', 'Production', '', '', '', '', '07700 900124']],
+      refs,
+      lead,
+    );
     expect(res.rows[0].unit_id).toBe('u2');
     expect(res.problems[0].messages[0]).toMatch(/can't add members to Production/);
   });
 
   it('refuses faith fields and TECi stages from leaders who may not record them', () => {
     const ops: Context = { allowedUnitIds: null, canRecordFaith: () => false, canSetTeci: false };
-    const res = buildImport([head, ['Ada', 'Obi', '', '', 'Production', '', 'Yes', '', '2']], refs, ops);
+    const res = buildImport([head, ['Ada', 'Obi', 'ada@example.org', '', 'Production', '', 'Yes', '', '2', '07700 900123']], refs, ops);
     expect(res.problems[0].messages.join(' ')).toMatch(/TECi stage.*Faith fields/);
   });
 
   it('spots the same email twice in one file', () => {
-    const res = buildImport([head, ['A', 'One', 'a@example.org', '', 'Production'], ['B', 'Two', 'A@example.org', '', 'Production']], refs, coordinator);
+    const res = buildImport(
+      [head, ['A', 'One', 'a@example.org', '', 'Production', '', '', '', '', '07700 900123'], ['B', 'Two', 'A@example.org', '', 'Production', '', '', '', '', '07700 900124']],
+      refs,
+      coordinator,
+    );
     expect(res.problems[0]).toEqual({ row: 3, messages: ['Same email as row 2'] });
   });
 
@@ -127,14 +136,28 @@ describe('phones and extra emails (migration 25)', () => {
   it('refuses a bad phone number, and an extra email without the main one', () => {
     const res = buildImport([h, ['Ada', 'Obi', '', 'ada@example.org', 'call me', '', 'Production']], refs, coordinator);
     expect(res.problems[0].messages.join(' ')).toMatch(/main email.*|"call me" is not a phone number/);
-    expect(res.problems[0].messages).toHaveLength(2);
+    // Migration 59: the missing main email is named too; the refused phone is not called missing.
+    expect(res.problems[0].messages).toHaveLength(3);
+    expect(res.problems[0].messages).toContain('Email is missing');
   });
 });
 
 describe('phone numbers stored as numbers by Excel', () => {
   it('asks for the column to be formatted as text', () => {
-    const res = buildImport([['First name', 'Surname', 'Phone 1', 'Unit'], ['Ada', 'Obi', 7700900123, 'Production']], refs, coordinator);
+    const res = buildImport([['First name', 'Surname', 'Email', 'Phone 1', 'Unit'], ['Ada', 'Obi', 'ada@example.org', 7700900123, 'Production']], refs, coordinator);
     expect(res.problems[0].messages[0]).toMatch(/lost its leading 0/);
+  });
+});
+
+describe('name, email and phone first (migration 59)', () => {
+  it('needs an email and a phone number on every row', () => {
+    const res = buildImport([head, ['Ada', 'Obi', '', '', 'Production', '', '', '', '', '']], refs, coordinator);
+    expect(res.problems[0].messages).toEqual(['Email is missing', 'Phone number is missing']);
+  });
+  it('a phone in another phone column counts', () => {
+    const h = ['First name', 'Surname', 'Email', 'Phone 1', 'Phone 2', 'Unit'];
+    const res = buildImport([h, ['Ada', 'Obi', 'ada@example.org', '', '07700 900123', 'Production']], refs, coordinator);
+    expect(res.problems).toEqual([]);
   });
 });
 

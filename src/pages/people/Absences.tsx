@@ -1,6 +1,7 @@
 // -------------------------------------------------------------------------------------
 // Time off (/absences, migration 50). Every signed-in leader can:
-//   * book time off and name a proxy (a Team Lead's deputy is suggested first);
+//   * book time off and name a proxy from their own team (migration 59: a Team Lead's Deputy,
+//     or a Deputy's Team Lead, is suggested first; senior leaders choose any leader);
 //   * see who is away: purpose / team, person, period, proxy and status (all leaders see all);
 //   * decide time off waiting for them, or for a leader they are covering;
 //   * cancel their own time off.
@@ -62,8 +63,8 @@ export function Absences() {
   return (
     <>
       <SectionHeading eyebrow="People and Teams" title="Time off" rule>
-        Book time off for your own lead to approve, and name a proxy who covers your decisions
-        while you are away. Everyone in the leadership can see who is away.
+        Book time off for your own lead to approve, and name a proxy from your own team who covers
+        your decisions while you are away. Everyone in the leadership can see who is away.
       </SectionHeading>
 
       {(acting.data ?? []).map((a) => (
@@ -195,7 +196,8 @@ function StatusChip({ a, today }: { a: AbsenceRow; today: string }) {
   );
 }
 
-// Booking form: first day, last day and a proxy (the Team Lead's deputy suggested first).
+// Booking form: first day, last day and a proxy from the leader's own team (the database offers
+// only those, and checks again on booking; migration 59).
 function BookTimeOff({ today }: { today: string }) {
   const proxies = useProxyOptions();
   const book = useRequestAbsence();
@@ -203,7 +205,7 @@ function BookTimeOff({ today }: { today: string }) {
   const [ends, setEnds] = useState('');
   const [proxy, setProxy] = useState('');
   const options = proxies.data ?? [];
-  // Default proxy: the Team Lead's deputy, when they have one (Paul, 3 Dec 2026).
+  // Default proxy: the Team Lead's deputy (Paul, 3 Dec 2026), or a Deputy's Team Lead (migration 59).
   const chosen = proxy || options.find((o) => o.is_my_deputy)?.user_id || '';
 
   function submit(e: FormEvent) {
@@ -223,15 +225,22 @@ function BookTimeOff({ today }: { today: string }) {
           <SelectField
             id="abs-proxy"
             label="Proxy while you are away"
-            hint="They make your decisions while you are away (not your restricted notes)"
+            hint="Someone from your own team. They make your decisions while you are away (not your restricted notes)"
             value={chosen}
             onChange={(e: ChangeEvent<HTMLSelectElement>) => setProxy(e.target.value)}
             options={[
               { value: '', label: 'Choose a leader' },
-              ...options.map((o) => ({ value: o.user_id, label: o.is_my_deputy ? `${o.display_name} (your deputy)` : o.display_name })),
+              ...options.map((o) => ({ value: o.user_id, label: o.is_my_deputy ? `${o.display_name} (suggested)` : o.display_name })),
             ]}
           />
         </div>
+        {/* Migration 59: a Team Lead or Deputy with nobody else from their team who signs in. */}
+        {proxies.isSuccess && options.length === 0 && (
+          <Notice tone="warn" title="No one from your team can cover yet">
+            Your proxy must come from your own team: your Deputy or Team Lead, or a team member who signs in as a leader.
+            Ask the Operations Lead to give someone in your team a sign-in.
+          </Notice>
+        )}
         <p className="type-caption" style={{ margin: 0 }}>
           No reason is needed. Your own lead approves it; approved time off keeps you off the rota.
         </p>

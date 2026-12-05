@@ -12,14 +12,16 @@
 export type Cell = string | number | boolean | Date | null | undefined;
 
 // The template's columns, in order. Aliases let a slightly different heading still match.
+// Migration 59 (Paul, 5 Dec 2026): a member is added with their name, email and a phone number
+// first (create_member checks too); everything else can be added later.
 export const COLUMNS = [
   { key: 'first_name', header: 'First name', required: true },
   { key: 'other_names', header: 'Other names' },
   { key: 'surname', header: 'Surname', required: true },
-  { key: 'email', header: 'Email', aliases: ['email address', 'main email', 'email 1'] },
+  { key: 'email', header: 'Email', required: true, aliases: ['email address', 'main email', 'email 1'] },
   { key: 'email_2', header: 'Email 2' },
   { key: 'email_3', header: 'Email 3' },
-  { key: 'phone_1', header: 'Phone 1', aliases: ['phone', 'mobile', 'telephone', 'phone number'] },
+  { key: 'phone_1', header: 'Phone 1', required: true, aliases: ['phone', 'mobile', 'telephone', 'phone number'] },
   { key: 'phone_2', header: 'Phone 2' },
   { key: 'phone_3', header: 'Phone 3' },
   { key: 'area', header: 'Area', aliases: ['postcode district', 'town'] },
@@ -208,6 +210,7 @@ export function buildImport(rows: Cell[][], refs: Refs, ctx: Context) {
 
     // Contact and area.
     const email = text(get('email')).toLowerCase();
+    if (!email) msgs.push('Email is missing');
     if (email) {
       if (email.length > 254 || !EMAIL.test(email)) msgs.push(`"${email}" is not an email address`);
       else if (seenEmails.has(email)) msgs.push(`Same email as row ${seenEmails.get(email)}`);
@@ -227,6 +230,8 @@ export function buildImport(rows: Cell[][], refs: Refs, ctx: Context) {
     if (others.length && !email) msgs.push('Put the main email in the Email column first');
     if (others.length) person.other_emails = others;
     const phones: string[] = [];
+    // Migration 59: at least one phone number. A phone given but refused below has its own message.
+    if (!(['phone_1', 'phone_2', 'phone_3'] as const).some((k) => text(get(k)))) msgs.push('Phone number is missing');
     for (const k of ['phone_1', 'phone_2', 'phone_3'] as const) {
       const raw = get(k);
       const ph = text(raw);

@@ -2234,6 +2234,38 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"unit_need_seasons": {
+                  Row: {
+                    "church_id": string,"created_at": string,"created_by": string | null,"ends_month": string,"id": string,"label": string,"monthly_need": number,"starts_month": string,"target_headcount": number | null,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"ends_month": string,"id"?: string,"label": string,"monthly_need": number,"starts_month": string,"target_headcount"?: number | null,"unit_id": string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"ends_month"?: string,"id"?: string,"label"?: string,"monthly_need"?: number,"starts_month"?: string,"target_headcount"?: number | null,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "unit_need_seasons_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "unit_need_seasons_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "unit_need_seasons_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"unit_programmes": {
                   Row: {
                     "church_id": string,"created_at": string,"description": string | null,"id": string,"is_active": boolean,"name": string,"report_area": Database["public"]['Enums']["programme_area"] | null,"unit_id": string
