@@ -60,6 +60,22 @@ revoke all on function app.went_live_guard() from public, anon, authenticated;
 create trigger church_settings_went_live_guard before insert or update on public.church_settings
   for each row execute function app.went_live_guard();
 
+-- One at a time per church, then "never once live" (SECURITY REVIEW 67 X03/X04). Called at
+-- the start of the load, the removal and the reset, so every route (button, workflow, SQL)
+-- waits for any other run to finish and then sees whether the church has gone live: a load
+-- racing a reset, or a removal queued behind one, finds the church live and stops.
+create or replace function app.data_controls_lock(p_church uuid) returns void
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('gsquad-data-controls:' || coalesce(p_church::text, ''), 0));
+  if exists (select 1 from public.church_settings where church_id = p_church and went_live_at is not null) then
+    raise exception 'This church has gone live: sample data and the reset are switched off for good' using errcode = '42501';
+  end if;
+end $$;
+revoke all on function app.data_controls_lock(uuid) from public, anon, authenticated;
+grant execute on function app.data_controls_lock(uuid) to service_role;
+
 -- 2. Load the sample data (body moved from supabase/sample-data.sql) ----------------------
 create or replace function app.sample_data_load(p_church uuid) returns void
 language plpgsql security definer set search_path = ''
@@ -113,9 +129,8 @@ begin
   end if;
   -- Migration 59: once the go-live reset has run, the church is live for good and sample
   -- data is never loaded again (whoever asks: the button, the workflow or the owner).
-  if exists (select 1 from public.church_settings where church_id = v_church and went_live_at is not null) then
-    raise exception 'This church has gone live, so sample data is never loaded again' using errcode = '42501';
-  end if;
+  -- Locked first, so a load cannot race a reset (review 67 X03).
+  perform app.data_controls_lock(v_church);
   -- SECURITY REVIEW 21 (K03): once the G-Squad Coordinator (migration 41) has switched on sending to members
   -- (at go-live), this is a live church: invented people must never be mixed in again.
   if exists (select 1 from public.church_settings where church_id = v_church and newsletter_live) then
@@ -130,7 +145,8 @@ begin
          and not exists (select 1 from public.app_users u where u.person_id = p.id)) > 10 then
     raise exception 'Real members are in this church, so it is live: sample data is not loaded';
   end if;
-  if exists (select 1 from public.people where email like '%@g-squad.example') then
+  -- SECURITY REVIEW 67 (X08): this church's sample people only.
+  if exists (select 1 from public.people where church_id = v_church and email like '%@g-squad.example') then
     raise notice 'Sample data is already loaded; nothing changed';
     return;
   end if;
@@ -1114,7 +1130,10 @@ grant execute on function app.sample_data_load(uuid) to service_role;
 --   p_revoke_roles  true from the workflow (takes back the roles a test load gave); false
 --                   from the button (leaves every role alone).
 --   p_detail        who asked, added to each role taken back's audit row.
-create or replace function app.sample_data_remove(p_church uuid, p_revoke_roles boolean, p_detail jsonb)
+--   p_keep_user     (go-live reset) this leader's roles are never taken back: the
+--                   Coordinator pressing the button keeps the role they pressed it with.
+create or replace function app.sample_data_remove(p_church uuid, p_revoke_roles boolean, p_detail jsonb,
+                                                  p_keep_user uuid default null)
 returns void
 language plpgsql security definer set search_path = ''
 as $fn$
@@ -1126,6 +1145,9 @@ declare
   v_kept int;
   v_ended int;
 begin
+  -- SECURITY REVIEW 67 (X04): never after go-live, where the sample patterns could match
+  -- real rows; and one run at a time.
+  perform app.data_controls_lock(v_church);
   -- Areas added on 4 Dec 2026 (sample-data.sql section 25a).
   -- SECURITY REVIEW 65 (W03): rows made by the load are found by their audit rows, and only
   -- rows with no actor that name this load as their source count (app.audit is executable by
@@ -1257,6 +1279,7 @@ begin
     with sample_grants as (
       select ra.id, ra.user_id, ra.role from public.role_assignments ra
       where ra.church_id = v_church and ra.is_active
+        and ra.user_id is distinct from p_keep_user   -- review 67 X02
         and exists (select 1 from public.audit_log l
                     where l.action = 'sample_data_grant' and l.table_name = 'role_assignments'
                       and l.record_id = ra.id)
@@ -1305,14 +1328,14 @@ begin
     (select count(*) from public.unit_focus_reflections where church_id = v_church);
 end;
 $fn$;
-revoke all on function app.sample_data_remove(uuid, boolean, jsonb) from public, anon, authenticated;
-grant execute on function app.sample_data_remove(uuid, boolean, jsonb) to service_role;
+revoke all on function app.sample_data_remove(uuid, boolean, jsonb, uuid) from public, anon, authenticated;
+grant execute on function app.sample_data_remove(uuid, boolean, jsonb, uuid) to service_role;
 
 -- 4. Go-live reset -------------------------------------------------------------------------
 -- Removes the sample data first (its rows in the set-up lists: sample rota roles,
 -- communities, questions, templates), then everything recorded, then every member who is
 -- not a leader, and marks the church live. One transaction: all or nothing.
-create or replace function app.go_live_reset(p_church uuid) returns jsonb
+create or replace function app.go_live_reset(p_church uuid, p_actor uuid) returns jsonb
 language plpgsql security definer set search_path = ''
 as $fn$
 declare
@@ -1321,7 +1344,7 @@ declare
   -- named here that hang off these go with them ("on delete cascade").
   v_tables text[] := array[
     'kyc_invitations', 'newsletter_deliveries', 'newsletter_rsvps', 'newsletter_reactions',
-    'newsletter_items', 'newsletter_snapshots', 'newsletter_issues', 'email_link_tokens',
+    'newsletter_snapshots', 'newsletter_items', 'newsletter_issues', 'email_link_tokens',
     'project_goals', 'goal_supports', 'goal_progress', 'goals',
     'programme_reports', 'project_milestones', 'unit_programmes',
     'event_safeguarding', 'project_committee_members', 'event_attendance', 'project_outcomes',
@@ -1343,26 +1366,47 @@ begin
   if p_church is null then
     raise exception 'No church' using errcode = '22023';
   end if;
-  if exists (select 1 from public.church_settings where church_id = p_church and went_live_at is not null) then
-    raise exception 'This church has already gone live: nothing is reset' using errcode = '42501';
+  perform app.data_controls_lock(p_church);
+  -- SECURITY REVIEW 67 (X01): a button never wipes real members. Once sending to members is
+  -- on, or a real import has begun (the load's own test, review 29 R05: more than 10 people
+  -- who are neither sample people nor leaders), the reset is refused; such records are
+  -- checked and removed one by one instead.
+  if exists (select 1 from public.church_settings where church_id = p_church and newsletter_live) then
+    raise exception 'Sending to members is switched on, so this church is live: nothing is reset' using errcode = '42501';
   end if;
-  -- Sample rows in the set-up lists first; roles are left alone (the reset keeps every role).
-  perform app.sample_data_remove(p_church, false, '{}'::jsonb);
+  if (select count(*) from public.people p
+       where p.church_id = p_church
+         and (p.email is null or p.email not like '%@g-squad.example')
+         and not exists (select 1 from public.app_users u where u.person_id = p.id)) > 10 then
+    raise exception 'More than 10 member records are not sample data, so real members may be in: nothing is reset' using errcode = '42501';
+  end if;
+  -- A sent Greatness Brief guards its items against change; this transaction may remove
+  -- them (review 67 X06; app.issue_item_changed checks this flag, system changes only).
+  perform set_config('gsquad.data_reset', 'on', true);
+  -- Sample rows in the set-up lists first, and the roles test loads gave (review 67 X02:
+  -- test sign-ins must not carry sample-given roles into a live church), except the
+  -- Coordinator's own, who is pressing the button.
+  perform app.sample_data_remove(p_church, true, jsonb_build_object('removed_by', p_actor), p_actor);
   foreach v_t in array v_tables loop
     -- Table names come from the fixed list above (format %I quotes them), never from a caller.
     execute format('delete from public.%I where church_id = $1', v_t) using p_church;
     get diagnostics v_n = row_count;
     if v_n > 0 then v_counts := v_counts || jsonb_build_object(v_t, v_n); end if;
   end loop;
-  -- Members who are not leaders: a leader is anyone whose sign-in is linked to the record.
-  -- Their team places, newsletter-team places and anything else of theirs go with them.
+  -- Members who are not leaders: a leader is an ACTIVE sign-in linked to the record (review
+  -- 67 X05: a switched-off test sign-in's record goes too). Their team places,
+  -- newsletter-team places and anything else of theirs go with them.
   delete from public.unit_memberships m
    where m.church_id = p_church
-     and not exists (select 1 from public.app_users u where u.person_id = m.person_id);
+     and not exists (select 1 from public.app_users u where u.person_id = m.person_id and u.is_active);
   delete from public.people p
    where p.church_id = p_church
-     and not exists (select 1 from public.app_users u where u.person_id = p.id);
+     and not exists (select 1 from public.app_users u where u.person_id = p.id and u.is_active);
   get diagnostics v_people = row_count;
+  -- SECURITY REVIEW 67 (X05): testers' phone numbers for KYC test sends, and names typed as
+  -- free text on template parts (the team a part is led by stays).
+  update public.kyc_settings set test_phones = '{}' where church_id = p_church and cardinality(test_phones) > 0;
+  update public.service_template_segments set led_by_text = null where church_id = p_church and led_by_text is not null;
   -- Notices the deletions above may have raised for leaders go last, so none are left.
   delete from public.leader_notices where church_id = p_church;
   -- Live for good (app.went_live_guard lets the system set it once).
@@ -1371,8 +1415,43 @@ begin
   return v_counts || jsonb_build_object('members_removed', v_people);
 end;
 $fn$;
-revoke all on function app.go_live_reset(uuid) from public, anon, authenticated;
-grant execute on function app.go_live_reset(uuid) to service_role;
+revoke all on function app.go_live_reset(uuid, uuid) from public, anon, authenticated;
+grant execute on function app.go_live_reset(uuid, uuid) to service_role;
+
+-- SECURITY REVIEW 67 (X06): a sent issue's items may be removed by the go-live reset only
+-- (a system change with the transaction's gsquad.data_reset flag). Otherwise as migration 27.
+create or replace function app.issue_item_changed() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_issue uuid := coalesce(new.issue_id, old.issue_id);
+  i public.newsletter_issues;
+begin
+  if tg_op = 'DELETE' and app.is_system() and current_setting('gsquad.data_reset', true) = 'on' then
+    return old;
+  end if;
+  select * into i from public.newsletter_issues where id = v_issue;
+  if i.status = 'sent' then
+    raise exception 'A sent issue cannot be changed' using errcode = '23514';
+  end if;
+  if tg_op = 'UPDATE' and new.issue_id <> old.issue_id then
+    raise exception 'An item cannot move to another issue' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.newsletter_deliveries d where d.issue_id = v_issue and d.person_id is not null)
+     or (i.send_started_at is not null and i.send_started_at > now() - interval '15 minutes') then
+    raise exception 'This issue is being sent and cannot be changed' using errcode = '23514';
+  end if;
+  if i.status in ('awaiting_pastor', 'approved') then
+    update public.newsletter_issues
+       set status = 'awaiting_coordinator',
+           coordinator_approved_by = null, coordinator_approved_at = null,
+           pastor_approved_by = null, pastor_approved_at = null
+     where id = v_issue;
+  end if;
+  return coalesce(new, old);
+end $$;
+revoke all on function app.issue_item_changed() from public, anon, authenticated;
+grant execute on function app.issue_item_changed() to service_role;
 
 -- 5. The one way in: the data-controls Edge Function, with the service key ---------------
 -- The phrases a person types to confirm, checked here (the screen shows them too).
@@ -1417,21 +1496,25 @@ begin
   if upper(btrim(coalesce(p_phrase, ''))) <> v_phrase then
     raise exception 'Type % to confirm', v_phrase using errcode = '22023';
   end if;
-  if exists (select 1 from public.church_settings where church_id = v_church and went_live_at is not null) then
-    raise exception 'This church has gone live: sample data and the reset are switched off for good' using errcode = '42501';
-  end if;
-  -- One at a time per church: a double press waits for the first, then finds nothing to do.
-  perform pg_advisory_xact_lock(hashtextextended('gsquad-data-controls:' || v_church::text, 0));
+  -- One at a time per church, and never once live: a double press waits for the first.
+  perform app.data_controls_lock(v_church);
   -- Migration 39: sample roles are not told to the Resident Pastor (this transaction only).
   perform set_config('gsquad.sample_data', 'on', true);
 
-  if p_action = 'load_sample' then
-    perform app.sample_data_load(v_church);
-  elsif p_action = 'remove_sample' then
-    perform app.sample_data_remove(v_church, false, jsonb_build_object('removed_by', p_actor));
-  else
-    v_result := app.go_live_reset(v_church);
-  end if;
+  begin
+    if p_action = 'load_sample' then
+      perform app.sample_data_load(v_church);
+    elsif p_action = 'remove_sample' then
+      perform app.sample_data_remove(v_church, false, jsonb_build_object('removed_by', p_actor));
+    else
+      v_result := app.go_live_reset(v_church, p_actor);
+    end if;
+  exception when raise_exception then
+    -- SECURITY REVIEW 67 (X06): the sample SQL's own refusals (plain "raise exception", for
+    -- example "Real members are in this church") carry no code; give them one, so the Edge
+    -- Function passes the sentence to the Coordinator. Any other error stays hidden.
+    raise exception '%', sqlerrm using errcode = '22023';
+  end;
 
   v_result := v_result || jsonb_build_object(
     'action', p_action,

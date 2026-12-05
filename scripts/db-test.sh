@@ -473,9 +473,24 @@ sq "insert into public.unit_memberships (church_id, unit_id, person_id)
     on conflict do nothing" > /dev/null
 setup_sig() { sq "select (select count(*) from public.units) || ',' || (select count(*) from public.purposes)
   || ',' || (select count(*) from public.church_roles where description not like 'Sample data%')
-  || ',' || (select count(*) from public.role_assignments where is_active) || ',' || (select count(*) from public.app_users)
+  || ',' || (select count(*) from public.app_users)
   || ',' || (select count(*) from public.service_report_sections) || ',' || (select count(*) from public.teci_stages)"; }
 setup_before=$(setup_sig)
+# SECURITY REVIEW 67 (X02): roles a test load gave are taken back, except the Coordinator's own.
+roles_kept=$(sq "select count(*) from public.role_assignments ra where ra.is_active and (ra.user_id = '$coord'
+  or not exists (select 1 from public.audit_log l where l.action = 'sample_data_grant' and l.record_id = ra.id))")
+# SECURITY REVIEW 67 (X06): a tester's sent Greatness Brief (its items are guarded) does not stop the reset.
+sq "insert into public.newsletter_issues (church_id, project_id, issue_month) select church_id, id, date '2026-01-01' from public.projects where name = 'Typed-in event';
+    insert into public.newsletter_items (church_id, issue_id, kind, body)
+    select church_id, id, (enum_range(null::public.newsletter_item_kind))[1], 'A tester item' from public.newsletter_issues where issue_month = date '2026-01-01';
+    update public.newsletter_issues set status = 'approved' where issue_month = date '2026-01-01';
+    update public.newsletter_issues set status = 'sent', sent_at = now() where issue_month = date '2026-01-01';
+    update public.kyc_settings set test_phones = array['07700900123']" > /dev/null
+# SECURITY REVIEW 67 (X01): never while sending to members is on (set by the K03 check above).
+case "$(svc "$coord" go_live_reset 'RESET ALL DATA FOR GO-LIVE')" in
+  *"Sending to members is switched on"*) ;; *) problems+=("go-live: reset ran while sending to members was on") ;;
+esac
+sq "update public.church_settings set newsletter_live = false" > /dev/null
 case "$(as_user "$coord" "update public.church_settings set went_live_at = now() returning 1")" in
   *"Only the go-live reset"*|*"permission denied"*|"") ;; *) problems+=("go-live: a leader marked the church live by hand") ;;
 esac
@@ -488,7 +503,10 @@ esac
 svc "$coord" go_live_reset 'RESET ALL DATA FOR GO-LIVE' > /dev/null
 expect "go-live: only leaders' own records left" "$(sq "select string_agg(email, ',') from public.people")" "kept@example.org"
 expect "go-live: the leader keeps their team place" "$(sq "select count(*) from public.unit_memberships m join public.units u on u.id = m.unit_id where u.name = 'Missions'")" 1
-expect "go-live: set-up, roles and sign-ins kept" "$(setup_sig)" "$setup_before"
+expect "go-live: set-up and sign-ins kept" "$(setup_sig)" "$setup_before"
+expect "go-live: leaders' roles kept, test-load roles taken back" "$(active_roles)" "$roles_kept"
+expect "go-live: the Coordinator keeps their role" "$(sq "select count(*) from public.role_assignments where user_id = '$coord' and role = 'gsquad_coordinator' and is_active")" 1
+expect "go-live: testers' phones cleared" "$(sq "select coalesce(sum(cardinality(test_phones)), 0) from public.kyc_settings")" 0
 expect "go-live: everything recorded is gone" "$(sq "select (select count(*) from public.projects) + (select count(*) from public.service_grids)
   + (select count(*) from public.assignments) + (select count(*) from public.one_to_ones) + (select count(*) from public.pastoral_notes)
   + (select count(*) from public.person_faith) + (select count(*) from public.service_attendance) + (select count(*) from public.service_timings)
@@ -505,6 +523,9 @@ case "$(svc "$coord" go_live_reset 'RESET ALL DATA FOR GO-LIVE')" in
 esac
 case "$(psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/load.sql" 2>&1)" in
   *"gone live"*) ;; *) problems+=("go-live: the workflow's load was not refused after go-live") ;;
+esac
+case "$(psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/remove.sql" 2>&1)" in
+  *"gone live"*) ;; *) problems+=("go-live: the workflow's removal was not refused after go-live") ;;
 esac
 case "$(psql "$SAMPLE_URL" -At -c "update public.church_settings set went_live_at = null" 2>&1)" in
   *"cannot be changed"*) ;; *) problems+=("go-live: the live date could be cleared") ;;
