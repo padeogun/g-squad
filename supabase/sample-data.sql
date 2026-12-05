@@ -14,9 +14,9 @@
 --   projects      description starts with 'Sample data'
 --   church roles  description starts with 'Sample data'
 --   Greatness Communities and leadership questions   name ends with '(sample)'
---   feedback, order-of-service templates   text ends with '(sample)'
---   weekly attendance figures, service times, report-section team links (church-wide rows
---                 with no owner): an audit row ('sample_data_row' / 'sample_data_link') per row
+--   feedback, an order-of-service template, a member deletion request, weekly attendance
+--   figures, service times, report-section team links (rows with no sample owner): an audit
+--   row ('sample_data_row' / 'sample_data_link', no actor, source this file) per row
 -- Everything else (faith fields, notes, flags, plans, inputs, serving, the newsletter issue)
 -- belongs to a sample person or a sample project and goes when that does.
 --
@@ -860,13 +860,12 @@ begin
   --
   --      How removal finds these rows (sample-data-remove.sql):
   --        KYC session and invitations   a sample project; invitations to .example addresses
-  --        feedback, order-of-service template   text ends "(sample)"
-  --        member deletion request, newsletter team   a sample person
-  --        weekly attendance figures, service times, report-section team links: these are
-  --          church-wide rows with nothing to mark them, so each one made here gets an
-  --          audit row ('sample_data_row' / 'sample_data_link'); removal deletes only rows
-  --          named there, and only if they still hold what was loaded (a figure a tester
-  --          changed is kept and counted for a person to check).
+  --        newsletter team   a sample person
+  --        feedback, template, member deletion request, weekly attendance figures, service
+  --          times, report-section team links: each one made here gets an audit row
+  --          ('sample_data_row' / 'sample_data_link'); removal deletes only rows named there,
+  --          and church-wide figures only if no leader has changed them since (a changed
+  --          figure is kept and counted for a person to check).
 
   -- Weekly service attendance (migration 44) for the eight past sample Sundays, every
   -- section. An existing (real or typed-in) row for the same Sunday and section is kept.
@@ -894,10 +893,13 @@ begin
     from generate_series(1, 8) w,
          unnest(array['service_experience', 'junior_church', 'teenz_nation', 'communications', 'assimilation', 'new_believers']) s(section)
     on conflict (church_id, service_date, section) do nothing
-    returning id
+    returning id, service_date
   )
+  -- SECURITY REVIEW 65 (W04): the Sunday is kept in the audit row, so removal can count any
+  -- figures left on sample Sundays (say a tester corrected one, or a backup brought them back).
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
-  select v_church, null, 'sample_data_row', 'service_attendance', id, jsonb_build_object('source', 'supabase/sample-data.sql')
+  select v_church, null, 'sample_data_row', 'service_attendance', id,
+         jsonb_build_object('source', 'supabase/sample-data.sql', 'service_date', service_date)
   from made;
 
   -- Actual start and end of each past sample Sunday (migration 57), a few minutes either way.
@@ -928,10 +930,18 @@ begin
   from linked;
 
   -- An order-of-service template (migration 57), as the Operations Lead would save it.
-  insert into public.service_templates (church_id, name, created_by)
-  values (v_church, 'Standard Sunday (sample)', v_owner)
-  on conflict (church_id, name) do nothing
-  returning id into v_row;
+  -- SECURITY REVIEW 65 (W06): names are unique whatever their case, so a tester's template of
+  -- the same name is checked for first (a clash would stop the whole load).
+  v_row := null;
+  if not exists (select 1 from public.service_templates
+                 where church_id = v_church and lower(btrim(name)) = 'standard sunday (sample)') then
+    insert into public.service_templates (church_id, name, created_by)
+    values (v_church, 'Standard Sunday (sample)', v_owner)
+    returning id into v_row;
+    -- SECURITY REVIEW 65 (W07): found again by its audit row, not by its name alone.
+    insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+    values (v_church, null, 'sample_data_row', 'service_templates', v_row, jsonb_build_object('source', 'supabase/sample-data.sql'));
+  end if;
   if v_row is not null then
     insert into public.service_template_segments (church_id, template_id, position, title, sub_points, starts_at, duration_minutes, led_by_unit_id, led_by_text)
     values (v_church, v_row, 1, 'Praise and worship', '{}', '10:00', 30, v_unit_ids[3], null),
@@ -968,16 +978,40 @@ begin
   end if;
 
   -- In-app feedback (migrations 46 and 57): two open, one marked done with its fix.
+  -- SECURITY REVIEW 65 (W07): each has an audit row, so removal never goes by the text alone
+  -- (a real leader's feedback could end the same way).
+  with made as (
   insert into public.app_feedback (church_id, submitted_by, page_path, category, body, status, fix_note, done_at, done_by)
   values (v_church, v_owner, '/sundays', 'bug', 'The grid PDF cut off the last segment on my phone (sample)', 'open', null, null, null),
          (v_church, v_owner, '/people', 'suggestion', 'Could the member list show each person''s team? (sample)', 'done',
           'Team now shows beside each name (sample)', now() - interval '2 days', v_owner),
-         (v_church, v_owner, '/newsletter', 'question', 'Who sees the Brief before it is sent? (sample)', 'open', null, null, null);
+         (v_church, v_owner, '/newsletter', 'question', 'Who sees the Brief before it is sent? (sample)', 'open', null, null, null)
+  returning id
+  )
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  select v_church, null, 'sample_data_row', 'app_feedback', id, jsonb_build_object('source', 'supabase/sample-data.sql')
+  from made;
 
-  -- A member deletion request waiting for a decision (migration 54).
-  insert into public.deletion_requests (church_id, kind, person_id, subject_name, reason, requested_by, status)
-  select v_church, 'member', p.id, p.first_name || ' ' || p.surname, 'Moved away and asked to be removed (sample)', v_owner, 'pending'
-  from public.people p where p.id = v_people[27];
+  -- A member deletion request waiting for the Operations Lead (migration 54).
+  -- SECURITY REVIEW 65 (W02): asked by a Team Lead's sign-in other than v_owner (only the
+  -- Coordinator or a Team Lead may ask, and nobody decides their own request), so the Operations
+  -- Lead can try approving it. With no such sign-in there is no request.
+  -- (W01): approving it anonymises the person, whose email then no longer marks them as sample
+  -- data, so the request has an audit row and removal takes the request and that person.
+  with made as (
+    insert into public.deletion_requests (church_id, kind, person_id, subject_name, reason, requested_by, status)
+    select v_church, 'member', p.id, p.first_name || ' ' || p.surname, 'Moved away and asked to be removed (sample)', ra.user_id, 'pending'
+    from public.people p,
+         lateral (select r.user_id from public.role_assignments r join public.app_users a on a.id = r.user_id and a.is_active
+                  where r.church_id = v_church and r.is_active and r.role = 'unit_lead' and r.user_id <> v_owner
+                  order by a.created_at limit 1) ra
+    where p.id = v_people[27]
+    returning id, person_id
+  )
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  select v_church, null, 'sample_data_row', 'deletion_requests', id,
+         jsonb_build_object('source', 'supabase/sample-data.sql', 'person_id', person_id)
+  from made;
 
   -- The newsletter team (migration 51): two members who help with The Greatness Brief.
   insert into public.newsletter_team (church_id, person_id, contribution, added_by)

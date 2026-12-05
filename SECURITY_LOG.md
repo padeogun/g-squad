@@ -2259,3 +2259,25 @@ Nothing above Info. No database change.
 | A06 | Info | No XSS, no secrets, no new data, no ASHLIE scoring. | None. | — | — |
 
 **Checks:** `npm run check` passes (331 unit tests). `npm run db:test` not run (no database change).
+
+## Security review 65 — Sample data for migrations 43–58, and its removal (5 Dec 2026)
+
+**Date:** 5 Dec 2026. **Scope:** `supabase/sample-data.sql` section 25a (weekly service attendance, service times, report-section team links, an order-of-service template, a Know Your Church session with three invitations, in-app feedback, a member deletion request, the newsletter team), `supabase/sample-data-remove.sql`, `scripts/db-test.sh`. **Reviewer:** independent AI review agent; probes on a throwaway local database. No source file changed by the reviewer.
+
+**Found while building, before the review:** removal failed outright once any KYC invitation existed on a sample event (`kyc_invitations` protects its project with `on delete restrict`), so a tester sending one invitation would have blocked removal before go-live. Fixed: invitations on sample projects go first. 1 check.
+
+**Checked and found sound:** signed-in users cannot write the audit log directly; every app path that writes weekly figures or service times stamps `updated_by` / `recorded_by`, so figures entered in the app are never removed; existing rows are kept (`on conflict do nothing`); a re-linked report section is kept; nothing is loaded as a pending KYC invitation, no cron job or Edge Function picks up these tables, every address is `.example` and every phone is in the 07700 900xxx drama range; a KYC new contact marked attended is created with a `.example` email and removed; triggers and constraints do not stop the system load; no new values reach the SQL from the workflow inputs.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| W01 | Medium | Approving the sample deletion request anonymises the person (email cleared), so removal no longer recognised them or the request. | Audit-track the request; remove it and its person once anonymised. | Fixed. 1 check. | `sample-data.sql`, `sample-data-remove.sql` |
+| W02 | Low | The sample request was made in the Operations Lead's name, who then could not decide it (nobody decides their own), and only a Coordinator or Team Lead may ask. | Ask as another Team Lead. | Fixed: requested by a Team Lead sign-in other than the projects' owner; none if there is no such sign-in. | `sample-data.sql` |
+| W03 | Low | `authenticated` can execute `app.audit`, so a marker row could in principle be forged (not reachable over the API: `app` is not an exposed schema). | Count only markers with no actor and this file as source. | Fixed. 1 check. Open: consider revoking EXECUTE on `app.audit` from `authenticated`. | `sample-data-remove.sql` |
+| W04 | Low | Sample figures corrected by a tester, or brought back from a backup with new ids, are no longer recognised. | Name them. | Fixed: removal lists the sample Sundays that still have figures. | `sample-data-remove.sql` |
+| W05 | Low | A tester's invitation naming a sample person (WhatsApp only) on a non-sample event kept the copied name and phone. | Remove invitations naming a sample person. | Fixed. | `sample-data-remove.sql` |
+| W06 | Low | A tester's template of the same name in another case would stop the whole load (names are unique whatever the case). | Check first, case-insensitively. | Fixed. | `sample-data.sql` |
+| W07 | Low | Feedback and templates were removed by text ending "(sample)", which a real one could share. | Audit-track them. | Fixed. 1 check. | `sample-data.sql`, `sample-data-remove.sql` |
+| W08 | Info | The new rows load only on a fresh load (the load stops if sample people are already there). | Remove, then load. | Noted: the test site has no sample data loaded now. | — |
+| W09 | Info | Made-up feedback, KYC invitations and newsletter helpers are recorded under the projects' owner's real account. | Accept or label. | Accepted, as for sample projects; the audit rows name this file as the source. | — |
+
+**Checks:** `npm run db:test`: 1731 of 1731, and the sample data load/remove check passes with the new cases.

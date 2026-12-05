@@ -42,34 +42,59 @@ declare
   v_ended int;
 begin
   -- Areas added on 4 Dec 2026 (sample-data.sql section 25a).
+  -- SECURITY REVIEW 65 (W03): rows made by the load are found by their audit rows, and only
+  -- rows with no actor that name this load as their source count (app.audit is executable by
+  -- signed-in leaders, though not reachable over the API; a forged marker would carry an actor).
+  create temp table sample_rows on commit drop as
+    select l.table_name, l.record_id, l.detail from public.audit_log l
+    where l.church_id = v_church and l.action in ('sample_data_row', 'sample_data_link')
+      and l.actor_id is null and l.detail->>'source' = 'supabase/sample-data.sql';
   -- KYC invitations protect their project from deletion ("on delete restrict"), so a single
   -- invitation a tester sent from a sample event used to stop the whole removal. Invitations
-  -- on sample projects, and any to a sample (.example) address, go first.
+  -- on sample projects, to a sample (.example) address, or naming a sample person (W05) go first.
   delete from public.kyc_invitations k using public.projects p
    where k.project_id = p.id and p.church_id = v_church and p.description like 'Sample data%';
-  delete from public.kyc_invitations where church_id = v_church and invitee_email like '%@g-squad.example';
+  delete from public.kyc_invitations k
+   where k.church_id = v_church
+     and (k.invitee_email like '%@g-squad.example'
+          or k.person_id in (select id from public.people where church_id = v_church and email like '%@g-squad.example'));
   -- Requests to delete a sample member (the request names the person; no foreign key).
   delete from public.deletion_requests d using public.people p
    where d.kind = 'member' and d.person_id = p.id and p.church_id = v_church and p.email like '%@g-squad.example';
-  delete from public.app_feedback where church_id = v_church and body like '%(sample)';
-  delete from public.service_templates where church_id = v_church and name like '%(sample)';
-  -- Church-wide rows the load made, found by their audit rows, and only while no leader has
-  -- changed them in the app (the app's changes set updated_by / recorded_by): a changed row
-  -- may now hold real figures, so it is kept and counted below for a person to check.
+  -- W01: the loaded request, if a tester approved it: the person was anonymised (no email any
+  -- more), so the person it named goes too, but only once anonymised.
+  delete from public.people p
+   where p.church_id = v_church and p.anonymised_at is not null
+     and p.id in (select (detail->>'person_id')::uuid from sample_rows where table_name = 'deletion_requests');
+  delete from public.deletion_requests where church_id = v_church
+     and id in (select record_id from sample_rows where table_name = 'deletion_requests');
+  delete from public.app_feedback where church_id = v_church
+     and id in (select record_id from sample_rows where table_name = 'app_feedback');
+  delete from public.service_templates where church_id = v_church
+     and id in (select record_id from sample_rows where table_name = 'service_templates');
+  -- Church-wide figures the load made, only while no leader has changed them in the app (the
+  -- app's changes set updated_by / recorded_by): a changed row may now hold real figures, so it
+  -- is kept and counted below for a person to check.
   delete from public.service_attendance a
    where a.church_id = v_church and a.updated_by is null
-     and exists (select 1 from public.audit_log l where l.action = 'sample_data_row'
-                 and l.table_name = 'service_attendance' and l.record_id = a.id);
+     and a.id in (select record_id from sample_rows where table_name = 'service_attendance');
   delete from public.service_timings t
    where t.church_id = v_church and t.recorded_by is null
-     and exists (select 1 from public.audit_log l where l.action = 'sample_data_row'
-                 and l.table_name = 'service_timings' and l.record_id = t.id);
+     and t.id in (select record_id from sample_rows where table_name = 'service_timings');
   -- A report section goes back to having no team, if it still has the team the load gave it.
   update public.service_report_sections s set unit_id = null
-   where s.church_id = v_church
-     and exists (select 1 from public.audit_log l where l.action = 'sample_data_link'
-                 and l.table_name = 'service_report_sections' and l.record_id = s.id
-                 and (l.detail->>'unit_id')::uuid = s.unit_id);
+    from sample_rows r
+   where s.church_id = v_church and r.table_name = 'service_report_sections' and r.record_id = s.id
+     and (r.detail->>'unit_id')::uuid = s.unit_id;
+  -- W04: figures still on a sample Sunday (corrected by a tester, or brought back from a
+  -- backup with new ids) are named by date, so a person can check them before go-live.
+  if exists (select 1 from public.service_attendance a where a.church_id = v_church
+             and a.service_date in (select (detail->>'service_date')::date from sample_rows where table_name = 'service_attendance')) then
+    raise notice 'Weekly figures are still recorded on sample Sundays: %. Check them before go-live.',
+      (select string_agg(distinct to_char(a.service_date, 'DD Mon YYYY'), ', ') from public.service_attendance a
+        where a.church_id = v_church
+          and a.service_date in (select (detail->>'service_date')::date from sample_rows where table_name = 'service_attendance'));
+  end if;
 
   -- Sample projects and people first: their serving, requests, memberships, grids, holidays,
   -- one-to-ones and recognitions go with them ("on delete cascade").

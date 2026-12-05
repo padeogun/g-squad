@@ -256,16 +256,17 @@ expect "serving approvals waiting" "$(sq "select (select count(*) from public.un
 # 4 Dec 2026 (section 25a): the areas from migrations 43-58. Eight Sundays x six sections of
 # figures, eight service times, three report sections linked to sample teams, a template with
 # four parts, a KYC session with three invitations (none pending), three pieces of feedback, a
-# member deletion request and two newsletter helpers. Church-wide rows each have an audit row.
+# member deletion request (only when a Team Lead other than the projects' owner has signed in,
+# so none here; tried below) and two newsletter helpers. Church-wide rows each have an audit row.
 expect "newer areas in the sample" "$(sq "select (select count(*) from public.service_attendance) = 48
   and (select count(*) from public.service_timings) = 8
   and (select count(*) from public.service_report_sections where unit_id is not null) = 3
   and (select count(*) from public.service_template_segments) = 4
   and (select count(*) from public.kyc_invitations) = 3 and not exists (select 1 from public.kyc_invitations where status = 'pending')
   and (select count(*) from public.app_feedback) = 3
-  and (select count(*) from public.deletion_requests where status = 'pending') = 1
+  and (select count(*) from public.deletion_requests) = 0
   and (select count(*) from public.newsletter_team) = 2
-  and (select count(*) from public.audit_log where action = 'sample_data_row') = 56
+  and (select count(*) from public.audit_log where action = 'sample_data_row') = 60
   and (select count(*) from public.audit_log where action = 'sample_data_link') = 3")" t
 
 # Someone not in the sample (as a tester would type in), serving in a sample role. A run of show
@@ -334,6 +335,29 @@ sq "
   select id, date '2025-01-05', 'assimilation', 1, 1 from public.churches where slug = 'tec-manchester';
   update public.service_report_sections set unit_id = (select id from public.units where name = 'Hospitality')
   where section = 'new_believers';" > /dev/null
+# SECURITY REVIEW 65 (W01): the sample deletion request as the load makes it when another Team
+# Lead has signed in, then approved (the person is anonymised, so their email no longer marks
+# them). Removal still takes the request and that person. A forged marker (with an actor) and
+# a marker from another source (W03) are ignored: that feedback is kept.
+sq "
+  with r as (
+    insert into public.deletion_requests (church_id, kind, person_id, subject_name, reason, requested_by, status)
+    select church_id, 'member', id, 'Ade Martins', 'Moved away (sample)', '00000000-0000-0000-0000-00000000aa02', 'pending'
+    from public.people where email = 'ade.martins@g-squad.example' returning id, person_id, church_id)
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  select church_id, null, 'sample_data_row', 'deletion_requests', id,
+         jsonb_build_object('source', 'supabase/sample-data.sql', 'person_id', person_id) from r;
+  select app.anonymise(person_id) from public.deletion_requests where reason = 'Moved away (sample)';
+  update public.deletion_requests set status = 'applied', applied_at = now() where reason = 'Moved away (sample)';
+  with f as (
+    insert into public.app_feedback (church_id, submitted_by, category, body)
+    values ((select id from public.churches where slug = 'tec-manchester'), '00000000-0000-0000-0000-00000000aa01', 'other', 'Real feedback, kept (sample)'),
+           ((select id from public.churches where slug = 'tec-manchester'), '00000000-0000-0000-0000-00000000aa01', 'other', 'Real feedback two, kept')
+    returning id, church_id, body)
+  insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+  select church_id, case when body like 'Real feedback,%' then '00000000-0000-0000-0000-00000000aa01'::uuid end,
+         'sample_data_row', 'app_feedback', id,
+         jsonb_build_object('source', case when body like 'Real feedback,%' then 'supabase/sample-data.sql' else 'elsewhere' end) from f;" > /dev/null
 notices_before_remove=$(sq "select count(*) from public.leadership_notices")
 srun "$work/remove.sql"
 expect "sample people left" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
@@ -359,7 +383,8 @@ expect "newer sample areas gone, tester's figures and links kept" "$(sq "select 
   || ',' || (select count(*) from public.service_timings) || ',' || (select count(*) from public.service_attendance)
   || ',' || (select string_agg(s.section::text || ':' || coalesce(u.name, '-'), ' ' order by s.sort_order)
              from public.service_report_sections s left join public.units u on u.id = s.unit_id)")" \
-  "0,0,0,0,0,0,2,service_experience:- junior_church:- teenz_nation:- communications:- assimilation:- new_believers:Hospitality"
+  "0,2,0,0,0,0,2,service_experience:- junior_church:- teenz_nation:- communications:- assimilation:- new_believers:Hospitality"
+expect "approved sample deletion: anonymised person gone" "$(sq "select count(*) from public.people where anonymised_at is not null")" 0
 expect "a tester's team goal kept, unlinked" "$(sq "select count(*) from public.goals g where g.statement = 'A tester''s team goal'
   and not exists (select 1 from public.goal_supports s where s.team_goal_id = g.id)")" 1
 # SECURITY REVIEW 25 (S06): nothing else is removed, and the team notes left are counted.
