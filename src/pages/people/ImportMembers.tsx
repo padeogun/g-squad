@@ -40,7 +40,7 @@ export function ImportMembers() {
   const [skipExisting, setSkipExisting] = useState(true);
   const [reading, setReading] = useState(false);
 
-  // Who may upload (mirrors the database; it checks every row anyway). Migration 59 (Paul,
+  // Who may upload (mirrors the database; it checks every row anyway). Migration 60 (Paul,
   // 5 Dec 2026): bulk upload is the G-Squad Coordinator's alone, into any team.
   const isCoordinator = hasRole(me.data, 'gsquad_coordinator');
   const allowed = isCoordinator;

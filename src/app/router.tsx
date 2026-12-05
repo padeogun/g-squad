@@ -94,7 +94,7 @@ export const router = createBrowserRouter([
           { path: '/newsletter', element: <Issues /> },
           { path: '/newsletter/:id', element: <Issue /> },
           { path: '/admin/forms/:formId', element: <ReferenceForm /> },
-          // Migration 59: seasons that change a team's slots and size for some months.
+          // Migration 60: seasons that change a team's slots and size for some months.
           { path: '/admin/team-needs', element: <TeamSeasons /> },
           { path: '/admin/backup', element: <BackupRestore /> },
           // Migration 46: KYC session invites (TECi Coordinator / Operations Lead).

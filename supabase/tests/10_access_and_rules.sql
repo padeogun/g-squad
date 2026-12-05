@@ -2419,20 +2419,20 @@ select test.throws(format('select public.import_members(%L::jsonb)',
                    'M23: at most 500 rows per upload');
 reset role;
 
--- Migration 59: a Team Lead no longer uploads in bulk, even into their own team (they add
+-- Migration 60: a Team Lead no longer uploads in bulk, even into their own team (they add
 -- members one at a time); the row is complete, so only the role stops it.
 select test.login('ul_a'); set role authenticated;
 select test.throws(format($q$select public.import_members('[{"row": 2, "person": {"first_name": "Lead", "surname": "Upload", "email": "lead.upload@example.org", "phones": ["07700 900525"]}, "unit_id": "%s"}]'::jsonb)$q$, test.id('A1')),
-                   'M59: a Team Lead cannot upload members in bulk, even into their own team');
+                   'M60: a Team Lead cannot upload members in bulk, even into their own team');
 select test.ok(test.err(format($q$select public.import_members('[{"row": 2, "person": {"first_name": "Other", "surname": "Team"}, "unit_id": "%s"}]'::jsonb)$q$, test.id('A2')))
                  = 'Only the G-Squad Coordinator uploads members in bulk',
-               'M59: ... refused before any row is read');
+               'M60: ... refused before any row is read');
 reset role;
 
--- Migration 59: the Operations Lead no longer uploads in bulk either (they add one at a time).
+-- Migration 60: the Operations Lead no longer uploads in bulk either (they add one at a time).
 select test.login('ops'); set role authenticated;
 select test.throws(format($q$select public.import_members('[{"row": 2, "person": {"first_name": "Ops", "surname": "Upload", "email": "ops.upload@example.org", "phones": ["07700 900526"]}, "unit_id": "%s"}]'::jsonb)$q$, test.id('A1')),
-                   'M59: the Operations Lead cannot upload members in bulk');
+                   'M60: the Operations Lead cannot upload members in bulk');
 reset role;
 select test.login('editor'); set role authenticated;
 select test.throws(format($q$select public.import_members('[{"row": 2, "person": {"first_name": "No", "surname": "Right"}, "unit_id": "%s"}]'::jsonb)$q$, test.id('A1')),
@@ -6425,7 +6425,7 @@ begin
     (a, test.id('abs_ph'), 'purpose_head', test.id('P1'), null),
     (a, test.id('abs_proxy'), 'newsletter_editor', null, null),
     (a, test.id('abs_tl2'), 'unit_lead', null, test.id('AbsT2')),
-    -- Migration 59: a proxy comes from the leader's own team, so AbsT2 has a Deputy too.
+    -- Migration 60: a proxy comes from the leader's own team, so AbsT2 has a Deputy too.
     (a, test.id('abs_dep2'), 'deputy_unit_lead', null, test.id('AbsT2'));
   -- abs_tl has a member record, so approved time off becomes a holiday.
   insert into public.people (church_id, first_name, surname, date_joined) values (a, 'Abs', 'Teamlead', current_date - 100) returning id into v;
@@ -6457,7 +6457,7 @@ select test.ok((select not app.can_decide_absence((select id from public.absence
 reset role;
 select test.login('abs_tl'); set role authenticated;
 select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('abs_dep')),
-                  'T: the Team Lead approves their deputy''s time off (M59: even as the deputy''s proxy)');
+                  'T: the Team Lead approves their deputy''s time off (M60: even as the deputy''s proxy)');
 select test.lives(format('select public.request_absence(app.london_today() + 20, app.london_today() + 22, %L)', test.id('abs_dep')),
                   'T: a Team Lead books time off (deputy as proxy)');
 select test.ok((select approver_role = 'purpose_head' and approver_purpose_ids = array[test.id('P1')] from public.absences where user_id = test.id('abs_tl')),
@@ -7507,17 +7507,17 @@ select test.ok(not exists (select 1 from z03 where before is distinct from app.u
 select app.sync_leadership_team(test.id('churchA'));
 drop table z03;
 
--- ---------- Migration 59: member, team and time-off rules (Paul, 5 Dec 2026) -------------
+-- ---------- Migration 60: member, team and time-off rules (Paul, 5 Dec 2026) -------------
 -- 4. Adding a member to a team needs a name, email and phone; nothing else.
 select test.login('ul_a'); set role authenticated;
 select test.ok(test.err(format($q$select public.create_member('{"first_name":"No","surname":"Phone","email":"no.phone@example.org"}', %L)$q$, test.id('A1')))
-                 = 'Give their phone number', 'M59: a new team member needs a phone number');
+                 = 'Give their phone number', 'M60: a new team member needs a phone number');
 select test.ok(test.err(format($q$select public.create_member('{"first_name":"No","surname":"Email","phones":["07700 900601"]}', %L)$q$, test.id('A1')))
-                 = 'Give their email address', 'M59: ... and an email address');
+                 = 'Give their email address', 'M60: ... and an email address');
 select test.ok(test.err(format($q$select public.create_member('{"first_name":"Blank","surname":"Phone","email":"blank.phone@example.org","phones":["  "]}', %L)$q$, test.id('A1')))
-                 = 'Give their phone number', 'M59: ... a blank phone does not count');
+                 = 'Give their phone number', 'M60: ... a blank phone does not count');
 select test.lives(format($q$select public.create_member('{"first_name":"Just","surname":"Three","email":"just.three@example.org","phones":["07700 900602"]}', %L)$q$, test.id('A1')),
-                  'M59: name, email and phone are enough to add a member');
+                  'M60: name, email and phone are enough to add a member');
 reset role;
 -- 1. Bulk upload: the Coordinator's rows need the same three things (the row is named).
 select test.login('coord'); set role authenticated;
@@ -7525,153 +7525,153 @@ do $$
 declare d text;
 begin
   perform public.import_members(format('[{"row": 4, "person": {"first_name": "Up", "surname": "Nophone", "email": "up.nophone@example.org"}, "unit_id": "%s"}]', test.id('A1'))::jsonb);
-  perform test.ok(false, 'M59: an uploaded row without a phone is refused');
+  perform test.ok(false, 'M60: an uploaded row without a phone is refused');
 exception when others then
   get stacked diagnostics d = pg_exception_detail;
   perform test.ok((d::jsonb -> 0 ->> 'row')::int = 4 and d::jsonb -> 0 ->> 'message' = 'Give their phone number',
-                  'M59: an uploaded row without a phone is refused, naming the row');
+                  'M60: an uploaded row without a phone is refused, naming the row');
 end $$;
 reset role;
 select test.login('ul_a'); set role authenticated;
 select test.ok(test.err($q$select public.import_members('[]'::jsonb)$q$) = 'Only the G-Squad Coordinator uploads members in bulk',
-               'M59: other leaders learn only that bulk upload is the Coordinator''s');
+               'M60: other leaders learn only that bulk upload is the Coordinator''s');
 reset role;
 
 -- 2. Team needs through the year.
 select test.login('');
-create temp table m59_cap as select app.unit_capacity(test.id('A1'), date_trunc('month', current_date)::date) as before;
+create temp table m60_cap as select app.unit_capacity(test.id('A1'), date_trunc('month', current_date)::date) as before;
 update public.units set target_headcount = 4 where id = test.id('A1');
 select test.login('coord'); set role authenticated;
 select test.lives(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need, target_headcount, created_by)
                             values (%L, ' Christmas ', date_trunc('month', current_date)::date, (date_trunc('month', current_date) + interval '1 month')::date, 7, 9, %L)$q$,
                          test.id('A1'), test.id('ops')),
-                  'M59: the G-Squad Coordinator adds a season for a team');
+                  'M60: the G-Squad Coordinator adds a season for a team');
 select test.ok((select created_by = test.id('coord') and label = 'Christmas' from public.unit_need_seasons where unit_id = test.id('A1')),
-               'M59: ... recorded as them (a supplied creator is ignored), label trimmed');
+               'M60: ... recorded as them (a supplied creator is ignored), label trimmed');
 reset role;   -- the helpers are not offered to signed-in users (checked below)
 select test.ok(app.unit_monthly_need(test.id('A1'), current_date) = 7
                and app.unit_monthly_need(test.id('A1'), (current_date + interval '1 month')::date) = 7
                and app.unit_monthly_need(test.id('A1'), (current_date + interval '3 months')::date) = (select regular_monthly_need from public.units where id = test.id('A1')),
-               'M59: the season''s slots apply in its months only; the usual figure otherwise');
+               'M60: the season''s slots apply in its months only; the usual figure otherwise');
 select test.ok(app.unit_target_headcount(test.id('A1'), (current_date + interval '3 months')::date) = 4,
-               'M59: the usual target size applies outside the season');
-select test.ok(app.unit_capacity(test.id('A1'), date_trunc('month', current_date)::date) = (select before from m59_cap) - 7,
-               'M59: spare capacity counts the season''s slots');
+               'M60: the usual target size applies outside the season');
+select test.ok(app.unit_capacity(test.id('A1'), date_trunc('month', current_date)::date) = (select before from m60_cap) - 7,
+               'M60: spare capacity counts the season''s slots');
 set role authenticated;
 select test.ok((public.unit_dashboard(test.id('A1')) ->> 'target')::int = 9,
-               'M59: the team dashboard shows the season''s target size this month');
+               'M60: the team dashboard shows the season''s target size this month');
 select test.ok((select (u ->> 'target')::int = 9 from jsonb_array_elements(public.church_dashboard() -> 'units_table') u
                 where (u ->> 'unit_id')::uuid = test.id('A1')),
-               'M59: ... and so does the church dashboard');
+               'M60: ... and so does the church dashboard');
 select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
                              values (%L, 'Overlap', (date_trunc('month', current_date) + interval '1 month')::date, (date_trunc('month', current_date) + interval '2 months')::date, 3)$q$, test.id('A1')),
-                   'M59: a team''s seasons cannot overlap');
+                   'M60: a team''s seasons cannot overlap');
 select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
                              values (%L, 'Mid-month', date_trunc('month', current_date)::date + 14, (date_trunc('month', current_date) + interval '6 months')::date, 3)$q$, test.id('A2')),
-                   'M59: a season is whole months');
+                   'M60: a season is whole months');
 select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
                              values (%L, 'Too long', date_trunc('month', current_date)::date, (date_trunc('month', current_date) + interval '12 months')::date, 3)$q$, test.id('A2')),
-                   'M59: a season lasts at most a year');
+                   'M60: a season lasts at most a year');
 select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
                              values (%L, 'Leaders', date_trunc('month', current_date)::date, date_trunc('month', current_date)::date, 3)$q$,
                           (select id from public.units where church_id = test.id('churchA') and is_leadership)),
-                   'M59: the Leadership team has no seasons');
+                   'M60: the Leadership team has no seasons');
 reset role;
 select test.login('ul_a'); set role authenticated;
-select test.ok((select count(*) = 1 from public.unit_need_seasons), 'M59: every leader reads the seasons');
+select test.ok((select count(*) = 1 from public.unit_need_seasons), 'M60: every leader reads the seasons');
 select test.throws(format($q$insert into public.unit_need_seasons (unit_id, label, starts_month, ends_month, monthly_need)
                              values (%L, 'Mine', (date_trunc('month', current_date) + interval '4 months')::date, (date_trunc('month', current_date) + interval '4 months')::date, 1)$q$, test.id('A1')),
-                   'M59: a Team Lead does not add seasons (units are kept by the Ops Lead and Coordinator)');
+                   'M60: a Team Lead does not add seasons (units are kept by the Ops Lead and Coordinator)');
 do $$
 declare n int;
 begin
   update public.unit_need_seasons set monthly_need = 0 where unit_id = test.id('A1');
   get diagnostics n = row_count;
-  perform test.ok(n = 0, 'M59: ... nor change them');
+  perform test.ok(n = 0, 'M60: ... nor change them');
 end $$;
 select test.ok(not has_function_privilege('authenticated', 'app.unit_monthly_need(uuid, date)', 'execute')
                and not has_function_privilege('authenticated', 'app.is_from_team(uuid[], uuid)', 'execute'),
-               'M59: the helper functions are not offered to signed-in users');
+               'M60: the helper functions are not offered to signed-in users');
 reset role;
 select test.login('b_ops'); set role authenticated;
-select test.ok((select count(*) = 0 from public.unit_need_seasons), 'M59: another church sees none of these seasons');
+select test.ok((select count(*) = 0 from public.unit_need_seasons), 'M60: another church sees none of these seasons');
 select test.throws(format($q$insert into public.unit_need_seasons (church_id, unit_id, label, starts_month, ends_month, monthly_need)
                              values (%L, %L, 'Cross', (date_trunc('month', current_date) + interval '5 months')::date, (date_trunc('month', current_date) + interval '5 months')::date, 1)$q$,
                           test.id('churchA'), test.id('A1')),
-                   'M59: ... and cannot add one to another church''s team');
+                   'M60: ... and cannot add one to another church''s team');
 reset role;
 set role anon;
-select test.throws($q$select * from public.unit_need_seasons$q$, 'M59: signed-out visitors cannot read seasons');
+select test.throws($q$select * from public.unit_need_seasons$q$, 'M60: signed-out visitors cannot read seasons');
 reset role;
 select test.login('ops'); set role authenticated;
 select test.lives(format($q$delete from public.unit_need_seasons where unit_id = %L$q$, test.id('A1')),
-                  'M59: the Operations Lead removes a season');
+                  'M60: the Operations Lead removes a season');
 reset role;
 select test.login('');
 select test.ok(app.unit_monthly_need(test.id('A1'), current_date) = (select regular_monthly_need from public.units where id = test.id('A1')),
-               'M59: ... and the usual figure applies again');
-select test.ok((select count(*) >= 2 from public.audit_log where table_name = 'unit_need_seasons'), 'M59: season changes are audited');
+               'M60: ... and the usual figure applies again');
+select test.ok((select count(*) >= 2 from public.audit_log where table_name = 'unit_need_seasons'), 'M60: season changes are audited');
 update public.units set target_headcount = null where id = test.id('A1');
-drop table m59_cap;
+drop table m60_cap;
 
 -- 3. A time-off proxy comes from the leader's own team.
 do $$
 declare a uuid := test.id('churchA'); v uuid; u text;
 begin
   insert into public.units (church_id, purpose_id, name) values (a, test.id('P1'), 'Proxy rule team') returning id into v;
-  insert into test.ids values ('M59T', v);
+  insert into test.ids values ('M60T', v);
   insert into public.units (church_id, purpose_id, name) values (a, test.id('P1'), 'Proxy rule other team') returning id into v;
-  insert into test.ids values ('M59O', v);
-  foreach u in array array['m59_tl','m59_dep','m59_mem','m59_out'] loop
+  insert into test.ids values ('M60O', v);
+  foreach u in array array['m60_tl','m60_dep','m60_mem','m60_out'] loop
     v := gen_random_uuid();
     insert into auth.users (id, email) values (v, u || '@example.org');
     insert into public.app_users (id, church_id, display_name) values (v, a, initcap(u));
     insert into test.ids values (u, v);
   end loop;
   insert into public.role_assignments (church_id, user_id, role, unit_id) values
-    (a, test.id('m59_tl'), 'unit_lead', test.id('M59T')),
-    (a, test.id('m59_dep'), 'deputy_unit_lead', test.id('M59T')),
-    (a, test.id('m59_out'), 'unit_lead', test.id('M59O'));
-  insert into public.role_assignments (church_id, user_id, role) values (a, test.id('m59_mem'), 'finance');
-  -- m59_mem's own member record (linked to the login) serves in the team.
+    (a, test.id('m60_tl'), 'unit_lead', test.id('M60T')),
+    (a, test.id('m60_dep'), 'deputy_unit_lead', test.id('M60T')),
+    (a, test.id('m60_out'), 'unit_lead', test.id('M60O'));
+  insert into public.role_assignments (church_id, user_id, role) values (a, test.id('m60_mem'), 'finance');
+  -- m60_mem's own member record (linked to the login) serves in the team.
   insert into public.unit_memberships (church_id, person_id, unit_id)
-    select a, person_id, test.id('M59T') from public.app_users where id = test.id('m59_mem');
+    select a, person_id, test.id('M60T') from public.app_users where id = test.id('m60_mem');
 end $$;
-select test.login('m59_tl'); set role authenticated;
-select test.ok(test.err(format('select public.request_absence(app.london_today() + 10, app.london_today() + 11, %L)', test.id('m59_out')))
-                 like 'Choose someone from your own team%', 'M59: a Team Lead cannot name another team''s leader as proxy');
-select test.ok((select count(*) = 2 and bool_and(user_id in (test.id('m59_dep'), test.id('m59_mem'))) from public.absence_proxy_options()),
-               'M59: the proxy list offers only their own team (their Deputy and a member who signs in as a leader)');
-select test.lives(format('select public.request_absence(app.london_today() + 10, app.london_today() + 11, %L)', test.id('m59_mem')),
-                  'M59: a team member who signs in as a leader can be the proxy');
+select test.login('m60_tl'); set role authenticated;
+select test.ok(test.err(format('select public.request_absence(app.london_today() + 10, app.london_today() + 11, %L)', test.id('m60_out')))
+                 like 'Choose someone from your own team%', 'M60: a Team Lead cannot name another team''s leader as proxy');
+select test.ok((select count(*) = 2 and bool_and(user_id in (test.id('m60_dep'), test.id('m60_mem'))) from public.absence_proxy_options()),
+               'M60: the proxy list offers only their own team (their Deputy and a member who signs in as a leader)');
+select test.lives(format('select public.request_absence(app.london_today() + 10, app.london_today() + 11, %L)', test.id('m60_mem')),
+                  'M60: a team member who signs in as a leader can be the proxy');
 reset role;
-select test.login('m59_dep'); set role authenticated;
-select test.ok((select is_my_deputy from public.absence_proxy_options() where user_id = test.id('m59_tl')),
-               'M59: a Deputy''s own Team Lead is suggested first');
-select test.ok(test.err(format('select public.request_absence(app.london_today() + 20, app.london_today() + 21, %L)', test.id('m59_out')))
-                 like 'Choose someone from your own team%', 'M59: a Deputy cannot name another team''s leader');
-select test.lives(format('select public.request_absence(app.london_today() + 20, app.london_today() + 21, %L)', test.id('m59_tl')),
-                  'M59: a Deputy names their Team Lead');
+select test.login('m60_dep'); set role authenticated;
+select test.ok((select is_my_deputy from public.absence_proxy_options() where user_id = test.id('m60_tl')),
+               'M60: a Deputy''s own Team Lead is suggested first');
+select test.ok(test.err(format('select public.request_absence(app.london_today() + 20, app.london_today() + 21, %L)', test.id('m60_out')))
+                 like 'Choose someone from your own team%', 'M60: a Deputy cannot name another team''s leader');
+select test.lives(format('select public.request_absence(app.london_today() + 20, app.london_today() + 21, %L)', test.id('m60_tl')),
+                  'M60: a Deputy names their Team Lead');
 reset role;
-select test.login('m59_tl'); set role authenticated;
-select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('m59_dep')),
-                  'M59: ... who still decides that time off');
+select test.login('m60_tl'); set role authenticated;
+select test.lives(format('select public.decide_absence((select id from public.absences where user_id = %L), true)', test.id('m60_dep')),
+                  'M60: ... who still decides that time off');
 reset role;
-select test.ok((select handed_roles = '[]'::jsonb from public.absences where user_id = test.id('m59_dep')),
+select test.ok((select handed_roles = '[]'::jsonb from public.absences where user_id = test.id('m60_dep')),
                'Y04: a Deputy''s time off hands no roles to their Team Lead');
 select test.ok(not has_function_privilege('authenticated', 'app.unit_capacity(uuid, date, uuid)', 'execute'),
                'Y02: signed-in users cannot ask any unit''s capacity directly');
-select test.login('m59_mem'); set role authenticated;
-select test.lives(format('select public.request_absence(app.london_today() + 30, app.london_today() + 31, %L)', test.id('m59_out')),
-                  'M59: a leader with no team of their own (Leadership team) may name any leader');
+select test.login('m60_mem'); set role authenticated;
+select test.lives(format('select public.request_absence(app.london_today() + 30, app.london_today() + 31, %L)', test.id('m60_out')),
+                  'M60: a leader with no team of their own (Leadership team) may name any leader');
 reset role;
 select test.login('abs_ph'); set role authenticated;
-select test.lives(format('select public.request_absence(app.london_today() + 120, app.london_today() + 121, %L)', test.id('m59_tl')),
-                  'M59: a Purpose Head names any leader (Leadership team)');
+select test.lives(format('select public.request_absence(app.london_today() + 120, app.london_today() + 121, %L)', test.id('m60_tl')),
+                  'M60: a Purpose Head names any leader (Leadership team)');
 reset role;
 select test.login('rp'); set role authenticated;
 select test.ok(app.can_decide_absence((select id from public.absences where user_id = test.id('abs_ph') and starts_on = app.london_today() + 120)),
-               'M59: ... decided by the Resident Pastor as before');
+               'M60: ... decided by the Resident Pastor as before');
 reset role;
 select test.login('');
 

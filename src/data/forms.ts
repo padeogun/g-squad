@@ -90,7 +90,7 @@ export const FORMS: FormDef[] = [
         required: true,
         min: 0,
         max: 500,
-        // Migration 59: seasons can replace this (and the target size) for some months.
+        // Migration 60: seasons can replace this (and the target size) for some months.
         hint: 'Used for spare capacity. For busier or quieter months, add a season under Team needs through the year',
         inList: true,
       },

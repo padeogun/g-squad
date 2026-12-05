@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Migration 59 (Paul, 5 Dec 2026): member, team and time-off rules.
+-- Migration 60 (Paul, 5 Dec 2026): member, team and time-off rules.
 --
 --   1. Bulk upload of members is the G-Squad Coordinator's alone (public.import_members).
 --      Team Leads and the Operations Lead still add members one at a time.
@@ -33,7 +33,7 @@ declare
   v_row int;
   v_id uuid;
 begin
-  -- Migration 59 (Paul, 5 Dec 2026): bulk upload is the G-Squad Coordinator's alone. Checked
+  -- Migration 60 (Paul, 5 Dec 2026): bulk upload is the G-Squad Coordinator's alone. Checked
   -- first, before any row is read, so nobody else learns anything about the rows they sent.
   -- (A proxy covering the Coordinator does not gain it: acting is for decisions only.)
   if not app.has_role('gsquad_coordinator') then
@@ -120,7 +120,7 @@ declare
   r public.people;
 begin
   r := jsonb_populate_record(null::public.people, coalesce(p_person, '{}'::jsonb));
-  -- Migration 59 (Paul, 5 Dec 2026): a member joining a team is added with their name, email
+  -- Migration 60 (Paul, 5 Dec 2026): a member joining a team is added with their name, email
   -- address and a phone number first; everything else can be added later. (The TECi route,
   -- with no team, is unchanged: name and stage, email optional, and no phones, which security
   -- review 13, S04 keeps off that route.)
@@ -208,12 +208,12 @@ create table public.unit_need_seasons (
   check (ends_month >= starts_month and ends_month < (starts_month + interval '12 months')::date),
   foreign key (church_id, unit_id) references public.units (church_id, id) on delete cascade,
   -- One season at a time for a team: overlapping seasons would leave the month's figure unclear.
-  -- SECURITY REVIEW 67 (Y03): church first, so a clash can never be with another church's team.
+  -- SECURITY REVIEW 68 (Y03): church first, so a clash can never be with another church's team.
   constraint unit_need_seasons_no_overlap exclude using gist (
     church_id with =, unit_id with =, daterange(starts_month, ends_month, '[]') with &&)
 );
 comment on table public.unit_need_seasons is
-  'Migration 59: months in which a team needs a different number of slots, or a different team size.';
+  'Migration 60: months in which a team needs a different number of slots, or a different team size.';
 create index unit_need_seasons_unit on public.unit_need_seasons (unit_id, starts_month);
 
 alter table public.unit_need_seasons enable row level security;
@@ -320,12 +320,12 @@ AS $function$
       and (p_exclude_project is null or pr.id <> p_exclude_project)
   )
   select round(coalesce((select sum(offer) from offers), 0)
-               -- Migration 59: the month's own need (a season's, when one covers this month).
+               -- Migration 60: the month's own need (a season's, when one covers this month).
                - app.unit_monthly_need(p_unit, p_month)
                - (select slots from demand), 1)
 $function$;
 
--- SECURITY REVIEW 67 (Y02): unit_capacity answered for any unit id, another church's included
+-- SECURITY REVIEW 68 (Y02): unit_capacity answered for any unit id, another church's included
 -- (built from members' holiday days and now seasons). Only definer functions call it
 -- (capacity_calendar, volunteer_shortfalls, app.project_shortfall), so callers lose EXECUTE.
 revoke all on function app.unit_capacity(uuid, date, uuid) from public, anon, authenticated;
@@ -357,7 +357,7 @@ begin
   select jsonb_build_object(
     'as_of', v_today,
     'headcount', (select count(*) from team),
-    -- Migration 59: this month's target (a season's, when one covers this month).
+    -- Migration 60: this month's target (a season's, when one covers this month).
     'target', app.unit_target_headcount(p_unit, v_today),
     'engagement', jsonb_build_object(
         'active',     (select count(*) from team where eng = 'active'),
@@ -457,7 +457,7 @@ begin
         select jsonb_agg(jsonb_build_object(
                  'unit_id', u.id, 'name', u.name, 'purpose', pu.name,
                  'headcount', (select count(*) from live where live.unit_id = u.id),
-                 'target', app.unit_target_headcount(u.id, v_today),   -- migration 59: this month's
+                 'target', app.unit_target_headcount(u.id, v_today),   -- migration 60: this month's
                  'active', (select count(*) from live join ppl on ppl.id = live.person_id
                             where live.unit_id = u.id and ppl.eng = 'active'),
                  'open_8_weeks', app.unit_open_slots(u.id, v_today, v_today + 56),
@@ -503,7 +503,7 @@ as $$
     or exists (select 1 from public.role_assignments ra
                 where ra.user_id = p_proxy and ra.is_active and ra.unit_id = any (p_units)
                   and ra.role in ('unit_lead','deputy_unit_lead'))
-    -- SECURITY REVIEW 67 (Y05): an active member of an active team only.
+    -- SECURITY REVIEW 68 (Y05): an active member of an active team only.
     or exists (select 1 from public.app_users u
                  join public.unit_memberships m on m.person_id = u.person_id and m.status = 'active'
                  join public.people pp on pp.id = u.person_id and pp.status = 'active' and pp.anonymised_at is null
@@ -552,7 +552,7 @@ begin
       then 'Choose a Purpose Head, the Operations Lead, the G-Squad Coordinator or the Pastoral Lead as proxy'
       else 'Choose a leader who holds a role as your proxy' end using errcode = '22023';
   end if;
-  -- Migration 59 (Paul, 5 Dec 2026): the proxy comes from the leader's own team. For a Team
+  -- Migration 60 (Paul, 5 Dec 2026): the proxy comes from the leader's own team. For a Team
   -- Lead or Deputy, someone who leads, deputises in or serves in a team they lead; for senior
   -- leaders and roles with no team, the Leadership team (any leader with a role, above).
   if not app.is_from_team(app.proxy_team_units(v_me), p_proxy) then
@@ -590,7 +590,7 @@ as $$
     exists (select 1 from public.role_assignments mine join public.role_assignments dep
               on dep.unit_id = mine.unit_id and dep.role = 'deputy_unit_lead' and dep.is_active
             where mine.user_id = (select auth.uid()) and mine.role = 'unit_lead' and mine.is_active and dep.user_id = u.id)
-    -- Migration 59: for a Deputy Team Lead, their own Team Lead is suggested first.
+    -- Migration 60: for a Deputy Team Lead, their own Team Lead is suggested first.
     or exists (select 1 from public.role_assignments mine join public.role_assignments tl
                  on tl.unit_id = mine.unit_id and tl.role = 'unit_lead' and tl.is_active
                where mine.user_id = (select auth.uid()) and mine.role = 'deputy_unit_lead' and mine.is_active
@@ -604,7 +604,7 @@ as $$
   where u.church_id = app.current_church_id() and u.is_active and u.id <> (select auth.uid())
     and exists (select 1 from public.role_assignments ra where ra.user_id = u.id and ra.is_active)
     and exists (select 1 from public.app_users me where me.id = (select auth.uid()) and me.is_active)
-    -- Migration 59: only people from the caller's own team (request_absence checks again).
+    -- Migration 60: only people from the caller's own team (request_absence checks again).
     and app.is_from_team(app.proxy_team_units((select auth.uid())), u.id)
   order by 3 desc, 2
 $$;
@@ -618,10 +618,10 @@ as $$
   -- rights do not decide time off. P10: not after it has ended.
   select coalesce((
     select a.user_id <> (select auth.uid())
-       -- Migration 59: a Deputy's proxy now comes from their own team, which is usually their
+       -- Migration 60: a Deputy's proxy now comes from their own team, which is usually their
        -- Team Lead, who also decides their time off. That one case is allowed: the Team Lead
        -- gains nothing by covering (a Deputy's decisions are a part of their own).
-       -- SECURITY REVIEW 67 (Y04): only the Deputy's own Team Lead, not any other decider.
+       -- SECURITY REVIEW 68 (Y04): only the Deputy's own Team Lead, not any other decider.
        and (a.proxy_user_id is distinct from (select auth.uid())
             or (a.approver_role = 'unit_lead' and exists (select 1 from unnest(a.approver_unit_ids) u where app.is_unit_lead_of(u))))
        and a.status = 'pending' and a.ends_on >= app.london_today() and (

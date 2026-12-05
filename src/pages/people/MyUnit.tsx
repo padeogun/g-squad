@@ -39,7 +39,7 @@ export function MyUnit() {
   const [chosen, setChosen] = useState<string>('');
   const unitId = chosen || myUnits[0] || '';
   const unit = byId(units.data).get(unitId);
-  // Migration 59: this month's target size (a season's, when one covers this month).
+  // Migration 60: this month's target size (a season's, when one covers this month).
   const seasons = useTeamSeasons();
   const target = unit ? needsFor(unit, seasons.data ?? [], londonToday()).target_headcount : null;
   // Only the Team Lead changes the team; the Deputy's view is read-only.

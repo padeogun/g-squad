@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// Admin > Team needs through the year (/admin/team-needs, migration 59, Paul 5 Dec 2026).
+// Admin > Team needs through the year (/admin/team-needs, migration 60, Paul 5 Dec 2026).
 //
 // Team slots and team size are not fixed all year. Each team keeps its usual figures (units
 // form), and a season replaces them for the months it covers. Every leader can read this page;

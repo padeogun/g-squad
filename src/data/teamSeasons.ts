@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// Team needs through the year (migration 59, Paul, 5 Dec 2026).
+// Team needs through the year (migration 60, Paul, 5 Dec 2026).
 //
 // A team keeps its usual "slots needed a month" and "target team size" on the unit. A SEASON
 // (whole months, at most a year, never overlapping another of the same team's) replaces them

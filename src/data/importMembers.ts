@@ -12,7 +12,7 @@
 export type Cell = string | number | boolean | Date | null | undefined;
 
 // The template's columns, in order. Aliases let a slightly different heading still match.
-// Migration 59 (Paul, 5 Dec 2026): a member is added with their name, email and a phone number
+// Migration 60 (Paul, 5 Dec 2026): a member is added with their name, email and a phone number
 // first (create_member checks too); everything else can be added later.
 export const COLUMNS = [
   { key: 'first_name', header: 'First name', required: true },
@@ -230,7 +230,7 @@ export function buildImport(rows: Cell[][], refs: Refs, ctx: Context) {
     if (others.length && !email) msgs.push('Put the main email in the Email column first');
     if (others.length) person.other_emails = others;
     const phones: string[] = [];
-    // Migration 59: at least one phone number. A phone given but refused below has its own message.
+    // Migration 60: at least one phone number. A phone given but refused below has its own message.
     if (!(['phone_1', 'phone_2', 'phone_3'] as const).some((k) => text(get(k)))) msgs.push('Phone number is missing');
     for (const k of ['phone_1', 'phone_2', 'phone_3'] as const) {
       const raw = get(k);

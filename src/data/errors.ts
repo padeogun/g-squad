@@ -25,7 +25,7 @@ export function friendlyError(err: unknown): string {
     return 'Someone already holds that role. Only one person can hold it at a time, so end their role first.';
   // 23505 = unique violation, e.g. two units with the same name.
   if (e.code === '23505') return 'That name is already in use. Choose a different one.';
-  // Migration 59: 23P01 = exclusion constraint; a team's seasons may not share a month.
+  // Migration 60: 23P01 = exclusion constraint; a team's seasons may not share a month.
   if (e.code === '23P01' && /unit_need_seasons_no_overlap/.test(msg))
     return 'That team already has a season in some of these months. Change or remove that season first.';
   // 23503 = foreign key: something still uses this record.

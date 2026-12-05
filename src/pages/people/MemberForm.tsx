@@ -7,7 +7,7 @@
 //   * the TECi stage is set by the TECi Coordinator (the database refuses others).
 // Saving a new member: one call to create_member, which adds the person, their unit
 // membership and any faith fields in a single transaction (all or nothing).
-// Migration 59 (Paul, 5 Dec 2026): a new member needs only their name, email, a phone number
+// Migration 60 (Paul, 5 Dec 2026): a new member needs only their name, email, a phone number
 // and the team they join. The other fields stay folded away ("Add more details now") and can
 // be filled in later from the member's record.
 // -------------------------------------------------------------------------------------
@@ -163,7 +163,7 @@ function checkPerson(v: Values, isNew: boolean): Record<string, string> {
   const e: Record<string, string> = {};
   if (!v.first_name.trim()) e.first_name = 'First name is required';
   if (!v.surname.trim()) e.surname = 'Surname is required';
-  // Migration 59: email and a phone number are needed to add a member (create_member checks too).
+  // Migration 60: email and a phone number are needed to add a member (create_member checks too).
   // Not forced on existing records: older ones may not have them yet.
   if (isNew && !v.email.trim()) e.email = 'Email is required';
   if (isNew && !v.phone1.trim()) e.phone1 = 'Phone is required';
@@ -264,7 +264,7 @@ function MemberFormInner({ person }: { person?: Person }) {
   const canSave = canEditRecord || canSetTeci || canEditFaith;
   const [roleId, setRoleId] = useState('');
   const [stageId, setStageId] = useState('');
-  // Migration 59: when adding, only the required fields show until the leader asks for more.
+  // Migration 60: when adding, only the required fields show until the leader asks for more.
   // An existing record always shows everything.
   const [moreDetails, setMoreDetails] = useState(false);
   const showAll = !!person || moreDetails;
@@ -387,7 +387,7 @@ function MemberFormInner({ person }: { person?: Person }) {
             <TextField id="m-surname" label="Surname" hint={hint('surname')} required maxLength={100} value={v.surname} onChange={(e) => set('surname', e.target.value)} />
             {/* Section divider: name group → contact details group. */}
             <div className="app-section-divider"><span>Contact details</span></div>
-            {/* Migration 59: main email and Phone 1 are required when adding a member. */}
+            {/* Migration 60: main email and Phone 1 are required when adding a member. */}
             <TextField id="m-email" label="Main email" hint={hint('email', person ? '(used for the newsletter)' : undefined)} type="email" required={!person} maxLength={254} value={v.email} onChange={(e) => set('email', e.target.value)} />
             {showAll && <TextField id="m-email2" label="Email 2" hint={hint('email2', '(optional)')} type="email" maxLength={254} value={v.email2} onChange={(e) => set('email2', e.target.value)} />}
             {showAll && <TextField id="m-email3" label="Email 3" hint={hint('email3', '(optional)')} type="email" maxLength={254} value={v.email3} onChange={(e) => set('email3', e.target.value)} />}

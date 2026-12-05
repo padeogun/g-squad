@@ -29,7 +29,7 @@ export function ReferenceForms() {
             </div>
           </Card>
         ))}
-        {/* Migration 59: seasons that change a team's slots and size for some months. */}
+        {/* Migration 60: seasons that change a team's slots and size for some months. */}
         <Card title="Team needs through the year">
           <p style={{ margin: 0 }}>
             Seasons when a team needs more or fewer slots a month, or a different team size, for example over Christmas.

@@ -1,6 +1,6 @@
 // -------------------------------------------------------------------------------------
 // Time off (/absences, migration 50). Every signed-in leader can:
-//   * book time off and name a proxy from their own team (migration 59: a Team Lead's Deputy,
+//   * book time off and name a proxy from their own team (migration 60: a Team Lead's Deputy,
 //     or a Deputy's Team Lead, is suggested first; senior leaders choose any leader);
 //   * see who is away: purpose / team, person, period, proxy and status (all leaders see all);
 //   * decide time off waiting for them, or for a leader they are covering;
@@ -197,7 +197,7 @@ function StatusChip({ a, today }: { a: AbsenceRow; today: string }) {
 }
 
 // Booking form: first day, last day and a proxy from the leader's own team (the database offers
-// only those, and checks again on booking; migration 59).
+// only those, and checks again on booking; migration 60).
 function BookTimeOff({ today }: { today: string }) {
   const proxies = useProxyOptions();
   const book = useRequestAbsence();
@@ -205,7 +205,7 @@ function BookTimeOff({ today }: { today: string }) {
   const [ends, setEnds] = useState('');
   const [proxy, setProxy] = useState('');
   const options = proxies.data ?? [];
-  // Default proxy: the Team Lead's deputy (Paul, 3 Dec 2026), or a Deputy's Team Lead (migration 59).
+  // Default proxy: the Team Lead's deputy (Paul, 3 Dec 2026), or a Deputy's Team Lead (migration 60).
   const chosen = proxy || options.find((o) => o.is_my_deputy)?.user_id || '';
 
   function submit(e: FormEvent) {
@@ -234,7 +234,7 @@ function BookTimeOff({ today }: { today: string }) {
             ]}
           />
         </div>
-        {/* Migration 59: a Team Lead or Deputy with nobody else from their team who signs in. */}
+        {/* Migration 60: a Team Lead or Deputy with nobody else from their team who signs in. */}
         {proxies.isSuccess && options.length === 0 && (
           <Notice tone="warn" title="No one from your team can cover yet">
             Your proxy must come from your own team: your Deputy or Team Lead, or a team member who signs in as a leader.

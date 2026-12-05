@@ -28,7 +28,7 @@ export function Members() {
   const [query, setQuery] = useState('');
   // Team Leads, the Operations Lead and the G-Squad Coordinator add members one at a time
   // (people_insert policy, migration 23). Uploading a spreadsheet is the G-Squad Coordinator's
-  // alone (migration 59; public.import_members refuses everyone else).
+  // alone (migration 60; public.import_members refuses everyone else).
   const canAdd = hasRole(me.data, 'unit_lead', 'operations_lead', 'gsquad_coordinator');
   const canUpload = hasRole(me.data, 'gsquad_coordinator');
 

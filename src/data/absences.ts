@@ -90,7 +90,7 @@ export const useActingFor = () =>
     },
   });
 
-// Leaders who may be named as proxy: only the caller's own team (migration 59); the suggested
+// Leaders who may be named as proxy: only the caller's own team (migration 60); the suggested
 // one (a Team Lead's Deputy, a Deputy's Team Lead) comes first, flagged is_my_deputy.
 export const useProxyOptions = () =>
   useQuery({

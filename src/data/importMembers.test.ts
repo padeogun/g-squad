@@ -16,7 +16,7 @@ const refs: Refs = {
   teciStages: [{ id: 't1', stage_no: 1, name: 'Foundations' }],
 };
 const coordinator: Context = { allowedUnitIds: null, canRecordFaith: () => true, canSetTeci: true };
-// Migration 59: Email and Phone 1 are required columns (and values).
+// Migration 60: Email and Phone 1 are required columns (and values).
 const head = ['First name', 'Surname', 'Email', 'Birthday', 'Unit', 'Team role', 'Water baptism', 'Water baptism date', 'TECi stage', 'Phone 1'];
 
 describe('cell readers', () => {
@@ -136,7 +136,7 @@ describe('phones and extra emails (migration 25)', () => {
   it('refuses a bad phone number, and an extra email without the main one', () => {
     const res = buildImport([h, ['Ada', 'Obi', '', 'ada@example.org', 'call me', '', 'Production']], refs, coordinator);
     expect(res.problems[0].messages.join(' ')).toMatch(/main email.*|"call me" is not a phone number/);
-    // Migration 59: the missing main email is named too; the refused phone is not called missing.
+    // Migration 60: the missing main email is named too; the refused phone is not called missing.
     expect(res.problems[0].messages).toHaveLength(3);
     expect(res.problems[0].messages).toContain('Email is missing');
   });
@@ -149,7 +149,7 @@ describe('phone numbers stored as numbers by Excel', () => {
   });
 });
 
-describe('name, email and phone first (migration 59)', () => {
+describe('name, email and phone first (migration 60)', () => {
   it('needs an email and a phone number on every row', () => {
     const res = buildImport([head, ['Ada', 'Obi', '', '', 'Production', '', '', '', '', '']], refs, coordinator);
     expect(res.problems[0].messages).toEqual(['Email is missing', 'Phone number is missing']);
