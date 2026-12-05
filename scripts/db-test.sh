@@ -398,6 +398,31 @@ expect "other people's serving kept" "$(sq "select count(*) from public.assignme
 srun "$work/load.sql"   # and it loads again after removal
 expect "people reloaded" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 30
 expect "a tester's rewritten team note kept on reload" "$(sq "select count(*) from public.unit_focus_reflections where went_well = 'A tester rewrote this'")" 1
+# 5 Dec 2026: a Sunday has one grid, and a tester's own Sunday (next Sunday, and six weeks ago)
+# stopped the whole load on the test site. The load now skips Sundays that already have a grid.
+srun "$work/remove.sql"
+sq "
+  insert into public.projects (church_id, owner_user_id, name, description, level, is_sunday_service, status, starts_at, ends_at)
+  select church_id, id, 'Typed-in Sunday ' || d, 'A tester Sunday', 'church', true, 'draft',
+         (d + time '10:00') at time zone 'Europe/London', (d + time '12:00') at time zone 'Europe/London'
+  from public.app_users, (select current_date + (7 - extract(isodow from current_date)::int) + w as d from (values (0), (-42)) v(w)) x
+  where id = '00000000-0000-0000-0000-00000000aa01';
+  insert into public.service_grids (church_id, project_id, service_date)
+  select church_id, id, (starts_at at time zone 'Europe/London')::date from public.projects where name like 'Typed-in Sunday %';" > /dev/null
+srun "$work/load.sql"
+expect "load skips Sundays a tester already started" "$(sq "select (select count(*) from public.people where email like '%@g-squad.example')
+  || ',' || (select count(*) from public.service_grids g join public.projects p on p.id = g.project_id where p.description = 'Sample data' and g.is_sunday)
+  || ',' || (select count(*) from public.service_grids g join public.projects p on p.id = g.project_id where p.name like 'Typed-in Sunday %')
+  || ',' || (select count(*) from public.service_attendance a join public.service_grids g on g.service_date = a.service_date and g.is_sunday
+             join public.projects p on p.id = g.project_id where p.name like 'Typed-in Sunday %')")" "30,12,2,0"
+# SECURITY REVIEW 66 (V02): nothing of the sample lands on a tester's Sunday, and nobody passes
+# their monthly hours when Sundays are skipped.
+expect "tester Sundays untouched, hours kept" "$(sq "select (select count(*) from public.service_segments s join public.service_grids g on g.id = s.grid_id
+             join public.projects p on p.id = g.project_id where p.name like 'Typed-in Sunday %')
+  + (select count(*) from public.assignments a join public.projects p on p.id = a.project_id where p.name like 'Typed-in Sunday %')
+  + (select count(*) from (select sum(a.hours) h, min(coalesce(least(p.available_hours_month, 9), 9)) lim
+       from public.assignments a join public.people p on p.id = a.person_id where a.status in ('planned', 'served')
+       group by a.person_id, date_trunc('month', a.serve_date)) x where h > lim)")" 0
 # K03: once sending to members is on, loading is refused.
 sq "update public.church_settings set newsletter_live = true" > /dev/null
 if psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/load.sql" > /dev/null 2>&1; then

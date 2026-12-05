@@ -75,6 +75,8 @@ declare
   v_unit_ids uuid[] := '{}';
   v_people uuid[] := '{}';
   v_sundays date[] := '{}';
+  v_coming date[];   -- the four sample Sundays ahead (5 Dec 2026: only Sundays with no grid yet)
+  v_past date[];     -- the eight sample Sundays past, newest first (likewise)
 begin
   if v_church is null then
     raise exception 'Run supabase/seed.sql first: the church is missing';
@@ -159,31 +161,48 @@ begin
     on conflict do nothing;
   end loop;
 
-  -- 4. Sunday services: the next four Sundays, each with a short draft grid.
+  -- 4. Sunday services: the next four free Sundays (no grid yet), each with a short draft grid.
   v_sunday := current_date + (7 - extract(isodow from current_date)::int);
   if v_sunday = current_date then v_sunday := v_sunday + 7; end if;
+  -- 5 Dec 2026: a Sunday can have only one grid, and testers had already started Sundays of
+  -- their own on the test site (6 Dec, 25 Oct), which stopped the whole load. Sample Sundays
+  -- are now the nearest ones with no grid yet, ahead and behind; testers' Sundays are left alone.
+  select array_agg(d order by d) into v_coming
+  from (select v_sunday + 7 * k as d from generate_series(0, 51) k
+        where not exists (select 1 from public.service_grids g
+                          where g.church_id = v_church and g.is_sunday and g.service_date = v_sunday + 7 * k)
+        order by k limit 4) x;
+  select array_agg(d order by d desc) into v_past
+  from (select v_sunday - 7 * k as d from generate_series(1, 52) k
+        where not exists (select 1 from public.service_grids g
+                          where g.church_id = v_church and g.is_sunday and g.service_date = v_sunday - 7 * k)
+        order by k limit 8) x;
+  -- SECURITY REVIEW 66 (V01): a clear stop if testers have taken nearly every Sunday.
+  if coalesce(array_length(v_coming, 1), 0) < 4 or coalesce(array_length(v_past, 1), 0) < 8 then
+    raise exception 'Too few Sundays without a grid of their own (4 ahead and 8 behind are needed): sample data is not loaded';
+  end if;
   for i in 0 .. 3 loop
     insert into public.projects (church_id, owner_user_id, name, description, level, is_sunday_service, status, starts_at, ends_at)
-    values (v_church, v_owner, 'Sunday service ' || to_char(v_sunday + i * 7, 'FMDD Mon YYYY'), 'Sample data',
+    values (v_church, v_owner, 'Sunday service ' || to_char(v_coming[i + 1], 'FMDD Mon YYYY'), 'Sample data',
             'church', true, 'approved',
-            ((v_sunday + i * 7) + time '10:00') at time zone 'Europe/London',
-            ((v_sunday + i * 7) + time '12:40') at time zone 'Europe/London')
+            (v_coming[i + 1] + time '10:00') at time zone 'Europe/London',
+            (v_coming[i + 1] + time '12:40') at time zone 'Europe/London')
     returning id into v_project;
     insert into public.service_grids (church_id, project_id, service_date, theme)
-    values (v_church, v_project, v_sunday + i * 7, case i when 0 then 'BUILD: Ministers, not just volunteers' end)
+    values (v_church, v_project, v_coming[i + 1], case i when 0 then 'BUILD: Ministers, not just volunteers' end)
     returning id into v_grid;
     insert into public.service_segments (church_id, grid_id, position, title, starts_at, duration_minutes, led_by_unit_id, led_by_text)
     values (v_church, v_grid, 1, 'Praise and worship', '10:00', 30, v_unit_ids[3], null),
            (v_church, v_grid, 2, 'Welcome and notices', '10:30', 10, v_unit_ids[5], null),
            (v_church, v_grid, 3, 'The Word', '10:40', 60, null, 'Resident Pastor'),
            (v_church, v_grid, 4, 'Response and prayer', '11:40', 20, v_unit_ids[4], null);
-    v_sundays := v_sundays || (v_sunday + i * 7);
+    v_sundays := v_sundays || v_coming[i + 1];
 
     -- Serving on this Sunday: an uneven spread on purpose, so Fair share has a story to tell.
     -- People 1, 6, 11 (Team Leaders) serve three of the four Sundays (the busiest fifth);
     -- most others serve once; a few are not asked at all.
     insert into public.assignments (church_id, project_id, person_id, unit_id, church_role_id, serve_date)
-    select v_church, v_project, m.person_id, m.unit_id, m.church_role_id, v_sunday + i * 7
+    select v_church, v_project, m.person_id, m.unit_id, m.church_role_id, v_coming[i + 1]
     from public.unit_memberships m
     join unnest(v_people) with ordinality p(id, n) on p.id = m.person_id
     where m.status = 'active' and m.unit_id = v_unit_ids[1 + ((p.n::int - 1) / 5)]
@@ -357,13 +376,13 @@ begin
   --     Checked for any start date: no one passes their monthly hours in any calendar month.
   for i in 1 .. 8 loop
     insert into public.projects (church_id, owner_user_id, name, description, level, is_sunday_service, status, starts_at, ends_at)
-    values (v_church, v_owner, 'Sunday service ' || to_char(v_sunday - i * 7, 'FMDD Mon YYYY'), 'Sample data',
+    values (v_church, v_owner, 'Sunday service ' || to_char(v_past[i], 'FMDD Mon YYYY'), 'Sample data',
             'church', true, 'approved',
-            ((v_sunday - i * 7) + time '10:00') at time zone 'Europe/London',
-            ((v_sunday - i * 7) + time '12:40') at time zone 'Europe/London')
+            (v_past[i] + time '10:00') at time zone 'Europe/London',
+            (v_past[i] + time '12:40') at time zone 'Europe/London')
     returning id into v_project;
     insert into public.service_grids (church_id, project_id, service_date, theme)
-    values (v_church, v_project, v_sunday - i * 7, 'BUILD (sample week ' || i || ')')
+    values (v_church, v_project, v_past[i], 'BUILD (sample week ' || i || ')')
     returning id into v_grid;
     insert into public.service_segments (church_id, grid_id, position, title, starts_at, duration_minutes, led_by_unit_id, led_by_text)
     values (v_church, v_grid, 1, 'Praise and worship', '10:00', 30, v_unit_ids[3], null),
@@ -374,14 +393,14 @@ begin
     -- grid withdraws the approval (the database's own rule), which left these past Sundays
     -- waiting for the Resident Pastor.
     update public.service_grids set status = 'approved',
-           finalised_at = ((v_sunday - i * 7 - 3) + time '18:00') at time zone 'Europe/London',
-           approved_at = ((v_sunday - i * 7 - 2) + time '18:00') at time zone 'Europe/London'
+           finalised_at = ((v_past[i] - 3) + time '18:00') at time zone 'Europe/London',
+           approved_at = ((v_past[i] - 2) + time '18:00') at time zone 'Europe/London'
      where id = v_grid;
     insert into public.assignments (church_id, project_id, person_id, unit_id, church_role_id, serve_date, status)
     select v_church, v_project, m.person_id, m.unit_id,
            (select c.id from public.church_roles c where c.unit_id = m.unit_id and c.description = 'Sample data'
              order by c.name limit 1 offset ((p.n::int - 1) % 2)),
-           v_sunday - i * 7,
+           v_past[i],
            -- One no-show, so that status has an example.
            case when p.n = 9 and i = 5 then 'no_show' else 'served' end::public.assignment_status
     from public.unit_memberships m
@@ -873,7 +892,7 @@ begin
     insert into public.service_attendance (church_id, service_date, section, males, females, infants, cars,
                                            male_teachers, female_teachers, youtube_viewers, instagram_viewers,
                                            other_channel, other_viewers)
-    select v_church, v_sunday - w * 7, s.section::public.service_section,
+    select v_church, v_past[w], s.section::public.service_section,
            case when s.section in ('service_experience') then 38 + w * 2
                 when s.section in ('junior_church', 'teenz_nation') then 6 + w % 3
                 when s.section = 'assimilation' then 2 + w % 3
@@ -905,7 +924,7 @@ begin
   -- Actual start and end of each past sample Sunday (migration 57), a few minutes either way.
   with made as (
     insert into public.service_timings (church_id, service_date, actual_start, actual_end)
-    select v_church, v_sunday - w * 7, time '10:00' + make_interval(mins => (w * 3) % 11),
+    select v_church, v_past[w], time '10:00' + make_interval(mins => (w * 3) % 11),
            time '12:30' + make_interval(mins => (w * 7) % 25)
     from generate_series(1, 8) w
     on conflict (church_id, service_date) do nothing

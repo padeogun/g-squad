@@ -2281,3 +2281,18 @@ Nothing above Info. No database change.
 | W09 | Info | Made-up feedback, KYC invitations and newsletter helpers are recorded under the projects' owner's real account. | Accept or label. | Accepted, as for sample projects; the audit rows name this file as the source. | — |
 
 **Checks:** `npm run db:test`: 1731 of 1731, and the sample data load/remove check passes with the new cases.
+
+## Security review 66 — Sample Sundays skip dates that already have a grid (5 Dec 2026)
+
+**Date:** 5 Dec 2026. **Scope:** `supabase/sample-data.sql` (sample Sundays chosen from dates with no Sunday grid), `scripts/db-test.sh`. **Why:** the Sample data workflow failed on the test site: a tester's own Sunday (6 Dec) already had a grid, and one grid per Sunday is enforced. **Reviewer:** independent AI review agent; 10 patterns of tester Sundays probed on a throwaway local database. No source file changed by the reviewer.
+
+**Checked and found sound:** sample grids go only on Sundays with no grid; testers' Sundays get no sample segments, serving, figures or times; removal still finds only sample projects and audit-tracked rows; the remaining date arithmetic places events and weekday grids only; skipping Sundays only spreads serving out, so nobody passes their monthly hours.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| V01 | Low | With fewer than 4 free Sundays ahead or 8 behind (within a year), the load stopped with an unclear error (nothing written). | Stop with a clear message. | Fixed. | `sample-data.sql` |
+| V02 | Low | The new check did not re-test monthly hours or that a tester's Sunday stays untouched after a load that skipped Sundays. | Add both. | Fixed. 1 check. | `db-test.sh` |
+| V03 | Info | With many past Sundays taken, sample serving can fall before a sample member joined (less believable only). | Optional. | Accepted. | — |
+| V04 | Info | A heading still said "the next four Sundays". | Reword. | Fixed. | `sample-data.sql` |
+
+**Checks:** `npm run db:test`: 1731 of 1731, and the sample data check passes, including loading around a tester's Sundays.
