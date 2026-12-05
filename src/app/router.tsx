@@ -47,6 +47,8 @@ import { BackupRestore } from '../pages/admin/BackupRestore';
 import { KycInvite } from '../pages/teci/KycInvite';
 import { Absences } from '../pages/people/Absences';
 import { Feedback } from '../pages/admin/Feedback';
+// Migration 59: sample data and go-live reset (G-Squad Coordinator).
+import { DataControls } from '../pages/admin/DataControls';
 
 export const router = createBrowserRouter([
   { path: '/sign-in', element: <SignIn /> },
@@ -105,6 +107,7 @@ export const router = createBrowserRouter([
           { path: '/attention', element: <Attention /> },
           // Migration 46: in-app feedback review (Ops Lead / Coordinator).
           { path: '/admin/feedback', element: <Feedback /> },
+          { path: '/admin/data', element: <DataControls /> },
           ...PLACEHOLDER_ITEMS.map((i) => ({
             path: i.path,
             element: <ComingSoon title={i.label} slice={i.slice} />,

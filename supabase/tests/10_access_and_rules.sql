@@ -7507,6 +7507,37 @@ select test.ok(not exists (select 1 from z03 where before is distinct from app.u
 select app.sync_leadership_team(test.id('churchA'));
 drop table z03;
 
+-- ---------- migration 59: sample data and go-live reset (SECURITY REVIEW 67 X07) -------------
+-- The actions run only with the service key (through the data-controls Edge Function); no
+-- signed-in leader or anonymous caller may execute them, and the live date is the system's.
+reset role;
+select test.login('');
+select test.ok(not has_function_privilege('authenticated', 'public.run_data_action(uuid, text, text)', 'execute')
+               and not has_function_privilege('anon', 'public.run_data_action(uuid, text, text)', 'execute')
+               and has_function_privilege('service_role', 'public.run_data_action(uuid, text, text)', 'execute'),
+               'M59: only the service key runs the data actions');
+select test.ok(not has_function_privilege('authenticated', 'app.go_live_reset(uuid, uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.sample_data_load(uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.sample_data_remove(uuid, boolean, jsonb, uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.data_controls_lock(uuid)', 'execute'),
+               'M59: leaders cannot run the load, removal or reset functions');
+select test.ok(not has_function_privilege('anon', 'public.data_controls_status()', 'execute'),
+               'M59: the status is not open to anonymous callers');
+select test.login('ops'); set role authenticated;
+select test.throws($q$ select * from public.data_controls_status() $q$, 'M59: only the Coordinator sees the status');
+select test.throws($q$ update public.church_settings set went_live_at = now() where church_id = test.id('churchA') and not exists (select 1 where false) returning 1 $q$,
+                   'M59: a leader cannot mark the church live (or the row is out of reach)');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok((select went_live_at is null from public.data_controls_status()), 'M59: the Coordinator sees the status (not live)');
+reset role;
+select test.login('');
+-- Even the system cannot run the action as someone who is not the Coordinator.
+set role service_role;
+select test.throws($q$ select public.run_data_action(test.id('ops'), 'load_sample', 'LOAD SAMPLE DATA') $q$,
+                   'M59: the data actions refuse anyone but the Coordinator');
+reset role;
+
 -- ---------- Migration 60: member, team and time-off rules (Paul, 5 Dec 2026) -------------
 -- 4. Adding a member to a team needs a name, email and phone; nothing else.
 select test.login('ul_a'); set role authenticated;

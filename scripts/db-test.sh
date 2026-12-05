@@ -423,15 +423,117 @@ expect "tester Sundays untouched, hours kept" "$(sq "select (select count(*) fro
   + (select count(*) from (select sum(a.hours) h, min(coalesce(least(p.available_hours_month, 9), 9)) lim
        from public.assignments a join public.people p on p.id = a.person_id where a.status in ('planned', 'served')
        group by a.person_id, date_trunc('month', a.serve_date)) x where h > lim)")" 0
+# Migration 59 (5 Dec 2026): the in-app buttons. The data-controls Edge Function calls
+# public.run_data_action with the service key, naming the signed-in caller; these checks call
+# it the same way (role service_role, no user), and also try it as a signed-in leader.
+coord=$(sq "select user_id from public.role_assignments where role = 'gsquad_coordinator' and is_active limit 1")
+other=$(sq "select u.id from public.app_users u where u.id <> '$coord' order by u.id limit 1")
+[[ -n "$coord" && -n "$other" ]] || problems+=("data controls: no Coordinator or second leader to test with")
+# As the Edge Function: role service_role, no signed-in user. Prints the result or the error.
+svc() { psql "$SAMPLE_URL" -At -c "set role service_role; select public.run_data_action('$1', '$2', '$3')" 2>&1; }
+# As a signed-in leader calling the API directly.
+as_user() { psql "$SAMPLE_URL" -At -c "set role authenticated; select set_config('request.jwt.claims', '{\"sub\":\"$1\",\"role\":\"authenticated\"}', false); $2" 2>&1; }
+active_roles() { sq "select count(*) from public.role_assignments where is_active"; }
+case "$(as_user "$coord" "select public.run_data_action('$coord', 'remove_sample', 'REMOVE SAMPLE DATA')")" in
+  *"permission denied"*) ;; *) problems+=("data controls: a signed-in leader could call run_data_action directly") ;;
+esac
+case "$(as_user "$other" "select sample_people from public.data_controls_status()")" in
+  *"Only the G-Squad Coordinator"*) ;; *) problems+=("data controls: status shown to someone who is not the Coordinator") ;;
+esac
+expect "status for the Coordinator" "$(as_user "$coord" "select sample_people || ',' || coalesce(went_live_at::text, 'not live') from public.data_controls_status()" | tail -1)" "30,not live"
+case "$(svc "$other" remove_sample 'REMOVE SAMPLE DATA')" in
+  *"Only the G-Squad Coordinator"*) ;; *) problems+=("data controls: someone who is not the Coordinator removed sample data") ;;
+esac
+case "$(svc "$coord" remove_sample 'remove it')" in
+  *"Type REMOVE SAMPLE DATA"*) ;; *) problems+=("data controls: removed without the typed phrase") ;;
+esac
+case "$(svc "$coord" drop_everything 'x')" in
+  *"Unknown action"*) ;; *) problems+=("data controls: an unknown action was not refused") ;;
+esac
+roles_before=$(active_roles)
+svc "$coord" remove_sample ' remove sample data ' > /dev/null
+expect "button removes the sample" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
+expect "button leaves every role alone" "$(active_roles)" "$roles_before"
+expect "button removal audited with who pressed it" "$(sq "select count(*) from public.audit_log where action = 'data_control_remove_sample' and actor_id = '$coord'")" 1
+svc "$coord" load_sample 'LOAD SAMPLE DATA' > /dev/null
+expect "button loads the sample" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 30
+svc "$coord" load_sample 'LOAD SAMPLE DATA' > /dev/null   # a second press changes nothing
+expect "second press loads nothing more" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 30
 # K03: once sending to members is on, loading is refused.
 sq "update public.church_settings set newsletter_live = true" > /dev/null
 if psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/load.sql" > /dev/null 2>&1; then
   problems+=("loading into a live church was not refused")
 fi
+# Migration 59: the go-live reset. A leader linked to a member record keeps it and their team
+# place; every other member and everything recorded goes; set-up and roles stay; the church
+# is marked live for good, and sample data is refused from then on, whoever asks.
+sq "update public.app_users set person_id = (select id from public.people where email = 'kept@example.org') where id = '$coord'" > /dev/null
+sq "insert into public.unit_memberships (church_id, unit_id, person_id)
+    select p.church_id, (select id from public.units where name = 'Missions'), p.id from public.people p where p.email = 'kept@example.org'
+    on conflict do nothing" > /dev/null
+setup_sig() { sq "select (select count(*) from public.units) || ',' || (select count(*) from public.purposes)
+  || ',' || (select count(*) from public.church_roles where description not like 'Sample data%')
+  || ',' || (select count(*) from public.app_users)
+  || ',' || (select count(*) from public.service_report_sections) || ',' || (select count(*) from public.teci_stages)"; }
+setup_before=$(setup_sig)
+# SECURITY REVIEW 67 (X02): roles a test load gave are taken back, except the Coordinator's own.
+roles_kept=$(sq "select count(*) from public.role_assignments ra where ra.is_active and (ra.user_id = '$coord'
+  or not exists (select 1 from public.audit_log l where l.action = 'sample_data_grant' and l.record_id = ra.id))")
+# SECURITY REVIEW 67 (X06): a tester's sent Greatness Brief (its items are guarded) does not stop the reset.
+sq "insert into public.newsletter_issues (church_id, project_id, issue_month) select church_id, id, date '2026-01-01' from public.projects where name = 'Typed-in event';
+    insert into public.newsletter_items (church_id, issue_id, kind, body)
+    select church_id, id, (enum_range(null::public.newsletter_item_kind))[1], 'A tester item' from public.newsletter_issues where issue_month = date '2026-01-01';
+    update public.newsletter_issues set status = 'approved' where issue_month = date '2026-01-01';
+    update public.newsletter_issues set status = 'sent', sent_at = now() where issue_month = date '2026-01-01';
+    update public.kyc_settings set test_phones = array['07700900123']" > /dev/null
+# SECURITY REVIEW 67 (X01): never while sending to members is on (set by the K03 check above).
+case "$(svc "$coord" go_live_reset 'RESET ALL DATA FOR GO-LIVE')" in
+  *"Sending to members is switched on"*) ;; *) problems+=("go-live: reset ran while sending to members was on") ;;
+esac
+sq "update public.church_settings set newsletter_live = false" > /dev/null
+case "$(as_user "$coord" "update public.church_settings set went_live_at = now() returning 1")" in
+  *"Only the go-live reset"*|*"permission denied"*|"") ;; *) problems+=("go-live: a leader marked the church live by hand") ;;
+esac
+case "$(svc "$coord" go_live_reset 'RESET')" in
+  *"Type RESET ALL DATA FOR GO-LIVE"*) ;; *) problems+=("go-live: reset without the typed phrase") ;;
+esac
+case "$(svc "$other" go_live_reset 'RESET ALL DATA FOR GO-LIVE')" in
+  *"Only the G-Squad Coordinator"*) ;; *) problems+=("go-live: reset by someone who is not the Coordinator") ;;
+esac
+svc "$coord" go_live_reset 'RESET ALL DATA FOR GO-LIVE' > /dev/null
+expect "go-live: only leaders' own records left" "$(sq "select string_agg(email, ',') from public.people")" "kept@example.org"
+expect "go-live: the leader keeps their team place" "$(sq "select count(*) from public.unit_memberships m join public.units u on u.id = m.unit_id where u.name = 'Missions'")" 1
+expect "go-live: set-up and sign-ins kept" "$(setup_sig)" "$setup_before"
+expect "go-live: leaders' roles kept, test-load roles taken back" "$(active_roles)" "$roles_kept"
+expect "go-live: the Coordinator keeps their role" "$(sq "select count(*) from public.role_assignments where user_id = '$coord' and role = 'gsquad_coordinator' and is_active")" 1
+expect "go-live: testers' phones cleared" "$(sq "select coalesce(sum(cardinality(test_phones)), 0) from public.kyc_settings")" 0
+expect "go-live: everything recorded is gone" "$(sq "select (select count(*) from public.projects) + (select count(*) from public.service_grids)
+  + (select count(*) from public.assignments) + (select count(*) from public.one_to_ones) + (select count(*) from public.pastoral_notes)
+  + (select count(*) from public.person_faith) + (select count(*) from public.service_attendance) + (select count(*) from public.service_timings)
+  + (select count(*) from public.goals) + (select count(*) from public.newsletter_issues) + (select count(*) from public.app_feedback)
+  + (select count(*) from public.unit_focus_reflections) + (select count(*) from public.kyc_invitations) + (select count(*) from public.absences)
+  + (select count(*) from public.leader_notices) + (select count(*) from public.deletion_requests)")" 0
+expect "go-live: marked live and audited" "$(sq "select (select count(*) from public.church_settings where went_live_at is not null)
+  || ',' || (select count(*) from public.audit_log where action = 'data_control_go_live_reset' and actor_id = '$coord')")" "1,1"
+case "$(svc "$coord" load_sample 'LOAD SAMPLE DATA')" in
+  *"gone live"*) ;; *) problems+=("go-live: the button loaded sample data after go-live") ;;
+esac
+case "$(svc "$coord" go_live_reset 'RESET ALL DATA FOR GO-LIVE')" in
+  *"gone live"*) ;; *) problems+=("go-live: the reset ran a second time") ;;
+esac
+case "$(psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/load.sql" 2>&1)" in
+  *"gone live"*) ;; *) problems+=("go-live: the workflow's load was not refused after go-live") ;;
+esac
+case "$(psql "$SAMPLE_URL" -v ON_ERROR_STOP=1 -q -f "$work/remove.sql" 2>&1)" in
+  *"gone live"*) ;; *) problems+=("go-live: the workflow's removal was not refused after go-live") ;;
+esac
+case "$(psql "$SAMPLE_URL" -At -c "update public.church_settings set went_live_at = null" 2>&1)" in
+  *"cannot be changed"*) ;; *) problems+=("go-live: the live date could be cleared") ;;
+esac
 rm -rf "$work"
 psql "$ADMIN_URL" -q -c "drop database if exists ${SAMPLE_DB}"
 if (( ${#problems[@]} )); then
   printf 'Sample data check failed: %s\n' "${problems[@]}" >&2
   exit 1
 fi
-echo "Sample data loads, gives the roles asked for, removes cleanly and takes the roles back"
+echo "Sample data loads, gives the roles asked for, removes cleanly and takes the roles back; the in-app buttons and the go-live reset work"

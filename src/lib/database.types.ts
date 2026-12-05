@@ -260,14 +260,14 @@ isOneToOne: false
                   ]
                 },"church_settings": {
                   Row: {
-                    "active_min_serves": number,"active_window_weeks": number,"church_id": string,"committees_max": number,"grid_finalise_dow": number,"hours_per_slot": number,"inactive_after_weeks": number,"input_reminder_days": number,"labels": NonNullable<Json>,"lead_time_large_weeks": number,"lead_time_medium_weeks": number,"lead_time_small_weeks": number,"leader_roles_max": number,"monthly_report_due_day": number,"new_volunteer_days": number,"newsletter_live": boolean,"newsletter_send_hour": number,"newsletter_test_recipients": (string)[],"newsletter_update_due_day": number,"one_to_one_reminder_days": number,"projects_before_approval": number,"purpose_heads_read_pastoral": boolean,"recognition_retention_months": number,"retention_months": number,"serving_limit_per_month": number,"sundays_off_per_month": number,"unfilled_reminder_weeks": (number)[],"units_before_approval": number,"updated_at": string
+                    "active_min_serves": number,"active_window_weeks": number,"church_id": string,"committees_max": number,"grid_finalise_dow": number,"hours_per_slot": number,"inactive_after_weeks": number,"input_reminder_days": number,"labels": NonNullable<Json>,"lead_time_large_weeks": number,"lead_time_medium_weeks": number,"lead_time_small_weeks": number,"leader_roles_max": number,"monthly_report_due_day": number,"new_volunteer_days": number,"newsletter_live": boolean,"newsletter_send_hour": number,"newsletter_test_recipients": (string)[],"newsletter_update_due_day": number,"one_to_one_reminder_days": number,"projects_before_approval": number,"purpose_heads_read_pastoral": boolean,"recognition_retention_months": number,"retention_months": number,"serving_limit_per_month": number,"sundays_off_per_month": number,"unfilled_reminder_weeks": (number)[],"units_before_approval": number,"updated_at": string,"went_live_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id": string,"committees_max"?: number,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string
+                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id": string,"committees_max"?: number,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string,"went_live_at"?: string | null
                   }
                   Update: {
-                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id"?: string,"committees_max"?: number,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string
+                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id"?: string,"committees_max"?: number,"grid_finalise_dow"?: number,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string,"went_live_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -2467,6 +2467,11 @@ isOneToOne: false
 "create_sunday_service":
 { Args: { "p_date": string,"p_ends"?: string,"p_site"?: string,"p_starts"?: string,"p_theme"?: string }; Returns: string
                            },
+"data_controls_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "other_people": number,"sample_people": number,"sample_projects": number,"went_live_at": string
+            }[]
+                           },
 "decide_absence":
 { Args: { "p_approve": boolean,"p_id": string }; Returns: undefined
                            },
@@ -2716,6 +2721,9 @@ isOneToOne: false
 { Args: { "p_date": string,"p_unit": string }; Returns: {
               "church_role_id": string,"first_name": string,"hours_limit": number,"hours_used": number,"on_holiday": boolean,"person_id": string,"serving_that_day": boolean,"slot_limit": number,"slots_used": number,"sundays_allowed": number,"sundays_served": number,"surname": string
             }[]
+                           },
+"run_data_action":
+{ Args: { "p_action": string,"p_actor": string,"p_phrase": string }; Returns: Json
                            },
 "run_of_show_rights":
 { Args: { "p_grid": string }; Returns: {

@@ -460,3 +460,10 @@ verify_jwt = true
 [functions.leader-account]
 enabled = true
 verify_jwt = true
+
+# Migration 59 (5 Dec 2026): the G-Squad Coordinator's sample data and go-live reset buttons.
+# Checks the caller's sign-in, then asks the database (which checks the role and the typed
+# phrase) with the service key.
+[functions.data-controls]
+enabled = true
+verify_jwt = true
