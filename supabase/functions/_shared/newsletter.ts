@@ -49,6 +49,16 @@ export interface Item {
   body: string;
   names_a_person?: boolean;
   agreement_ticked?: boolean;
+  // Migration 61: an editors' card (a notice) may carry one https button.
+  link_label?: string | null;
+  link_url?: string | null;
+}
+// Migration 61: this month's one ask, shown high up on navy.
+export interface Ask {
+  title: string;
+  body: string | null;
+  label: string | null;
+  url: string | null;
 }
 export interface IssueContent {
   issue_id?: string;
@@ -65,6 +75,61 @@ export interface IssueContent {
   team_updates: TeamUpdate[];
   recognitions: Recognition[];
   items: Item[];
+  // Migration 61: inbox preview text, the one ask, and the editors' card order (null: standard).
+  preheader?: string | null;
+  ask?: Ask | null;
+  layout?: string[] | null;
+  // Migration 62: "You choose next month" (two or three options).
+  poll?: Poll | null;
+}
+export interface Poll {
+  question: string;
+  options: string[];
+}
+
+// ---------- The cards and their order (migration 61) ----------
+// The built-in sections, in the standard order. Editors' own cards are 'item:<id>'. The
+// masthead and "This month at a glance" always come first, the reactions and footer last.
+export const BUILT_IN_CARDS = ['one_ask', 'pastor', 'gatherings', 'teams', 'celebrations', 'baptisms', 'wins', 'poll'] as const;
+export type BuiltInCard = (typeof BUILT_IN_CARDS)[number];
+export const CARD_TITLES: Record<BuiltInCard, string> = {
+  one_ask: "This month's one ask",
+  pastor: 'A word from Pastor',
+  gatherings: 'Upcoming Gatherings',
+  teams: 'From the Teams',
+  celebrations: 'Celebrations',
+  baptisms: 'Growing Together',
+  wins: 'Wins and Testimonies',
+  poll: 'You choose next month',
+};
+export const itemKey = (id: string) => `item:${id}`;
+export const isBuiltIn = (k: string): k is BuiltInCard => (BUILT_IN_CARDS as readonly string[]).includes(k);
+
+// The order the email uses. With no saved layout: the standard order, then every editors'
+// card. With one: the saved order, dropping names that no longer exist (a deleted card), then
+// any editors' card added since and not yet placed (so a new card is never lost).
+export function effectiveLayout(c: Pick<IssueContent, 'layout' | 'items'>): string[] {
+  const cards = (c.items ?? []).filter((i) => i.kind === 'notice').map((i) => itemKey(i.id));
+  if (!c.layout) return [...BUILT_IN_CARDS, ...cards];
+  const known = new Set<string>([...BUILT_IN_CARDS, ...cards]);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const k of c.layout) {
+    if (known.has(k) && !seen.has(k)) {
+      out.push(k);
+      seen.add(k);
+    }
+  }
+  for (const k of cards) if (!seen.has(k)) out.push(k);
+  return out;
+}
+
+// Only https links reach an email (the database refuses others; this is the second lock).
+// SECURITY REVIEW 69 (Z01, Z06): printable ASCII only, the same pattern as the database's
+// app.newsletter_link_ok: no invisible characters, spaces, quotes, <>, `, \ or @.
+export function safeLink(u: string | null | undefined): string | null {
+  if (!u || u.length > 500 || !/^https:\/\/[\x21\x23-\x26\x28-\x3b\x3d\x3f\x41-\x5b\x5d-\x5f\x61-\x7e]+$/.test(u)) return null;
+  return u;
 }
 
 export const REACTIONS = [
@@ -79,6 +144,8 @@ export interface MemberLinks {
   unsubscribe: string;
   react: Partial<Record<(typeof REACTIONS)[number]['key'], string>>;
   rsvp?: Record<string, string>;
+  // Migration 62: one link per poll option, keyed "1" to "3".
+  vote?: Record<string, string>;
 }
 
 export interface RenderOptions {
@@ -164,15 +231,186 @@ export function subjectFor(c: IssueContent, test = false): string {
 }
 
 // ---------- HTML ----------
-function section(title: string, inner: string): string {
-  return `<tr><td style="padding:24px 32px 0 32px;">
-<p style="margin:0 0 10px 0;font:700 12px ${HEAD};letter-spacing:.14em;text-transform:uppercase;color:${C.blue};">${esc(title)}</p>
-${inner}
+// Every section is a card: a rounded box on the white email body, in the editors' order.
+const NAVY = '#1B4F93';
+const ON_NAVY_MUTED = '#DCE7F5';
+const TINT = '#EAF2FB';
+const ON_LIME = '#0E1E3A';
+const SERVICE_LINE = 'Sundays 10:30am · University of Salford, M6 6PU';
+
+// A card: the section title with the short lime rule, then its inside.
+function card(title: string | null, inner: string, opts: { bg?: string; border?: string; id?: string } = {}): string {
+  const bg = opts.bg ?? '#ffffff';
+  const border = opts.border ?? C.line;
+  const head = title
+    ? `<p style="margin:0;font:700 22px/28px ${HEAD};color:${C.ink};">${esc(title)}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 16px 0;"><tr><td style="width:48px;height:4px;background:${C.lime};border-radius:2px;font-size:0;line-height:0;">&nbsp;</td></tr></table>`
+    : '';
+  return `<tr><td style="padding:0 24px 20px 24px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${bg};border:1px solid ${border};border-radius:16px;">
+<tr><td style="padding:24px;">${head}${inner}</td></tr></table>
 </td></tr>`;
 }
 
-function button(href: string, label: string): string {
-  return `<a href="${esc(href)}" style="display:inline-block;padding:8px 16px;border-radius:999px;background:${C.blue};color:#ffffff;font:600 13px ${FONT};text-decoration:none;">${esc(label)}</a>`;
+// A pill button. Lime only on navy; navy elsewhere. The label is real text, never an image.
+function button(href: string, label: string, tone: 'navy' | 'lime' | 'outline' = 'navy'): string {
+  const st =
+    tone === 'lime'
+      ? `background:${C.lime};color:${ON_LIME};border:1px solid ${C.lime};`
+      : tone === 'outline'
+        ? `background:#ffffff;color:${NAVY};border:1px solid ${C.line};`
+        : `background:${NAVY};color:#ffffff;border:1px solid ${NAVY};`;
+  return `<a href="${esc(href)}" style="display:inline-block;padding:11px 20px;border-radius:999px;${st}font:600 14px ${FONT};text-decoration:none;">${esc(label)}</a>`;
+}
+
+const eyebrow = (t: string, color: string = NAVY) =>
+  `<p style="margin:0 0 8px 0;font:700 12px ${HEAD};letter-spacing:.14em;text-transform:uppercase;color:${color};">${esc(t)}</p>`;
+
+// "2026-11-14T18:00:00Z" -> { day: "14", mon: "NOV" } in London time, for the date block.
+function dateBlock(startsAt: string): { day: string; mon: string } {
+  const d = new Date(startsAt);
+  if (Number.isNaN(d.getTime())) return { day: '', mon: '' };
+  const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', day: 'numeric' }).format(d);
+  const mon = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', month: 'short' }).format(d).slice(0, 3).toUpperCase();
+  return { day, mon };
+}
+
+// One card's HTML, or '' when it has nothing to show (empty sections are left out).
+function cardHtml(key: string, c: IssueContent, o: RenderOptions): string {
+  switch (key) {
+    case 'one_ask': {
+      const a = c.ask;
+      if (!a?.title) return '';
+      const href = safeLink(a.url);
+      return card(
+        null,
+        `${eyebrow(CARD_TITLES.one_ask, C.lime)}<p style="margin:0;font:700 22px/28px ${HEAD};color:#ffffff;">${esc(a.title)}</p>
+${a.body ? `<p style="margin:10px 0 0 0;font:400 16px/24px ${FONT};color:${ON_NAVY_MUTED};">${paras(a.body)}</p>` : ''}
+${href && a.label ? `<p style="margin:16px 0 0 0;">${button(href, a.label, 'lime')}</p>` : ''}`,
+        { bg: NAVY, border: NAVY },
+      );
+    }
+    case 'pastor': {
+      if (!c.pastor_word) return '';
+      return card(
+        null,
+        `${eyebrow(CARD_TITLES.pastor)}<p style="margin:0;font:600 19px/28px ${HEAD};color:${C.ink};">${paras(c.pastor_word)}</p>
+${c.pastor_name ? `<p style="margin:12px 0 0 0;font:600 14px ${FONT};color:${C.muted};">${esc(c.pastor_name)}</p>` : ''}`,
+        { bg: TINT, border: TINT },
+      );
+    }
+    case 'gatherings': {
+      if (!c.gatherings.length) return '';
+      const rows = c.gatherings
+        .map((g, n) => {
+          const rsvp = o.links ? o.links.rsvp?.[g.id] : undefined;
+          const href = linkUrl(o.appUrl, o.links ? rsvp : null);
+          const where = [whenLabel(g.starts_at), g.site].filter(Boolean).join(' · ');
+          const d = dateBlock(g.starts_at);
+          const rule = n < c.gatherings.length - 1 ? `border-bottom:1px solid ${C.line};` : '';
+          return `<tr><td style="padding:14px 0;${rule}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td width="64" valign="top" style="width:64px;"><table role="presentation" cellpadding="0" cellspacing="0" style="width:64px;background:${NAVY};border-radius:14px;"><tr><td align="center" style="padding:12px 0;">
+<span style="font:700 24px/28px ${HEAD};color:#ffffff;">${esc(d.day)}</span><br><span style="font:500 11px ${FONT};letter-spacing:.14em;color:${ON_NAVY_MUTED};">${esc(d.mon)}</span>
+</td></tr></table></td>
+<td valign="top" style="padding-left:16px;">
+${g.tag ? `<span style="font:700 12px ${HEAD};letter-spacing:.14em;text-transform:uppercase;color:${NAVY};">${esc(g.tag)}</span><br>` : ''}
+<span style="font:700 18px/24px ${HEAD};color:${C.ink};">${esc(g.name)}</span><br>
+<span style="font:400 14px/20px ${FONT};color:${C.muted};">${esc(where)}</span>
+${o.links && !rsvp ? '' : `<p style="margin:10px 0 0 0;">${button(href, "I'll be there")}</p>`}
+</td></tr></table></td></tr>`;
+        })
+        .join('');
+      return card(CARD_TITLES.gatherings, `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>`);
+    }
+    case 'teams': {
+      if (!c.team_updates.length) return '';
+      const rows = c.team_updates
+        .map(
+          (t) => `<tr><td style="padding:0 0 10px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page};border-radius:12px;"><tr><td style="padding:14px 16px;">
+<p style="margin:0 0 4px 0;font:700 15px ${HEAD};color:${C.ink};">${esc(t.unit ?? 'Team')}</p>
+<p style="margin:0;font:400 15px/22px ${FONT};color:${C.muted};">${paras(t.body)}</p></td></tr></table></td></tr>`,
+        )
+        .join('');
+      return card(CARD_TITLES.teams, `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>`);
+    }
+    case 'celebrations': {
+      const groups: [Celebration['kind'], string][] = [
+        ['birthday', 'Birthdays'],
+        ['anniversary', 'Anniversaries'],
+        ['new_member', 'Welcome to the G-Squad'],
+      ];
+      const inner = groups
+        .map(([kind, label]) => {
+          const list = c.celebrations.filter((x) => x.kind === kind);
+          if (!list.length) return '';
+          const names = list
+            .map((x) => (kind === 'new_member' ? esc(x.name) : `${esc(x.name)} <span style="color:${C.muted};">${esc(dayMonth(x))}</span>`))
+            .join('<br>');
+          return `<p style="margin:0 0 4px 0;font:600 14px ${FONT};color:${C.ink};">${esc(label)}</p><p style="margin:0 0 14px 0;font:400 15px/1.6 ${FONT};color:${C.ink};">${names}</p>`;
+        })
+        .join('');
+      if (!inner) return '';
+      return card(CARD_TITLES.celebrations, `${inner}<p style="margin:0;font:400 12px ${FONT};color:${C.muted};">Members who chose to share, by day and month.</p>`);
+    }
+    case 'baptisms': {
+      const b = c.baptisms;
+      if (!(b.water > 0 || b.holy_spirit > 0)) return '';
+      const tile = (label: string, value: number, brand: boolean) =>
+        `<td width="50%" valign="top" style="padding:0 6px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${brand ? NAVY : '#ffffff'};border:1px solid ${brand ? NAVY : C.line};border-radius:14px;"><tr><td style="padding:16px;">
+<span style="font:600 12px ${FONT};color:${brand ? ON_NAVY_MUTED : C.muted};">${esc(label)}</span><br>
+<span style="font:700 34px/40px ${HEAD};color:${brand ? '#ffffff' : C.ink};">${value}</span><br>
+<span style="font:400 12px ${FONT};color:${brand ? ON_NAVY_MUTED : C.muted};">last month</span></td></tr></table></td>`;
+      return card(
+        CARD_TITLES.baptisms,
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 -6px;"><tr>${tile('Water Baptism', b.water, true)}${tile('Holy Spirit Baptism', b.holy_spirit, false)}</tr></table>`,
+      );
+    }
+    case 'wins': {
+      const wins = c.items.filter((i) => i.kind === 'win');
+      if (!wins.length && !c.recognitions.length) return '';
+      const band = (inner: string) =>
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 10px 0;background:${C.lime};border-radius:14px;"><tr><td style="padding:18px 20px;font:400 16px/24px ${FONT};color:${ON_LIME};">${inner}</td></tr></table>`;
+      const inner = [
+        ...wins.map((w) => band(`${w.title ? `<strong style="font:700 17px ${HEAD};">${esc(w.title)}</strong><br>` : ''}${paras(w.body)}`)),
+        ...c.recognitions.map((r) =>
+          band(`<span style="font:700 12px ${HEAD};letter-spacing:.14em;text-transform:uppercase;">${esc(r.value)} · Values in Action</span><br><strong>${esc(r.name)}</strong>: ${paras(r.description)}`),
+        ),
+      ].join('');
+      return card(CARD_TITLES.wins, inner);
+    }
+    case 'poll': {
+      // Migration 62: one personal link per option; the app's page confirms before counting.
+      const p = c.poll;
+      if (!p?.question || !p.options?.length) return '';
+      const buttons = p.options
+        .slice(0, 3)
+        .map((opt, n) => {
+          const tok = o.links ? o.links.vote?.[String(n + 1)] : null;
+          if (o.links && !tok) return '';
+          return `<a href="${esc(linkUrl(o.appUrl, tok))}" style="display:inline-block;margin:0 8px 8px 0;padding:10px 18px;border-radius:999px;background:#ffffff;border:1px solid ${NAVY};color:${NAVY};font:600 14px ${FONT};text-decoration:none;">${esc(opt)}</a>`;
+        })
+        .join('');
+      return card(
+        null,
+        `${eyebrow(CARD_TITLES.poll)}<p style="margin:0 0 14px 0;font:700 20px/26px ${HEAD};color:${C.ink};">${esc(p.question)}</p>${buttons}
+<p style="margin:6px 0 0 0;font:400 13px/20px ${FONT};color:${C.muted};">One tap to choose; tap another to change. Something else on your heart? Reply to this email.</p>`,
+        { bg: TINT, border: TINT },
+      );
+    }
+    default: {
+      // An editors' own card ('item:<id>'): its title, its words and an optional button.
+      if (!key.startsWith('item:')) return '';
+      const it = c.items.find((i) => i.kind === 'notice' && itemKey(i.id) === key);
+      if (!it) return '';
+      const href = safeLink(it.link_url);
+      return card(
+        it.title ?? null,
+        `<p style="margin:0;font:400 16px/24px ${FONT};color:${C.ink};">${paras(it.body)}</p>
+${href && it.link_label ? `<p style="margin:16px 0 0 0;">${button(href, it.link_label, 'outline')}</p>` : ''}`,
+      );
+    }
+  }
 }
 
 export function renderHtml(content: IssueContent, o: RenderOptions): string {
@@ -182,141 +420,129 @@ export function renderHtml(content: IssueContent, o: RenderOptions): string {
   const parts: string[] = [];
 
   if (o.test) {
-    parts.push(`<tr><td style="padding:12px 32px;background:#FFF1CC;color:#6E4600;font:600 13px ${FONT};">
+    parts.push(`<tr><td style="padding:12px 24px;background:#FFF1CC;color:#6E4600;font:600 13px ${FONT};">
 Test email: links in it do nothing. Members have not been sent this.</td></tr>`);
   }
 
-  // Masthead.
-  parts.push(`<tr><td style="padding:28px 32px;background:${C.blue};">
-<p style="margin:0;font:700 12px ${HEAD};letter-spacing:.18em;color:${C.lime};">THE GREATNESS BRIEF</p>
-<p style="margin:6px 0 0 0;font:600 13px ${FONT};color:#DCE7F5;">${esc(church)} · G-Squad · ${esc(month)}</p>
+  // Masthead: the TEC mark on a white circle, the church, the title between hairlines.
+  parts.push(`<tr><td align="center" style="padding:32px 24px;background:${NAVY};">
+<img src="${esc(o.appUrl)}/tec-mark.png" width="56" height="56" alt="The Elevation Church" style="display:block;width:56px;height:56px;border-radius:28px;background:#ffffff;padding:2px;">
+<p style="margin:12px 0 0 0;font:600 12px ${HEAD};letter-spacing:.2em;text-transform:uppercase;color:#ffffff;">${esc(church)}</p>
+<p style="margin:10px 0 0 0;font:700 14px ${HEAD};letter-spacing:.2em;text-transform:uppercase;color:${C.lime};">The Greatness Brief</p>
+<p style="margin:6px 0 0 0;font:400 15px ${FONT};color:${ON_NAVY_MUTED};">G-Squad · ${esc(month)}</p>
 </td></tr>`);
 
-  // Headline, standfirst and greeting.
-  const hello = o.firstName ? `<p style="margin:0 0 12px 0;font:400 15px ${FONT};color:${C.ink};">Hi ${esc(o.firstName)},</p>` : '';
-  parts.push(`<tr><td style="padding:28px 32px 0 32px;">${hello}
-${c.headline ? `<h1 style="margin:0;font:700 26px/1.25 ${HEAD};color:${C.ink};">${esc(c.headline)}</h1>` : ''}
-${c.standfirst ? `<p style="margin:10px 0 0 0;font:400 16px/1.5 ${FONT};color:${C.muted};">${esc(c.standfirst)}</p>` : ''}
+  // This month at a glance: always first.
+  const hello = o.firstName ? `<p style="margin:0 0 14px 0;font:400 15px ${FONT};color:${C.ink};">Hi ${esc(o.firstName)},</p>` : '';
+  parts.push(`<tr><td style="padding:32px 24px 24px 24px;">${hello}${eyebrow('This month at a glance')}
+${c.headline ? `<h1 style="margin:0;font:700 30px/36px ${HEAD};color:${C.ink};">${esc(c.headline)}</h1>
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:12px 0 0 0;"><tr><td style="width:48px;height:4px;background:${C.lime};border-radius:2px;font-size:0;line-height:0;">&nbsp;</td></tr></table>` : ''}
+${c.standfirst ? `<p style="margin:14px 0 0 0;font:400 16px/24px ${FONT};color:${C.muted};">${esc(c.standfirst)}</p>` : ''}
 </td></tr>`);
 
-  if (c.pastor_word) {
-    parts.push(
-      section(
-        'A word from the Pastor',
-        `<div style="padding:16px 18px;border-left:4px solid ${C.lime};background:${C.page};font:400 15px/1.6 ${FONT};color:${C.ink};">${paras(c.pastor_word)}${
-          c.pastor_name ? `<p style="margin:10px 0 0 0;font:600 14px ${FONT};color:${C.muted};">${esc(c.pastor_name)}</p>` : ''
-        }</div>`,
-      ),
-    );
-  }
+  // The cards, in the editors' order.
+  for (const key of effectiveLayout(c)) parts.push(cardHtml(key, c, o));
 
-  if (c.gatherings.length) {
-    const rows = c.gatherings
-      .map((g) => {
-        const rsvp = o.links ? o.links.rsvp?.[g.id] : undefined;
-        const href = linkUrl(o.appUrl, o.links ? rsvp : null);
-        const where = [whenLabel(g.starts_at), g.site].filter(Boolean).join(' · ');
-        return `<tr><td style="padding:12px 0;border-bottom:1px solid ${C.line};">
-${g.tag ? `<span style="display:inline-block;padding:2px 8px;border-radius:999px;background:${C.tint};color:#3D4300;font:700 11px ${FONT};letter-spacing:.06em;">${esc(g.tag)}</span><br>` : ''}
-<span style="font:600 16px ${HEAD};color:${C.ink};">${esc(g.name)}</span><br>
-<span style="font:400 14px ${FONT};color:${C.muted};">${esc(where)}</span><br>
-<span style="display:inline-block;margin-top:8px;">${o.links && !rsvp ? '' : button(href, "I'll be there")}</span>
-</td></tr>`;
-      })
-      .join('');
-    parts.push(section('Upcoming gatherings', `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows}</table>`));
-  }
-
-  const groups: [Celebration['kind'], string][] = [
-    ['birthday', 'Birthdays'],
-    ['anniversary', 'Anniversaries'],
-    ['new_member', 'Welcome to the G-Squad'],
-  ];
-  const celebrations = groups
-    .map(([kind, label]) => {
-      const list = c.celebrations.filter((x) => x.kind === kind);
-      if (!list.length) return '';
-      const names = list.map((x) => (kind === 'new_member' ? esc(x.name) : `${esc(x.name)} <span style="color:${C.muted};">${esc(dayMonth(x))}</span>`)).join('<br>');
-      return `<p style="margin:0 0 4px 0;font:600 14px ${FONT};color:${C.ink};">${esc(label)}</p><p style="margin:0 0 14px 0;font:400 14px/1.6 ${FONT};color:${C.ink};">${names}</p>`;
-    })
-    .join('');
-  if (celebrations) parts.push(section('Celebrating', celebrations));
-
-  const b = c.baptisms;
-  if (b.water > 0 || b.holy_spirit > 0) {
-    const bits = [
-      b.water > 0 ? `${b.water} ${b.water === 1 ? 'person was' : 'people were'} baptised in water` : '',
-      b.holy_spirit > 0 ? `${b.holy_spirit} received the baptism of the Holy Spirit` : '',
-    ].filter(Boolean);
-    parts.push(section('Baptisms last month', `<p style="margin:0;font:400 15px/1.6 ${FONT};color:${C.ink};">${esc(bits.join(', and '))}. Praise God!</p>`));
-  }
-
-  if (c.team_updates.length) {
-    const rows = c.team_updates
-      .map(
-        (t) => `<p style="margin:0 0 4px 0;font:600 14px ${FONT};color:${C.blue};">${esc(t.unit ?? 'Team')}</p>
-<p style="margin:0 0 14px 0;font:400 15px/1.6 ${FONT};color:${C.ink};">${paras(t.body)}</p>`,
-      )
-      .join('');
-    parts.push(section('From the teams', rows));
-  }
-
-  const wins = c.items.filter((i) => i.kind === 'win');
-  if (wins.length || c.recognitions.length) {
-    const cards = [
-      ...wins.map(
-        (w) => `<div style="margin:0 0 10px 0;padding:14px 16px;border-radius:12px;background:${C.tint};font:400 15px/1.5 ${FONT};color:#2E3300;">
-${w.title ? `<strong style="font:600 15px ${HEAD};">${esc(w.title)}</strong><br>` : ''}${paras(w.body)}</div>`,
-      ),
-      ...c.recognitions.map(
-        (r) => `<div style="margin:0 0 10px 0;padding:14px 16px;border-radius:12px;background:${C.tint};font:400 15px/1.5 ${FONT};color:#2E3300;">
-<span style="font:700 12px ${FONT};color:${C.blue};">${esc(r.value)} · Values in Action</span><br>
-<strong>${esc(r.name)}</strong>: ${paras(r.description)}</div>`,
-      ),
-    ].join('');
-    parts.push(section('Wins and testimonies', cards));
-  }
-
-  const notices = c.items.filter((i) => i.kind === 'notice');
-  if (notices.length) {
-    parts.push(
-      section(
-        'Notices',
-        notices
-          .map(
-            (n) => `<p style="margin:0 0 12px 0;font:400 15px/1.6 ${FONT};color:${C.ink};">${n.title ? `<strong>${esc(n.title)}</strong><br>` : ''}${paras(n.body)}</p>`,
-          )
-          .join(''),
-      ),
-    );
-  }
-
-  // Reactions.
+  // Reactions: one tap, with a word beside each emoji (the only emoji in the email).
   const react = REACTIONS.map((r) => {
     const tok = o.links ? o.links.react?.[r.key] : null;
     if (o.links && !tok) return '';
-    return `<a href="${esc(linkUrl(o.appUrl, tok))}" title="${esc(r.label)}" style="display:inline-block;margin:0 6px;padding:8px 12px;border-radius:999px;border:1px solid ${C.line};font:400 20px ${FONT};text-decoration:none;">${r.emoji}</a>`;
+    return `<a href="${esc(linkUrl(o.appUrl, tok))}" style="display:inline-block;margin:4px;padding:10px 14px;border-radius:999px;border:1px solid ${C.line};font:600 14px ${FONT};color:${C.ink};text-decoration:none;">${r.emoji} ${esc(r.label)}</a>`;
   }).join('');
-  parts.push(`<tr><td style="padding:28px 32px 0 32px;text-align:center;">
-<p style="margin:0 0 10px 0;font:600 14px ${FONT};color:${C.ink};">How did this issue land with you?</p>${react}</td></tr>`);
+  parts.push(`<tr><td style="padding:0 24px 28px 24px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid ${C.line};border-radius:16px;"><tr><td align="center" style="padding:22px 16px;">
+<p style="margin:0 0 4px 0;font:700 17px ${HEAD};color:${C.ink};">How did this issue land with you?</p>
+<p style="margin:0 0 10px 0;font:400 13px ${FONT};color:${C.muted};">One tap, no sign-in needed. Or reply to this email.</p>${react}</td></tr></table></td></tr>`);
 
-  // Footer.
+  // Footer: navy, service times, why they get it, and how to stop.
   const unsub = linkUrl(o.appUrl, o.links ? o.links.unsubscribe : null);
-  parts.push(`<tr><td style="padding:28px 32px;font:400 12px/1.6 ${FONT};color:${C.muted};">
-You receive The Greatness Brief as a member of the G-Squad at ${esc(church)}. Birthdays and other celebrations appear only for members who chose to share them.<br>
-<a href="${esc(unsub)}" style="color:${C.muted};">Stop receiving The Greatness Brief</a>
+  parts.push(`<tr><td align="center" style="padding:32px 24px;background:${NAVY};font:400 13px/20px ${FONT};color:${ON_NAVY_MUTED};">
+<p style="margin:0 0 8px 0;font:700 13px ${HEAD};letter-spacing:.18em;text-transform:uppercase;color:#ffffff;">${esc(church)}</p>
+<p style="margin:0 0 14px 0;">${esc(SERVICE_LINE)}</p>
+<p style="margin:0;font-size:12px;">You receive The Greatness Brief as a member of the G-Squad. Celebrations appear only for members who chose to share them.<br>
+<a href="${esc(unsub)}" style="color:${ON_NAVY_MUTED};">Stop receiving The Greatness Brief</a></p>
 </td></tr>`);
+
+  // Preview text: hidden in the email, shown by inbox lists after the subject.
+  const pre = c.preheader
+    ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.page};">${esc(c.preheader)}</div>`
+    : '';
 
   return `<!doctype html>
 <html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(subjectFor(c, o.test))}</title></head>
-<body style="margin:0;padding:0;background:${C.page};">
+<body style="margin:0;padding:0;background:${C.page};">${pre}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page};"><tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid ${C.line};border-radius:16px;overflow:hidden;">
-${parts.join('\n')}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:24px;overflow:hidden;">
+${parts.filter(Boolean).join('\n')}
 </table></td></tr></table></body></html>`;
 }
 
 // ---------- Plain text (for email programs that prefer it, and for accessibility) ----------
+function cardText(key: string, c: IssueContent, o: RenderOptions): string[] {
+  const out: string[] = [];
+  switch (key) {
+    case 'one_ask': {
+      const a = c.ask;
+      if (!a?.title) break;
+      out.push('', CARD_TITLES.one_ask.toUpperCase(), a.title);
+      if (a.body) out.push(a.body);
+      const href = safeLink(a.url);
+      if (href && a.label) out.push(`${a.label}: ${href}`);
+      break;
+    }
+    case 'pastor':
+      if (c.pastor_word) out.push('', 'A WORD FROM PASTOR', c.pastor_word, c.pastor_name ?? '');
+      break;
+    case 'gatherings':
+      if (!c.gatherings.length) break;
+      out.push('', 'UPCOMING GATHERINGS');
+      for (const g of c.gatherings) {
+        const tok = o.links ? o.links.rsvp?.[g.id] : null;
+        out.push(`- ${g.name}, ${whenLabel(g.starts_at)}${g.site ? `, ${g.site}` : ''}`);
+        if (!o.links || tok) out.push(`  I'll be there: ${linkUrl(o.appUrl, tok)}`);
+      }
+      break;
+    case 'teams':
+      if (!c.team_updates.length) break;
+      out.push('', 'FROM THE TEAMS');
+      for (const t of c.team_updates) out.push(`${t.unit ?? 'Team'}: ${t.body}`);
+      break;
+    case 'celebrations':
+      if (!c.celebrations.length) break;
+      out.push('', 'CELEBRATIONS');
+      for (const x of c.celebrations) out.push(`- ${x.name}${x.kind === 'new_member' ? ' (new to the G-Squad)' : `, ${dayMonth(x)}${x.kind === 'anniversary' ? ' (anniversary)' : ''}`}`);
+      break;
+    case 'baptisms':
+      if (c.baptisms.water > 0 || c.baptisms.holy_spirit > 0) out.push('', 'GROWING TOGETHER', `Last month: Water Baptism ${c.baptisms.water}, Holy Spirit Baptism ${c.baptisms.holy_spirit}.`);
+      break;
+    case 'wins': {
+      const wins = c.items.filter((i) => i.kind === 'win');
+      if (!wins.length && !c.recognitions.length) break;
+      out.push('', 'WINS AND TESTIMONIES');
+      for (const w of wins) out.push(`- ${w.title ? `${w.title}: ` : ''}${w.body}`);
+      for (const r of c.recognitions) out.push(`- ${r.name} (${r.value}): ${r.description}`);
+      break;
+    }
+    case 'poll': {
+      const p = c.poll;
+      if (!p?.question || !p.options?.length) break;
+      out.push('', CARD_TITLES.poll.toUpperCase(), p.question);
+      p.options.slice(0, 3).forEach((opt, n) => {
+        const tok = o.links ? o.links.vote?.[String(n + 1)] : null;
+        if (!o.links || tok) out.push(`- ${opt}: ${linkUrl(o.appUrl, tok)}`);
+      });
+      break;
+    }
+    default: {
+      const it = c.items.find((i) => i.kind === 'notice' && itemKey(i.id) === key);
+      if (!it) break;
+      out.push('', (it.title ?? 'Notice').toUpperCase(), it.body);
+      const href = safeLink(it.link_url);
+      if (href && it.link_label) out.push(`${it.link_label}: ${href}`);
+    }
+  }
+  return out;
+}
+
 export function renderText(content: IssueContent, o: RenderOptions): string {
   const c = visible(content);
   const out: string[] = [];
@@ -325,38 +551,8 @@ export function renderText(content: IssueContent, o: RenderOptions): string {
   if (o.firstName) out.push(`Hi ${o.firstName},`, '');
   if (c.headline) out.push(c.headline);
   if (c.standfirst) out.push(c.standfirst);
-  if (c.pastor_word) out.push('', 'A WORD FROM THE PASTOR', c.pastor_word, c.pastor_name ?? '');
-  if (c.gatherings.length) {
-    out.push('', 'UPCOMING GATHERINGS');
-    for (const g of c.gatherings) {
-      const tok = o.links ? o.links.rsvp?.[g.id] : null;
-      out.push(`- ${g.name}, ${whenLabel(g.starts_at)}${g.site ? `, ${g.site}` : ''}`);
-      if (!o.links || tok) out.push(`  I'll be there: ${linkUrl(o.appUrl, tok)}`);
-    }
-  }
-  const cel = c.celebrations;
-  if (cel.length) {
-    out.push('', 'CELEBRATING');
-    for (const x of cel) out.push(`- ${x.name}${x.kind === 'new_member' ? ' (new to the G-Squad)' : `, ${dayMonth(x)}${x.kind === 'anniversary' ? ' (anniversary)' : ''}`}`);
-  }
-  if (c.baptisms.water > 0 || c.baptisms.holy_spirit > 0) {
-    out.push('', 'BAPTISMS LAST MONTH', `Water: ${c.baptisms.water}. Holy Spirit: ${c.baptisms.holy_spirit}.`);
-  }
-  if (c.team_updates.length) {
-    out.push('', 'FROM THE TEAMS');
-    for (const t of c.team_updates) out.push(`${t.unit ?? 'Team'}: ${t.body}`);
-  }
-  const wins = c.items.filter((i) => i.kind === 'win');
-  if (wins.length || c.recognitions.length) {
-    out.push('', 'WINS AND TESTIMONIES');
-    for (const w of wins) out.push(`- ${w.title ? `${w.title}: ` : ''}${w.body}`);
-    for (const r of c.recognitions) out.push(`- ${r.name} (${r.value}): ${r.description}`);
-  }
-  const notices = c.items.filter((i) => i.kind === 'notice');
-  if (notices.length) {
-    out.push('', 'NOTICES');
-    for (const n of notices) out.push(`- ${n.title ? `${n.title}: ` : ''}${n.body}`);
-  }
+  for (const key of effectiveLayout(c)) out.push(...cardText(key, c, o));
+  out.push('', SERVICE_LINE);
   out.push('', `Stop receiving The Greatness Brief: ${linkUrl(o.appUrl, o.links ? o.links.unsubscribe : null)}`);
   return out.join('\n');
 }

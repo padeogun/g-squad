@@ -70,7 +70,12 @@ export function EmailLink() {
           {state === 'ready' && peek && peek.purpose !== 'invalid' && words && (
             <>
               <p style={{ margin: 0 }}>{words.ask}</p>
-              {peek.used && peek.purpose !== 'unsubscribe' && <p className="type-caption" style={{ margin: 0 }}>You have used this link before; pressing again changes nothing.</p>}
+              {peek.used && peek.purpose !== 'unsubscribe' && (
+                <p className="type-caption" style={{ margin: 0 }}>
+                  {/* Migration 62: a vote can be changed, so pressing again makes this the choice again. */}
+                  {peek.purpose === 'vote' ? 'You chose this before; pressing again makes it your choice.' : 'You have used this link before; pressing again changes nothing.'}
+                </p>
+              )}
               <div>
                 <Button variant="primary" onClick={confirm}>
                   {words.button}

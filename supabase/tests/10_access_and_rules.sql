@@ -575,6 +575,68 @@ select test.ok((select status from public.newsletter_issues) = 'awaiting_coordin
                (select pastor_approved_by from public.newsletter_issues) is null,
                'R17: an edit after approval restarts approval');
 select test.throws($q$update public.newsletter_issues set status = 'sent'$q$, 'Only the email job sends');
+-- Migration 61: the Brief as cards. Layout names, https-only links, and the new fields are content.
+update public.newsletter_issues set layout = array['wins','pastor','gatherings'];
+select test.ok((select layout from public.newsletter_issues) = array['wins','pastor','gatherings'], 'M61: editors arrange the cards');
+select test.throws($q$update public.newsletter_issues set layout = array['pastor','pastor']$q$, 'M61: a card appears once');
+select test.throws($q$update public.newsletter_issues set layout = array['<script>']$q$, 'M61: only known card names');
+select test.throws($q$update public.newsletter_issues set layout = array['item:not-an-id']$q$, 'M61: own cards by id only');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'javascript:alert(1)'$q$, 'M61: no javascript: links');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'http://example.org'$q$, 'M61: https links only');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://a.org/x y'$q$, 'M61: no spaces in links');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go'$q$, 'M61: a button needs a link');
+select test.throws($q$update public.newsletter_issues set ask_body = 'Words'$q$, 'M61: the ask needs a title');
+select test.throws($q$update public.newsletter_issues set layout = '{{pastor,wins},{teams,baptisms}}'$q$, 'Z02: a flat card list only');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://a.org/' || chr(160) || 'x'$q$, 'Z01: no non-ASCII characters in links');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://tec.org@other.example/'$q$, 'Z06: no @ in links');
+select test.throws($q$update public.newsletter_issues set ask_title = ''$q$, 'Z04: no empty ask title');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Line one' || chr(10) || 'line two'$q$, 'Z04: one-line fields stay on one line');
+update public.newsletter_issues set preheader = 'Pastor''s word and two gatherings', ask_title = 'Join the workshop',
+       ask_body = 'Saturday 11am', ask_label = 'Save my place', ask_url = 'https://example.org/workshop';
+insert into public.newsletter_items (issue_id, kind, title, body, link_label, link_url)
+select id, 'notice', 'Car park', 'Use the side entrance.', 'See the map', 'https://example.org/map' from public.newsletter_issues;
+select test.throws($q$insert into public.newsletter_items (issue_id, kind, body, link_label, link_url)
+                      select id, 'win', 'A win', 'Read', 'https://example.org' from public.newsletter_issues$q$, 'M61: only own cards carry a button');
+select test.ok((select (c -> 'ask' ->> 'url') = 'https://example.org/workshop' and c ->> 'preheader' like 'Pastor%'
+                       and c -> 'layout' = '["wins","pastor","gatherings"]'::jsonb
+                       and exists (select 1 from jsonb_array_elements(c -> 'items') x where x ->> 'link_url' = 'https://example.org/map')
+                from (select public.newsletter_issue_content(id) as c from public.newsletter_issues) q),
+               'M61: the content carries the layout, the ask, preview text and card buttons');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws($q$update public.newsletter_issues set layout = array['pastor']$q$, 'M61: only editors arrange the cards');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Changed'$q$, 'M61: only editors change the ask');
+update public.newsletter_issues set status = 'awaiting_pastor', approved_version = public.newsletter_issue_content(id) ->> 'version';
+reset role;
+select test.login('editor'); set role authenticated;
+update public.newsletter_issues set layout = array['pastor','wins'];
+select test.ok((select status from public.newsletter_issues) = 'awaiting_coordinator' and
+               (select coordinator_approved_by from public.newsletter_issues) is null,
+               'M61: moving cards after approval restarts approval');
+update public.newsletter_items set names_a_person = true, agreement_ticked = true where title = 'Car park';
+select test.throws($q$update public.newsletter_items set names_a_person = false where title = 'Car park'$q$, 'Z05: a named item stays marked');
+delete from public.newsletter_items where title = 'Car park';
+update public.newsletter_issues set layout = null, preheader = null, ask_title = null, ask_body = null, ask_label = null, ask_url = null;
+-- Migration 62: the poll. Two or three short options, no repeats; editors only; it is content.
+select test.throws($q$update public.newsletter_issues set poll_question = 'Next month?', poll_options = array['Only one']$q$, 'M62: at least two options');
+select test.throws($q$update public.newsletter_issues set poll_question = 'Next month?', poll_options = array['A','B','C','D']$q$, 'M62: at most three options');
+select test.throws($q$update public.newsletter_issues set poll_question = 'Next month?', poll_options = array['Prayer','prayer ']$q$, 'M62: no repeated options');
+select test.throws($q$update public.newsletter_issues set poll_question = 'Next month?', poll_options = array['A', E'B\nC']$q$, 'M62: options stay on one line');
+select test.throws($q$update public.newsletter_issues set poll_options = array['A','B']$q$, 'M62: options need a question');
+update public.newsletter_issues set poll_question = 'What should next month cover?',
+       poll_options = array['Prayer and fasting','Careers and calling'], layout = array['pastor','poll'];
+select test.ok((select c -> 'poll' ->> 'question' = 'What should next month cover?' and c -> 'poll' -> 'options' ->> 1 = 'Careers and calling'
+                from (select public.newsletter_issue_content(id) as c from public.newsletter_issues) q),
+               'M62: the poll is in the content approvers sign');
+select test.throws('select count(*) from public.newsletter_poll_votes', 'M62: editors cannot read who chose what');
+select test.throws($q$update public.newsletter_issues set poll_question = 'Next month?', poll_options = array['Prayer', 'Prayer' || chr(8203)]$q$, 'AA04: no invisible characters in options');
+select test.lives($q$update public.newsletter_issues set layout = '{}'$q$, 'AA05: every card may be taken out');
+update public.newsletter_issues set layout = null;
+reset role;
+select test.login('coord'); set role authenticated;
+select test.throws($q$update public.newsletter_issues set poll_question = 'Changed'$q$, 'M62: only editors change the poll');
+reset role;
+select test.login('editor'); set role authenticated;
 select test.ok((select count(*) from public.newsletter_celebrations((date_trunc('month', now()) + interval '1 month')::date)
                 where kind = 'birthday') = 1, 'R18: only opted-in birthdays appear');
 select test.ok(public.newsletter_recipient_count() = 3, 'Editors see a recipient count only');
@@ -3235,6 +3297,17 @@ select test.ok((select public.peek_email_link(links ->> 'unsubscribe') ->> 'purp
                'X07: a link can be checked without using it');
 select test.ok((select public.redeem_email_link(links ->> 'unsubscribe') from x_recipients where person_id = test.id('pN2')) = 'unsubscribe',
                'X07: an unsubscribe link works');
+-- Migration 62: one vote link per option; choosing again changes the choice; counts only.
+select test.ok((select bool_and(jsonb_typeof(links -> 'vote') = 'object' and (select count(*) from jsonb_object_keys(links -> 'vote')) = 2) from x_recipients),
+               'M62: each recipient gets a link per poll option');
+select test.ok((select public.peek_email_link(links -> 'vote' ->> '2') ->> 'option' from x_recipients where person_id = test.id('pN1')) = 'Careers and calling',
+               'M62: a vote link says which option it chooses, without using it');
+select test.ok((select public.redeem_email_link(links -> 'vote' ->> '1') from x_recipients where person_id = test.id('pN1')) = 'vote',
+               'M62: a vote link records the choice');
+select public.redeem_email_link(links -> 'vote' ->> '2') from x_recipients where person_id = test.id('pN1');
+select test.ok((select count(*) from public.newsletter_poll_votes where issue_id = test.id('iss1')) = 1
+               and (select poll_option from public.newsletter_poll_votes where person_id = test.id('pN1')) = 2,
+               'M62: one choice per member; choosing again changes it');
 select public.newsletter_record_deliveries(test.id('iss1'),
   (select jsonb_agg(jsonb_build_object('person_id', person_id, 'provider_id', 'p')) from x_recipients where person_id = test.id('pN1')));
 reset role;
@@ -3245,6 +3318,18 @@ reset role;
 select test.login('editor'); set role authenticated;
 select test.throws(format($q$update public.newsletter_issues set headline = 'Too late' where id = %L$q$, test.id('iss1')),
                    'X07: once anyone has received it, the issue cannot change');
+select test.ok((select total from public.newsletter_issue_stats(test.id('iss1')) where item = 'poll' and label = 'Careers and calling') = 1,
+               'M62: editors see votes per option, counts only');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws('select count(*) from public.newsletter_poll_votes', 'AA07: the Operations Lead cannot read who chose what');
+select test.ok((public.export_person(test.id('pN1')) -> 'newsletter_poll_votes' -> 0 ->> 'chose') = 'Careers and calling',
+               'AA02: a member''s own choice is in their export, in words');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.throws('select count(*) from public.newsletter_poll_votes', 'AA07: the Resident Pastor cannot read who chose what');
+reset role;
+select test.login('editor'); set role authenticated;
 reset role;
 -- Y02: "Stop sending to members" part-way stops the issue; it never moves to the test list.
 select test.login('coord'); set role authenticated;
