@@ -38,6 +38,8 @@ Units, purposes and people come from importing the G-Squad 2027 Volunteer Model 
 | 7 | Row-level security | Policies for every table, by church and role |
 | 8 | Business rules | Triggers for R2, R3, R6, R9, R10, R11, R14 to R18, plus the column guards |
 | 9 | Jobs and people's rights | Nightly check-in flags (R5), anonymisation after the retention period (R8), audit retention, export of everything held on a person, and anonymisation on request |
+| 61 | The Greatness Brief as cards | `newsletter_issues.layout` (card order), `preheader`, `ask_*` (this month's one ask); `newsletter_items.link_label` / `link_url` (editors' own cards, https only) |
+| 62 | The Brief's poll | `newsletter_issues.poll_question` / `poll_options`; `newsletter_poll_votes` (one choice per member per issue, service role only; leaders see totals); `email_link_tokens.poll_option` ('vote' links) |
 | 10 | Security review fixes | Role-grant and settings guards, default privileges, RLS indexes |
 | 11 | Core values (ASHLIE) | `core_values` (seeded), one-to-one value fields, `recognitions` (Values in Action) with RLS; `newsletter_recognitions()`, `values_in_action_counts()`, `withdraw_recognition_sharing()`; values are never scored (R20) |
 | 12 | Recognition retention | Recognitions deleted nightly after `recognition_retention_months` (12 by default, 6 to 36); every church gets a settings row automatically and it cannot be deleted while the church exists |

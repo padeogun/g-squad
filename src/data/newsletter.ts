@@ -9,7 +9,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
-import { REACTIONS, type IssueContent } from '../../supabase/functions/_shared/newsletter.ts';
+import { BUILT_IN_CARDS, REACTIONS, type BuiltInCard, type IssueContent } from '../../supabase/functions/_shared/newsletter.ts';
 import type { AppRole } from '../auth/useMe';
 
 type T = Database['public']['Tables'];
@@ -202,9 +202,10 @@ export function toggleExcluded(excluded: string[], id: string): string[] {
 
 // ---------- The public link page (/e/<token>) ----------
 export interface Peek {
-  purpose: 'rsvp' | 'react' | 'unsubscribe' | 'invalid';
+  purpose: 'rsvp' | 'react' | 'unsubscribe' | 'vote' | 'invalid';
   reaction?: string | null;
   event?: string | null;
+  option?: string | null; // migration 62: the poll option a vote link chooses
   used?: boolean;
   done?: string;
 }
@@ -216,6 +217,14 @@ export function linkWords(p: Peek): { ask: string; button: string; done: string 
     const r = REACTIONS.find((x) => x.key === p.reaction);
     return { ask: `Send your reaction to this issue: ${r ? `${r.emoji} ${r.label}` : ''}?`, button: 'Send', done: 'Thank you. Your reaction has been counted (editors see totals only).' };
   }
+  if (p.purpose === 'vote')
+    return {
+      ask: `Choose "${p.option ?? 'this option'}" for next month's Greatness Brief?`,
+      button: 'Choose this',
+      // SECURITY REVIEW 70 (AA01): totals only on screen; the choice is kept with the member's
+      // record and is in their copy of their data, which the Operations Lead or Resident Pastor makes.
+      done: 'Thank you. Your choice has been counted: leaders see totals only, and it is kept with your record (it is in your copy of your data if you ask for one). Tap another option in the email to change it.',
+    };
   if (p.purpose === 'unsubscribe') return { ask: 'Stop receiving The Greatness Brief by email?', button: 'Stop the emails', done: 'Done. You will not receive The Greatness Brief any more. Ask your Team Lead if you would like it again.' };
   return { ask: '', button: '', done: '' };
 }
@@ -304,3 +313,28 @@ export function useNewsletterTeamChange() {
   });
   return { add, remove };
 }
+
+// ---- the Brief as cards (migration 61) ------------------------------------------------
+// Editors arrange the issue as cards: move, remove and add. The database checks the names
+// (built-in sections or the issue's own cards) and that only editors change them; these
+// helpers only work out the new order to save. Unit-tested.
+
+// Moves the card at `from` to `to` (both clamped to the list); the others keep their order.
+export function moveCard(layout: string[], from: number, to: number): string[] {
+  if (from < 0 || from >= layout.length) return layout;
+  const t = Math.max(0, Math.min(layout.length - 1, to));
+  if (t === from) return layout;
+  const out = [...layout];
+  const [k] = out.splice(from, 1);
+  out.splice(t, 0, k);
+  return out;
+}
+
+// Takes a card out of the issue (a built-in section can be added back later).
+export const removeCard = (layout: string[], key: string): string[] => layout.filter((k) => k !== key);
+
+// Adds a card at the end, unless it is already there.
+export const addCard = (layout: string[], key: string): string[] => (layout.includes(key) ? layout : [...layout, key]);
+
+// The built-in sections not in the issue now, in the standard order, to offer under "Add a card".
+export const addableSections = (layout: string[]): BuiltInCard[] => BUILT_IN_CARDS.filter((k) => !layout.includes(k));
