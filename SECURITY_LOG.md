@@ -2339,3 +2339,24 @@ Nothing above Info. No database change.
 | Y15 | Info | Look-ups by team and month had no index in that order. | Reorder the unique key. | Fixed: (unit, month, church). | migration 60 |
 
 **Checks:** `npm run db:test`: 1776 of 1776, and the sample data load/remove check passes. `npm run check` passes (341 unit tests).
+
+## Security review 69 — Network foundation (migration 61, 6 Dec 2026)
+
+**Date:** 6 Dec 2026. **Scope:** migration 61 (`20261206100000_network_foundation.sql`), slice 1 of the network platform (design A2, review doc https://claude.ai/artifact/D4f5GDzzG1a1Z8ejuFuaem): `networks`, `churches.network_id`, `network_users`, `network_role_assignments`, `network_audit_log`, helpers (`app.session_aal`, `current_network_id`, `has_network_role`, `is_network_leader`, `only_network_id`, `network_audit`, `add_network_user`) and the Network Admin functions (`grant_network_role`, `end_network_role`, `deactivate_network_user`, `rename_network`).
+
+**Checked and found sound:** network sign-ins are not in `app_users`, so `app.current_church_id()` is null for them and every church table returns no rows (checked across every table with row-level security); the new `churches_network_read` and `networks_read` rules are false for anyone without a network role at two-step sign-in, so church users see exactly what they saw before; a church leader who also holds a network portfolio keeps the same church rows; all definer functions set `search_path = ''`; default table and function rights given to anon/authenticated are revoked; no one grants, ends or switches off their own network role.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| N01 | Medium | `app.session_aal()` read the single key `request.jwt.claim.aal` before the verified `request.jwt.claims`, so anything able to set that key could pass an aal1 session as aal2 (no such path through PostgREST today). | Use `request.jwt.claims` whenever it is present; the single key only when no claims exist (test shim). | Fixed. 2 checks (spoofed key refused, aal2 JWT accepted). | migration 61, tests |
+| N02 | Low | `add_network_user` let a leader of a church in network B join network A, so church and network rights no longer lined up. | Refuse when the account's church is in another network. | Fixed. 1 check. | migration 61, tests |
+| N03 | Low | Switching a leaver's sign-in back on was logged like a new sign-in. | Say `reactivated` in the log. | Fixed; their old roles stay ended (1 check). | migration 61, tests |
+| N04 | Low | Moving a church to another network (server only) was not logged. | Log it in both networks. | Fixed: `churches_network_move` trigger. 1 check. | migration 61, tests |
+| N05 | Low | No checks for anon, ending one's own role, roles in another network, renaming, or a switched-off sign-in. | Add them. | Fixed. | tests |
+| N06 | Info | The role-grant log entry did not name the portfolio. | Add it. | Fixed. | migration 61 |
+| N07 | Info | `app.only_network_id()` (default network of a new church) is not executable by service_role. | `create_church` (slice 2) must name the network. | Open, slice 2. | migration 61 |
+| N08 | Info | authenticated keeps REFERENCES and TRIGGER rights on the network tables from default grants. | None needed: the role cannot create objects. | Accepted. | — |
+
+**Design review findings still to build (from the A2 design review):** first Resident Pastor of a new church confirmed outside the app or by a second person (finding 1) and `create_church` limited to the Network Admin (finding 3) in slice 2; figures packs built by the database, read-only once submitted, with small-number rules (findings 4, 5) in slice 3. Existing Low: five definer yes/no helpers (`project_has_history`, `is_maturity_event`, `is_leadership_unit`, `goal_fits_project`, `acting_has_role`) answer about record ids in any church; to fix separately.
+
+**Checks:** `npm run db:test`: 1829 of 1829. `npm run check` passes.
