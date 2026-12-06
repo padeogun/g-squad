@@ -456,14 +456,14 @@ isOneToOne: false
                   ]
                 },"email_link_tokens": {
                   Row: {
-                    "church_id": string,"expires_at": string,"issue_id": string,"person_id": string,"purpose": Database["public"]['Enums']["link_purpose"],"reaction": Database["public"]['Enums']["reaction_kind"] | null,"target_project": string | null,"token_hash": string,"used_at": string | null
+                    "church_id": string,"expires_at": string,"issue_id": string,"person_id": string,"poll_option": number | null,"purpose": Database["public"]['Enums']["link_purpose"],"reaction": Database["public"]['Enums']["reaction_kind"] | null,"target_project": string | null,"token_hash": string,"used_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"expires_at": string,"issue_id": string,"person_id": string,"purpose": Database["public"]['Enums']["link_purpose"],"reaction"?: Database["public"]['Enums']["reaction_kind"] | null,"target_project"?: string | null,"token_hash": string,"used_at"?: string | null
+                    "church_id"?: string,"expires_at": string,"issue_id": string,"person_id": string,"poll_option"?: number | null,"purpose": Database["public"]['Enums']["link_purpose"],"reaction"?: Database["public"]['Enums']["reaction_kind"] | null,"target_project"?: string | null,"token_hash": string,"used_at"?: string | null
                   }
                   Update: {
-                    "church_id"?: string,"expires_at"?: string,"issue_id"?: string,"person_id"?: string,"purpose"?: Database["public"]['Enums']["link_purpose"],"reaction"?: Database["public"]['Enums']["reaction_kind"] | null,"target_project"?: string | null,"token_hash"?: string,"used_at"?: string | null
+                    "church_id"?: string,"expires_at"?: string,"issue_id"?: string,"person_id"?: string,"poll_option"?: number | null,"purpose"?: Database["public"]['Enums']["link_purpose"],"reaction"?: Database["public"]['Enums']["reaction_kind"] | null,"target_project"?: string | null,"token_hash"?: string,"used_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -1102,14 +1102,14 @@ isOneToOne: false
                   ]
                 },"newsletter_issues": {
                   Row: {
-                    "approved_version": string | null,"church_id": string,"coordinator_approved_at": string | null,"coordinator_approved_by": string | null,"excluded": (string)[],"headline": string | null,"id": string,"issue_month": string,"pastor_approved_at": string | null,"pastor_approved_by": string | null,"pastor_name": string | null,"pastor_word": string | null,"project_id": string,"send_attempts": number,"send_error": string | null,"send_live": boolean | null,"send_now_at": string | null,"send_on": string | null,"send_started_at": string | null,"sent_as_test": boolean,"sent_at": string | null,"standfirst": string | null,"status": Database["public"]['Enums']["issue_status"],"updated_at": string
+                    "approved_version": string | null,"ask_body": string | null,"ask_label": string | null,"ask_title": string | null,"ask_url": string | null,"church_id": string,"coordinator_approved_at": string | null,"coordinator_approved_by": string | null,"excluded": (string)[],"headline": string | null,"id": string,"issue_month": string,"layout": (string)[] | null,"pastor_approved_at": string | null,"pastor_approved_by": string | null,"pastor_name": string | null,"pastor_word": string | null,"poll_options": (string)[] | null,"poll_question": string | null,"preheader": string | null,"project_id": string,"send_attempts": number,"send_error": string | null,"send_live": boolean | null,"send_now_at": string | null,"send_on": string | null,"send_started_at": string | null,"sent_as_test": boolean,"sent_at": string | null,"standfirst": string | null,"status": Database["public"]['Enums']["issue_status"],"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "approved_version"?: string | null,"church_id"?: string,"coordinator_approved_at"?: string | null,"coordinator_approved_by"?: string | null,"excluded"?: (string)[],"headline"?: string | null,"id"?: string,"issue_month": string,"pastor_approved_at"?: string | null,"pastor_approved_by"?: string | null,"pastor_name"?: string | null,"pastor_word"?: string | null,"project_id": string,"send_attempts"?: number,"send_error"?: string | null,"send_live"?: boolean | null,"send_now_at"?: string | null,"send_on"?: string | null,"send_started_at"?: string | null,"sent_as_test"?: boolean,"sent_at"?: string | null,"standfirst"?: string | null,"status"?: Database["public"]['Enums']["issue_status"],"updated_at"?: string
+                    "approved_version"?: string | null,"ask_body"?: string | null,"ask_label"?: string | null,"ask_title"?: string | null,"ask_url"?: string | null,"church_id"?: string,"coordinator_approved_at"?: string | null,"coordinator_approved_by"?: string | null,"excluded"?: (string)[],"headline"?: string | null,"id"?: string,"issue_month": string,"layout"?: (string)[] | null,"pastor_approved_at"?: string | null,"pastor_approved_by"?: string | null,"pastor_name"?: string | null,"pastor_word"?: string | null,"poll_options"?: (string)[] | null,"poll_question"?: string | null,"preheader"?: string | null,"project_id": string,"send_attempts"?: number,"send_error"?: string | null,"send_live"?: boolean | null,"send_now_at"?: string | null,"send_on"?: string | null,"send_started_at"?: string | null,"sent_as_test"?: boolean,"sent_at"?: string | null,"standfirst"?: string | null,"status"?: Database["public"]['Enums']["issue_status"],"updated_at"?: string
                   }
                   Update: {
-                    "approved_version"?: string | null,"church_id"?: string,"coordinator_approved_at"?: string | null,"coordinator_approved_by"?: string | null,"excluded"?: (string)[],"headline"?: string | null,"id"?: string,"issue_month"?: string,"pastor_approved_at"?: string | null,"pastor_approved_by"?: string | null,"pastor_name"?: string | null,"pastor_word"?: string | null,"project_id"?: string,"send_attempts"?: number,"send_error"?: string | null,"send_live"?: boolean | null,"send_now_at"?: string | null,"send_on"?: string | null,"send_started_at"?: string | null,"sent_as_test"?: boolean,"sent_at"?: string | null,"standfirst"?: string | null,"status"?: Database["public"]['Enums']["issue_status"],"updated_at"?: string
+                    "approved_version"?: string | null,"ask_body"?: string | null,"ask_label"?: string | null,"ask_title"?: string | null,"ask_url"?: string | null,"church_id"?: string,"coordinator_approved_at"?: string | null,"coordinator_approved_by"?: string | null,"excluded"?: (string)[],"headline"?: string | null,"id"?: string,"issue_month"?: string,"layout"?: (string)[] | null,"pastor_approved_at"?: string | null,"pastor_approved_by"?: string | null,"pastor_name"?: string | null,"pastor_word"?: string | null,"poll_options"?: (string)[] | null,"poll_question"?: string | null,"preheader"?: string | null,"project_id"?: string,"send_attempts"?: number,"send_error"?: string | null,"send_live"?: boolean | null,"send_now_at"?: string | null,"send_on"?: string | null,"send_started_at"?: string | null,"sent_as_test"?: boolean,"sent_at"?: string | null,"standfirst"?: string | null,"status"?: Database["public"]['Enums']["issue_status"],"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -1122,14 +1122,14 @@ isOneToOne: false
                   ]
                 },"newsletter_items": {
                   Row: {
-                    "agreement_ticked": boolean,"body": string,"church_id": string,"created_at": string,"created_by": string | null,"id": string,"issue_id": string,"kind": Database["public"]['Enums']["newsletter_item_kind"],"names_a_person": boolean,"position": number,"source_project_id": string | null,"title": string | null
+                    "agreement_ticked": boolean,"body": string,"church_id": string,"created_at": string,"created_by": string | null,"id": string,"issue_id": string,"kind": Database["public"]['Enums']["newsletter_item_kind"],"link_label": string | null,"link_url": string | null,"names_a_person": boolean,"position": number,"source_project_id": string | null,"title": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "agreement_ticked"?: boolean,"body": string,"church_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"issue_id": string,"kind": Database["public"]['Enums']["newsletter_item_kind"],"names_a_person"?: boolean,"position"?: number,"source_project_id"?: string | null,"title"?: string | null
+                    "agreement_ticked"?: boolean,"body": string,"church_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"issue_id": string,"kind": Database["public"]['Enums']["newsletter_item_kind"],"link_label"?: string | null,"link_url"?: string | null,"names_a_person"?: boolean,"position"?: number,"source_project_id"?: string | null,"title"?: string | null
                   }
                   Update: {
-                    "agreement_ticked"?: boolean,"body"?: string,"church_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"issue_id"?: string,"kind"?: Database["public"]['Enums']["newsletter_item_kind"],"names_a_person"?: boolean,"position"?: number,"source_project_id"?: string | null,"title"?: string | null
+                    "agreement_ticked"?: boolean,"body"?: string,"church_id"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"issue_id"?: string,"kind"?: Database["public"]['Enums']["newsletter_item_kind"],"link_label"?: string | null,"link_url"?: string | null,"names_a_person"?: boolean,"position"?: number,"source_project_id"?: string | null,"title"?: string | null
                   }
                   Relationships: [
                     {
@@ -1144,6 +1144,38 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "projects"
       referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"newsletter_poll_votes": {
+                  Row: {
+                    "church_id": string,"issue_id": string,"person_id": string,"poll_option": number,"voted_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"issue_id": string,"person_id": string,"poll_option": number,"voted_at"?: string
+                  }
+                  Update: {
+                    "church_id"?: string,"issue_id"?: string,"person_id"?: string,"poll_option"?: number,"voted_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "newsletter_poll_votes_church_id_issue_id_fkey"
+      columns: ["church_id","issue_id"]
+isOneToOne: false
+      referencedRelation: "newsletter_issues"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "newsletter_poll_votes_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "newsletter_poll_votes_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
     }
                   ]
                 },"newsletter_reactions": {
@@ -2889,7 +2921,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "action_status": "open"|"done","app_role": "resident_pastor"|"purpose_head"|"gsquad_coordinator"|"teci_coordinator"|"unit_lead"|"deputy_unit_lead"|"operations_lead"|"pastoral_lead"|"newsletter_editor"|"finance","asset_status": "not_started"|"in_progress"|"done","assignment_status": "planned"|"served"|"no_show"|"cancelled"|"pending_approval","assimilation_step": "welcomed"|"values_session"|"first_serve_with_buddy"|"met_other_teams"|"day_30_conversation"|"day_90_conversation","budget_status": "not_needed"|"pending"|"approved"|"rejected","calendar_check": "not_checked"|"confirmed"|"conflict","community_category": "interest"|"location","course_kind": "discipleship"|"leadership","event_complexity": "low"|"moderate"|"high","event_size": "small"|"medium"|"large","flag_source": "inactive"|"over_limit_two_months"|"new_90_days"|"many_units"|"manual"|"leader_load","flag_status": "open"|"closed","focus_area": "discipleship"|"assimilation"|"pastoral_care"|"soul_winning","funding_kind": "free"|"ticketed"|"ministry_budget","goal_status": "draft"|"submitted"|"approved"|"retired","grid_status": "draft"|"finalised"|"approved","growth_progress": "done"|"in_progress"|"not_yet","input_status": "requested"|"received","issue_status": "draft"|"awaiting_coordinator"|"awaiting_pastor"|"approved"|"sent","leadership_change": "appointed"|"ended","link_purpose": "rsvp"|"react"|"unsubscribe","marital_status": "single"|"married","membership_status": "pending_approval"|"active"|"ended","mentor_kind": "buddy"|"apprentice"|"discipleship","network_role": "network_admin"|"network_pastor"|"network_portfolio","newsletter_item_kind": "win"|"notice","person_status": "active"|"paused"|"left","programme_area": "maturity"|"evangelism"|"assimilation","project_level": "unit"|"church","project_origin": "tec"|"network"|"global","project_status": "draft"|"submitted"|"approved"|"in_progress"|"done"|"cancelled","reaction_kind": "heart"|"pray"|"fire"|"clap","report_status": "draft"|"submitted","role_permanence": "operational"|"project","service_section": "service_experience"|"junior_church"|"teenz_nation"|"communications"|"assimilation"|"new_believers","serving_feeling": "thriving"|"doing_well"|"finding_it_hard"|"overstretched","shortfall_action": "move"|"scale_down"|"borrow"|"recruit","support_need": "none"|"training"|"fewer_slots"|"change_of_role"|"pastoral_check_in","venue_kind": "internal"|"external"
+            "action_status": "open"|"done","app_role": "resident_pastor"|"purpose_head"|"gsquad_coordinator"|"teci_coordinator"|"unit_lead"|"deputy_unit_lead"|"operations_lead"|"pastoral_lead"|"newsletter_editor"|"finance","asset_status": "not_started"|"in_progress"|"done","assignment_status": "planned"|"served"|"no_show"|"cancelled"|"pending_approval","assimilation_step": "welcomed"|"values_session"|"first_serve_with_buddy"|"met_other_teams"|"day_30_conversation"|"day_90_conversation","budget_status": "not_needed"|"pending"|"approved"|"rejected","calendar_check": "not_checked"|"confirmed"|"conflict","community_category": "interest"|"location","course_kind": "discipleship"|"leadership","event_complexity": "low"|"moderate"|"high","event_size": "small"|"medium"|"large","flag_source": "inactive"|"over_limit_two_months"|"new_90_days"|"many_units"|"manual"|"leader_load","flag_status": "open"|"closed","focus_area": "discipleship"|"assimilation"|"pastoral_care"|"soul_winning","funding_kind": "free"|"ticketed"|"ministry_budget","goal_status": "draft"|"submitted"|"approved"|"retired","grid_status": "draft"|"finalised"|"approved","growth_progress": "done"|"in_progress"|"not_yet","input_status": "requested"|"received","issue_status": "draft"|"awaiting_coordinator"|"awaiting_pastor"|"approved"|"sent","leadership_change": "appointed"|"ended","link_purpose": "rsvp"|"react"|"unsubscribe"|"vote","marital_status": "single"|"married","membership_status": "pending_approval"|"active"|"ended","mentor_kind": "buddy"|"apprentice"|"discipleship","network_role": "network_admin"|"network_pastor"|"network_portfolio","newsletter_item_kind": "win"|"notice","person_status": "active"|"paused"|"left","programme_area": "maturity"|"evangelism"|"assimilation","project_level": "unit"|"church","project_origin": "tec"|"network"|"global","project_status": "draft"|"submitted"|"approved"|"in_progress"|"done"|"cancelled","reaction_kind": "heart"|"pray"|"fire"|"clap","report_status": "draft"|"submitted","role_permanence": "operational"|"project","service_section": "service_experience"|"junior_church"|"teenz_nation"|"communications"|"assimilation"|"new_believers","serving_feeling": "thriving"|"doing_well"|"finding_it_hard"|"overstretched","shortfall_action": "move"|"scale_down"|"borrow"|"recruit","support_need": "none"|"training"|"fewer_slots"|"change_of_role"|"pastoral_check_in","venue_kind": "internal"|"external"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -3005,7 +3037,7 @@ export type CompositeTypes<
 export const Constants = {
   "public": {
           Enums: {
-            "action_status": ["open", "done"],"app_role": ["resident_pastor", "purpose_head", "gsquad_coordinator", "teci_coordinator", "unit_lead", "deputy_unit_lead", "operations_lead", "pastoral_lead", "newsletter_editor", "finance"],"asset_status": ["not_started", "in_progress", "done"],"assignment_status": ["planned", "served", "no_show", "cancelled", "pending_approval"],"assimilation_step": ["welcomed", "values_session", "first_serve_with_buddy", "met_other_teams", "day_30_conversation", "day_90_conversation"],"budget_status": ["not_needed", "pending", "approved", "rejected"],"calendar_check": ["not_checked", "confirmed", "conflict"],"community_category": ["interest", "location"],"course_kind": ["discipleship", "leadership"],"event_complexity": ["low", "moderate", "high"],"event_size": ["small", "medium", "large"],"flag_source": ["inactive", "over_limit_two_months", "new_90_days", "many_units", "manual", "leader_load"],"flag_status": ["open", "closed"],"focus_area": ["discipleship", "assimilation", "pastoral_care", "soul_winning"],"funding_kind": ["free", "ticketed", "ministry_budget"],"goal_status": ["draft", "submitted", "approved", "retired"],"grid_status": ["draft", "finalised", "approved"],"growth_progress": ["done", "in_progress", "not_yet"],"input_status": ["requested", "received"],"issue_status": ["draft", "awaiting_coordinator", "awaiting_pastor", "approved", "sent"],"leadership_change": ["appointed", "ended"],"link_purpose": ["rsvp", "react", "unsubscribe"],"marital_status": ["single", "married"],"membership_status": ["pending_approval", "active", "ended"],"mentor_kind": ["buddy", "apprentice", "discipleship"],"network_role": ["network_admin", "network_pastor", "network_portfolio"],"newsletter_item_kind": ["win", "notice"],"person_status": ["active", "paused", "left"],"programme_area": ["maturity", "evangelism", "assimilation"],"project_level": ["unit", "church"],"project_origin": ["tec", "network", "global"],"project_status": ["draft", "submitted", "approved", "in_progress", "done", "cancelled"],"reaction_kind": ["heart", "pray", "fire", "clap"],"report_status": ["draft", "submitted"],"role_permanence": ["operational", "project"],"service_section": ["service_experience", "junior_church", "teenz_nation", "communications", "assimilation", "new_believers"],"serving_feeling": ["thriving", "doing_well", "finding_it_hard", "overstretched"],"shortfall_action": ["move", "scale_down", "borrow", "recruit"],"support_need": ["none", "training", "fewer_slots", "change_of_role", "pastoral_check_in"],"venue_kind": ["internal", "external"]
+            "action_status": ["open", "done"],"app_role": ["resident_pastor", "purpose_head", "gsquad_coordinator", "teci_coordinator", "unit_lead", "deputy_unit_lead", "operations_lead", "pastoral_lead", "newsletter_editor", "finance"],"asset_status": ["not_started", "in_progress", "done"],"assignment_status": ["planned", "served", "no_show", "cancelled", "pending_approval"],"assimilation_step": ["welcomed", "values_session", "first_serve_with_buddy", "met_other_teams", "day_30_conversation", "day_90_conversation"],"budget_status": ["not_needed", "pending", "approved", "rejected"],"calendar_check": ["not_checked", "confirmed", "conflict"],"community_category": ["interest", "location"],"course_kind": ["discipleship", "leadership"],"event_complexity": ["low", "moderate", "high"],"event_size": ["small", "medium", "large"],"flag_source": ["inactive", "over_limit_two_months", "new_90_days", "many_units", "manual", "leader_load"],"flag_status": ["open", "closed"],"focus_area": ["discipleship", "assimilation", "pastoral_care", "soul_winning"],"funding_kind": ["free", "ticketed", "ministry_budget"],"goal_status": ["draft", "submitted", "approved", "retired"],"grid_status": ["draft", "finalised", "approved"],"growth_progress": ["done", "in_progress", "not_yet"],"input_status": ["requested", "received"],"issue_status": ["draft", "awaiting_coordinator", "awaiting_pastor", "approved", "sent"],"leadership_change": ["appointed", "ended"],"link_purpose": ["rsvp", "react", "unsubscribe", "vote"],"marital_status": ["single", "married"],"membership_status": ["pending_approval", "active", "ended"],"mentor_kind": ["buddy", "apprentice", "discipleship"],"network_role": ["network_admin", "network_pastor", "network_portfolio"],"newsletter_item_kind": ["win", "notice"],"person_status": ["active", "paused", "left"],"programme_area": ["maturity", "evangelism", "assimilation"],"project_level": ["unit", "church"],"project_origin": ["tec", "network", "global"],"project_status": ["draft", "submitted", "approved", "in_progress", "done", "cancelled"],"reaction_kind": ["heart", "pray", "fire", "clap"],"report_status": ["draft", "submitted"],"role_permanence": ["operational", "project"],"service_section": ["service_experience", "junior_church", "teenz_nation", "communications", "assimilation", "new_believers"],"serving_feeling": ["thriving", "doing_well", "finding_it_hard", "overstretched"],"shortfall_action": ["move", "scale_down", "borrow", "recruit"],"support_need": ["none", "training", "fewer_slots", "change_of_role", "pastoral_check_in"],"venue_kind": ["internal", "external"]
           }
         }
 } as const

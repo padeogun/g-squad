@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   batchKey,
+  effectiveLayout,
   esc,
   isToken,
   linkUrl,
@@ -10,6 +11,7 @@ import {
   monthLabel,
   renderHtml,
   renderText,
+  safeLink,
   subjectFor,
   unsubscribeHeaders,
   validFrom,
@@ -94,13 +96,86 @@ describe('renderHtml', () => {
       { appUrl: APP },
     );
     expect(html).not.toContain('G-Squad Prayer Night');
-    expect(html).not.toContain('From the teams');
-    expect(html).not.toContain('Baptisms last month');
+    expect(html).not.toContain('From the Teams');
+    expect(html).not.toContain('Growing Together');
   });
   it('shows celebrations by day and month only', () => {
     const html = renderHtml(content(), { appUrl: APP });
     expect(html).toContain('12 November');
     expect(html).not.toContain('2026-11-12');
+  });
+});
+
+// Migration 61: the Brief as cards, in the editors' order.
+describe('cards', () => {
+  const N = '22222222-2222-4222-8222-222222222222';
+  const card = { id: N, kind: 'notice' as const, title: 'Car park', body: 'Use the side entrance.', link_label: 'See the map', link_url: 'https://example.org/map' };
+  it('uses the standard order with no saved layout, then the editors\' cards', () => {
+    expect(effectiveLayout(content({ items: [card] }))).toEqual(['one_ask', 'pastor', 'gatherings', 'teams', 'celebrations', 'baptisms', 'wins', 'poll', `item:${N}`]);
+  });
+  it('follows the saved order, drops unknown names and never loses a new card', () => {
+    expect(effectiveLayout(content({ items: [card], layout: ['wins', 'item:gone', 'pastor', 'wins'] }))).toEqual(['wins', 'pastor', `item:${N}`]);
+  });
+  it('puts the cards in the email in that order and leaves out removed sections', () => {
+    const html = renderHtml(content({ items: [...content().items, card], layout: [`item:${N}`, 'wins', 'pastor'] }), { appUrl: APP });
+    const at = (t: string) => html.indexOf(t);
+    expect(at('Car park')).toBeGreaterThan(-1);
+    expect(at('Car park')).toBeLessThan(at('Twins welcomed.'));
+    expect(at('Twins welcomed.')).toBeLessThan(at('God is calling us to relevance.'));
+    expect(html).not.toContain('G-Squad Prayer Night');
+    expect(html).toContain('href="https://example.org/map"');
+    const t = renderText(content({ items: [card], layout: ['pastor', `item:${N}`] }), { appUrl: APP });
+    expect(t.indexOf('A WORD FROM PASTOR')).toBeLessThan(t.indexOf('CAR PARK'));
+    expect(t).not.toContain('UPCOMING GATHERINGS');
+  });
+  it('shows the one ask with its button, and the preview text hidden', () => {
+    const html = renderHtml(
+      content({ preheader: 'Pastor\'s word & two gatherings', ask: { title: 'Join the workshop', body: 'Saturday', label: 'Save my place', url: 'https://example.org/w' } }),
+      { appUrl: APP },
+    );
+    expect(html).toContain('Join the workshop');
+    expect(html).toContain('href="https://example.org/w"');
+    expect(html).toContain('display:none');
+    expect(html).toContain('Pastor&#39;s word &amp; two gatherings');
+  });
+  it('drops any link that is not plain https', () => {
+    for (const bad of ['javascript:alert(1)', 'http://example.org', 'https://a.org/x y', 'https://a.org/"onmouseover=x', 'data:text/html,x', 'https://a.org/\u00a0x', 'https://a.org/\u202ex', 'https://tec.org@other.example/', null]) {
+      expect(safeLink(bad)).toBeNull();
+      const html = renderHtml(content({ items: [{ ...card, link_url: bad }] }), { appUrl: APP });
+      expect(html).not.toContain('See the map');
+    }
+    expect(safeLink('https://example.org/a?b=c')).toBe('https://example.org/a?b=c');
+  });
+  it('escapes the editors\' cards', () => {
+    const html = renderHtml(content({ items: [{ ...card, title: '<b>x</b>', body: '<img src=x onerror=y>' }] }), { appUrl: APP });
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+  });
+});
+
+// Migration 62: "You choose next month".
+describe('poll', () => {
+  const poll = { question: 'What should January cover?', options: ['Prayer and fasting', 'Careers & calling'] };
+  it('gives each member a personal link per option, and leaves out options with no link', () => {
+    const html = renderHtml(content({ poll }), {
+      appUrl: APP,
+      links: { unsubscribe: 'u'.repeat(64), react: {}, vote: { '1': 'v'.repeat(64) } },
+    });
+    expect(html).toContain('What should January cover?');
+    expect(html).toContain(`${APP}/e/${'v'.repeat(64)}`);
+    expect(html).toContain('Prayer and fasting');
+    expect(html).not.toContain('Careers &amp; calling');
+  });
+  it('shows every option in a preview, escaped, and in plain text', () => {
+    const html = renderHtml(content({ poll }), { appUrl: APP, links: null });
+    expect(html).toContain('Careers &amp; calling');
+    const t = renderText(content({ poll }), { appUrl: APP });
+    expect(t).toContain('YOU CHOOSE NEXT MONTH');
+    expect(t).toContain(`- Careers & calling: ${APP}/e/test`);
+  });
+  it('is left out with no question or when taken out of the layout', () => {
+    expect(renderHtml(content(), { appUrl: APP })).not.toContain('You choose next month');
+    expect(renderHtml(content({ poll, layout: ['pastor'] }), { appUrl: APP })).not.toContain('What should January cover?');
   });
 });
 

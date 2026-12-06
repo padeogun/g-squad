@@ -11,6 +11,10 @@ import {
   parseTestList,
   startableMonths,
   toggleExcluded,
+  addCard,
+  addableSections,
+  moveCard,
+  removeCard,
 } from './newsletter';
 
 describe('startableMonths', () => {
@@ -87,6 +91,7 @@ describe('linkWords', () => {
     expect(linkWords({ purpose: 'rsvp', event: 'Prayer Night' }).ask).toMatch(/Prayer Night/);
     expect(linkWords({ purpose: 'react', reaction: 'pray' }).ask).toMatch(/Praying/);
     expect(linkWords({ purpose: 'unsubscribe' }).button).toBe('Stop the emails');
+    expect(linkWords({ purpose: 'vote', option: 'Careers and calling' }).ask).toMatch(/Careers and calling/);
   });
 });
 
@@ -101,5 +106,25 @@ describe('heldForSendNow', () => {
     expect(heldForSendNow({ ...base, pastor_approved_at: '2027-01-03T10:00:00Z' }, 9)).toBe(true);
     expect(heldForSendNow({ ...base, pastor_approved_at: '2027-01-03T08:59:00Z' }, 9)).toBe(false);
     expect(heldForSendNow({ ...base, pastor_approved_at: '2027-01-03T10:00:00Z', send_now_at: '2027-01-03T11:00:00Z' }, 9)).toBe(false);
+  });
+});
+
+// Migration 61: arranging the Brief's cards.
+describe('card layout', () => {
+  const L = ['one_ask', 'pastor', 'gatherings', 'wins'];
+  it('moves a card up, down and to any place, keeping the others in order', () => {
+    expect(moveCard(L, 2, 1)).toEqual(['one_ask', 'gatherings', 'pastor', 'wins']);
+    expect(moveCard(L, 0, 3)).toEqual(['pastor', 'gatherings', 'wins', 'one_ask']);
+    expect(moveCard(L, 3, 99)).toEqual(L);
+    expect(moveCard(L, 1, -5)).toEqual(['pastor', 'one_ask', 'gatherings', 'wins']);
+    expect(moveCard(L, 9, 0)).toEqual(L);
+  });
+  it('removes and adds cards, once each', () => {
+    expect(removeCard(L, 'pastor')).toEqual(['one_ask', 'gatherings', 'wins']);
+    expect(addCard(L, 'pastor')).toEqual(L);
+    expect(addCard(L, 'item:x')).toEqual([...L, 'item:x']);
+  });
+  it('offers the built-in sections not in the issue, in the standard order', () => {
+    expect(addableSections(L)).toEqual(['teams', 'celebrations', 'baptisms', 'poll']);
   });
 });
