@@ -5,7 +5,8 @@
 // used by a scanner is gone before the leader clicks it. The leader presses "Sign in", and
 // only then is the link's token hash exchanged for a session. It works on any device, not only
 // the one that asked for the link. If the link is no longer valid, the page says so and offers
-// the sign-in page, where the 8-digit code from the same email also works.
+// the sign-in page, where the 8-digit code from the same email also works. An expired
+// invitation is different: only the inviter can send a new one, so the page says that instead.
 // -------------------------------------------------------------------------------------
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate } from 'react-router-dom';
@@ -63,7 +64,24 @@ export function AuthConfirm() {
           </div>
         </div>
         <Card title={invited ? 'Accept your invitation' : 'Sign in'}>
-          {state === 'failed' ? (
+          {state === 'failed' && invited ? (
+            // An expired INVITATION can't be replaced from the sign-in page: until a leader has
+            // accepted, Supabase treats a sign-in request as a new sign-up and refuses it (sign-ups
+            // are off), and the sign-in page deliberately looks the same either way (review J04).
+            // Seen 7 Dec 2026: a leader followed the old advice and no email came. Only a resend
+            // by the inviter (Leaders page) helps, so say that and don't offer the sign-in page.
+            <div ref={message} tabIndex={-1}>
+              <Notice tone="warn" title="This invitation link has already been used or has expired">
+                Invitation links work once, for an hour. Ask the person who invited you to resend your invitation
+                from the Leaders page, then click the link in the newest email within the hour. Older invitation
+                emails stop working when a new one is sent.
+              </Notice>
+              {/* Review 71 I01: someone who already accepted and reopens this old email can sign in normally. */}
+              <p style={{ marginTop: 12 }}>
+                Already signed in to G-Squad before? <Link to="/sign-in">Go to the sign-in page</Link>
+              </p>
+            </div>
+          ) : state === 'failed' ? (
             <div ref={message} tabIndex={-1}>
               <Notice tone="warn" title="This link has already been used or has expired">
                 Each link works once, for an hour. Go to the sign-in page and ask for a new one; you can also type

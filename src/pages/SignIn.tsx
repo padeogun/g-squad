@@ -89,7 +89,8 @@ export function SignIn() {
               <Notice tone="ok" title="Check your email">
                 If this address belongs to a G-Squad leader, an email is on its way. Open its link and press Sign
                 in, or type its 8-digit code here. Both work once, for an hour. If nothing arrives within a few
-                minutes, check your spam folder, then try again.
+                minutes, check your spam folder, then try again. Invited but never signed in? Ask the person who
+                invited you to resend your invitation instead.
               </Notice>
               <TextField
                 id="code"
