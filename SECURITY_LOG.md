@@ -2374,3 +2374,15 @@ Nothing above Info. No database change.
 | AA07 | Info | Missing checks and docs. | Add them. | Fixed: checks that the Operations Lead and Resident Pastor cannot read votes and that the export holds them in words (with the existing vote, stats, change-sends-back and editors-only checks); `docs/database.md` lists migrations 61 and 62. | tests, docs |
 
 **Checks:** `npm run check` passes (355 unit tests). `npm run db:test`: 1821 of 1821, and the sample data load/remove check passes.
+
+## Security review 71 — Expired invitation links (7 Dec 2026)
+
+Why: an invited leader clicked an 18-hour-old invitation (links last 1 hour). The expired-link page sent him to the sign-in page, but Supabase refuses sign-in requests from people who never accepted an invitation (sign-ups are off), and the sign-in page shows the same answer for every address (J04), so no email came. Now an expired *invitation* tells the person to ask their inviter to resend it. The sign-in page adds one fixed sentence saying the same.
+
+Independent review (a separate reviewer agent) of `AuthConfirm.tsx`, `SignIn.tsx` and `AuthConfirm.test.tsx`:
+- Account enumeration: none. The message depends only on the link's own `type`, never on the server's reply. The sign-in page text is the same for every address (J04 kept).
+- `type=invite` in a crafted link: it only picks between two fixed messages. `parseEmailLink` accepts only invite/email/magiclink, and the token is still checked by Supabase.
+- XSS, open redirect, session switching: none. L06 behaviour is unchanged and still tested.
+- I01 (informational, fixed): a leader who already accepted and reopens the old invitation email would have lost the sign-in link. It is now shown as "Already signed in to G-Squad before? Go to the sign-in page".
+
+No database, function or settings changes.
