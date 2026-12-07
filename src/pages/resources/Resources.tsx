@@ -1,0 +1,269 @@
+// -------------------------------------------------------------------------------------
+// Leader resources (migration 63, Paul 7 Dec 2026): the library.
+//   Grow          tools and resources for leaders to develop themselves and their teams.
+//   Team toolkit  documents, SOPs and templates for carrying out team tasks.
+//   Waiting       SOP versions waiting for the Leadership (Operations Lead, Resident Pastor).
+// Readers see published resources for the whole church and for their own purpose or team;
+// editors also see their drafts and retired resources. The G-Squad Coordinator keeps the
+// category list at the foot of the page. RLS decides every row; this page only arranges them.
+// -------------------------------------------------------------------------------------
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { TEC } from '../../design-system';
+import { friendlyError } from '../../data/errors';
+import { hasRole, useMe } from '../../auth/useMe';
+import { byId, usePurposes, useUnits } from '../../data/reference';
+import { londonToday } from '../../data/serviceAttendance';
+import { shortDate } from '../../data/sundays';
+import {
+  editableScopes,
+  isResourceApprover,
+  isReviewDue,
+  KIND_LABELS,
+  SHELF_KINDS,
+  useResourceCategories,
+  useResourceLibrary,
+  useSaveCategory,
+  useWaitingForLeadership,
+  type LibraryRow,
+  type ResourceKind,
+  type ResourceShelf,
+} from '../../data/resources';
+import { OpenResource } from '../../components/ResourcesHere';
+import { LoadingState } from '../../components/LoadingState';
+
+const { SectionHeading, Card, Notice, Chip, Button, Segmented, TextField, SelectField, Checkbox, DataTable } = TEC;
+
+type View = 'grow' | 'toolkit' | 'waiting';
+
+export function Resources() {
+  const me = useMe();
+  const navigate = useNavigate();
+  const library = useResourceLibrary();
+  const categories = useResourceCategories();
+  const units = useUnits();
+  const purposes = usePurposes();
+  const approver = isResourceApprover(me.data);
+  const waiting = useWaitingForLeadership(approver);
+
+  const [view, setView] = useState<View>('grow');
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [kind, setKind] = useState('');
+  const [showRetired, setShowRetired] = useState(false);
+
+  const scopes = editableScopes(me.data, units.data ?? []);
+  const canAdd = scopes.church || scopes.purposeIds.length > 0 || scopes.unitIds.length > 0;
+  const today = londonToday();
+
+  // The rows for this shelf after the filters (search is on title, summary and who prepared it).
+  const rows = useMemo(() => {
+    if (view === 'waiting') return [];
+    const q = search.trim().toLowerCase();
+    return (library.data ?? []).filter(
+      (r) =>
+        r.shelf === view &&
+        (showRetired || !r.is_retired) &&
+        (!category || r.category_id === category) &&
+        (!kind || r.kind === kind) &&
+        (!q || [r.title, r.summary, r.prepared_by].some((t) => t?.toLowerCase().includes(q))),
+    );
+  }, [library.data, view, search, category, kind, showRetired]);
+
+  if (me.isPending || library.isPending) return <LoadingState />;
+
+  const unitsById = byId(units.data);
+  const purposesById = byId(purposes.data);
+  // Who a resource is for, in words.
+  const forWhom = (r: LibraryRow) =>
+    r.unit_id ? (unitsById.get(r.unit_id)?.name ?? 'A team') : r.purpose_id ? (purposesById.get(r.purpose_id)?.name ?? 'A purpose') : 'Whole church';
+
+  const waitingCount = waiting.data?.length ?? 0;
+  const options: { key: View; label: string }[] = [
+    { key: 'grow', label: 'Grow' },
+    { key: 'toolkit', label: 'Team toolkit' },
+    ...(approver ? [{ key: 'waiting' as View, label: `Waiting for the Leadership ${waitingCount}` }] : []),
+  ];
+
+  return (
+    <>
+      <SectionHeading eyebrow="Leader resources" title="Leader resources" rule>
+        Tools to grow as a leader and to grow your team, and the documents, SOPs and templates your team needs to do its work.
+      </SectionHeading>
+
+      {library.isError && <Notice tone="danger">{friendlyError(library.error)}</Notice>}
+
+      <div className="app-filter-bar">
+        <Segmented
+          label="Shelf"
+          options={options.map((o) => o.label)}
+          value={options.find((o) => o.key === view)?.label}
+          onChange={(v) => setView(options.find((o) => o.label === v)?.key ?? 'grow')}
+        />
+        {canAdd && (
+          <Button type="button" icon="plus" variant="lime" onClick={() => navigate('/resources/new')}>
+            Add a resource
+          </Button>
+        )}
+      </div>
+
+      {view === 'waiting' ? (
+        <WaitingList rows={waiting.data ?? []} error={waiting.error} />
+      ) : (
+        <>
+          <div className="app-filter-bar">
+            <TextField id="res-search" label="Search" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} />
+            <SelectField
+              id="res-category"
+              label="Category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              options={[{ value: '', label: 'All categories' }, ...(categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))]}
+            />
+            <SelectField
+              id="res-kind"
+              label="Kind"
+              value={kind}
+              onChange={(e) => setKind(e.target.value)}
+              options={[{ value: '', label: 'All kinds' }, ...SHELF_KINDS[view as ResourceShelf].map((k) => ({ value: k, label: KIND_LABELS[k] }))]}
+            />
+            {canAdd && <Checkbox label="Show retired" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} />}
+          </div>
+
+          {rows.length === 0 ? (
+            <Card>
+              <p style={{ margin: 0 }}>
+                {view === 'grow' ? 'No resources for growing yet.' : 'No team toolkit resources yet.'}
+                {canAdd ? ' Add one with "Add a resource".' : ''}
+              </p>
+            </Card>
+          ) : (
+            <div className="app-table-scroll">
+              <DataTable
+                caption={view === 'grow' ? 'Grow' : 'Team toolkit'}
+                columns={[
+                  { key: 'title', label: 'Resource' },
+                  { key: 'kind', label: 'Kind' },
+                  { key: 'category', label: 'Category' },
+                  { key: 'for', label: 'For' },
+                  { key: 'state', label: 'State' },
+                  { key: 'open', label: 'Open' },
+                ]}
+                rows={rows.map((r) => ({
+                  id: r.id ?? undefined,
+                  title: (
+                    <span>
+                      <Link to={`/resources/${r.id}`}>{r.title}</Link>
+                      {r.summary && (
+                        <>
+                          <br />
+                          <span className="type-caption">{r.summary.length > 140 ? `${r.summary.slice(0, 140)}…` : r.summary}</span>
+                        </>
+                      )}
+                    </span>
+                  ),
+                  kind: KIND_LABELS[r.kind as ResourceKind],
+                  category: r.category_name,
+                  for: forWhom(r),
+                  state: <ResourceState r={r} today={today} />,
+                  open: r.version_id ? <OpenResource link={r.link_url} filePath={r.file_path} fileName={r.file_name} /> : '',
+                }))}
+              />
+            </div>
+          )}
+        </>
+      )}
+
+      {hasRole(me.data, 'gsquad_coordinator') && me.data && <CategoriesCard churchId={me.data.churchId} />}
+    </>
+  );
+}
+
+// Chips for a row: not yet published (editors only see these), retired, or review due.
+function ResourceState({ r, today }: { r: LibraryRow; today: string }) {
+  if (r.is_retired) return <Chip tone="neutral">Retired</Chip>;
+  if (!r.version_id) return <Chip tone="warn">Not published yet</Chip>;
+  if (isReviewDue(r.review_due_on, today)) return <Chip tone="danger">Review due</Chip>;
+  return <Chip tone="ok">{`v${r.version_no}`}</Chip>;
+}
+
+// SOP versions waiting for the Leadership, oldest first. The decision is recorded on the
+// resource's own page, where the version can be opened first.
+function WaitingList({ rows, error }: { rows: NonNullable<ReturnType<typeof useWaitingForLeadership>['data']>; error: unknown }) {
+  const navigate = useNavigate();
+  if (error) return <Notice tone="danger">{friendlyError(error)}</Notice>;
+  if (rows.length === 0) {
+    return (
+      <Card>
+        <p style={{ margin: 0 }}>Nothing is waiting for the Leadership.</p>
+      </Card>
+    );
+  }
+  return (
+    <>
+      <Notice tone="info">
+        After the Leadership has decided, record it here: open the SOP, then approve it or send it back with a note. You cannot record a decision on a version you wrote or submitted.
+      </Notice>
+      {rows.map((w) => (
+        <Card key={w.id} title={w.resources?.title ?? 'SOP'}>
+          <p style={{ margin: 0 }}>
+            Version {w.version_no}
+            {w.resources?.prepared_by ? `, prepared by ${w.resources.prepared_by}` : ''}
+            {w.submitted_at ? `, submitted ${shortDate(w.submitted_at.slice(0, 10))}` : ''}
+          </p>
+          {w.change_note && <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{w.change_note}</p>}
+          <div className="tec-row" style={{ padding: 0 }}>
+            <Button type="button" size="sm" variant="secondary" onClick={() => navigate(`/resources/${w.resource_id}`)}>
+              Open and decide
+            </Button>
+          </div>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+// The G-Squad Coordinator's category list: add, rename, reorder, stop offering.
+function CategoriesCard({ churchId }: { churchId: string }) {
+  const categories = useResourceCategories();
+  const save = useSaveCategory();
+  const [name, setName] = useState('');
+  const list = categories.data ?? [];
+  return (
+    <Card title="Categories">
+      <p className="type-caption" style={{ margin: 0 }}>
+        The categories leaders choose from. A category no longer offered stays on the resources already in it.
+      </p>
+      {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
+      {list.map((c) => (
+        <div key={c.id} className="tec-row" style={{ padding: 0, alignItems: 'center' }}>
+          <span style={{ flex: 1 }}>{c.name}</span>
+          {!c.is_active && <Chip tone="neutral">Not offered</Chip>}
+          <Button
+            type="button"
+            size="sm"
+            variant="quiet"
+            disabled={save.isPending}
+            onClick={() => save.mutate({ id: c.id, church_id: churchId, name: c.name, position: c.position, is_active: !c.is_active })}
+          >
+            {c.is_active ? 'Stop offering' : 'Offer again'}
+          </Button>
+        </div>
+      ))}
+      <form
+        className="app-inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!name.trim()) return;
+          const position = Math.min(999, (list.reduce((m, c) => Math.max(m, c.position), 0) || 0) + 10);
+          save.mutate({ church_id: churchId, name, position, is_active: true }, { onSuccess: () => setName('') });
+        }}
+      >
+        <TextField id="res-cat-new" label="New category" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        <Button type="submit" size="sm" icon="plus" disabled={save.isPending || !name.trim()}>
+          Add
+        </Button>
+      </form>
+    </Card>
+  );
+}

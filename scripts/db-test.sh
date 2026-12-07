@@ -269,6 +269,13 @@ expect "newer areas in the sample" "$(sq "select (select count(*) from public.se
   and (select count(*) from public.audit_log where action = 'sample_data_row') = 60
   and (select count(*) from public.audit_log where action = 'sample_data_link') = 3")" t
 
+# Migration 63: nine sample resources (links to example.org only, no stored files), each with a
+# published version, and one SOP change waiting for the Leadership.
+expect "sample resources" "$(sq "select (select count(*) from public.resources where title like '% (sample)') || ',' ||
+  (select count(*) from public.resource_versions where status = 'published') || ',' ||
+  (select count(*) from public.resource_versions where status = 'submitted') || ',' ||
+  (select count(*) from public.resource_versions where link_url not like 'https://example.org/%' or file_path is not null)")" "9,9,1,0"
+
 # Someone not in the sample (as a tester would type in), serving in a sample role. A run of show
 # of theirs also names a sample person as leading a part (kept as text when the person goes).
 sq "
@@ -360,6 +367,7 @@ sq "
          jsonb_build_object('source', case when body like 'Real feedback,%' then 'supabase/sample-data.sql' else 'elsewhere' end) from f;" > /dev/null
 notices_before_remove=$(sq "select count(*) from public.leadership_notices")
 srun "$work/remove.sql"
+expect "sample resources left" "$(sq "select count(*) from public.resources where title like '% (sample)'")" 0
 expect "sample people left" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 0
 expect "sample projects left" "$(sq "select count(*) from public.projects where description like 'Sample data%'")" 0
 expect "sample rota roles left" "$(sq "select count(*) from public.church_roles where description like 'Sample data%'")" 0

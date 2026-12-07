@@ -16,6 +16,8 @@ import { longDate, todayIso } from '../../data/sundays';
 import { useUnitAssignments, type Assignment } from '../../data/rota';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+// Migration 63: leader resources shown where they are needed.
+import { ResourcesHere } from '../../components/ResourcesHere';
 
 const { SectionHeading, Card, Button, SelectField, Notice, TextField } = TEC;
 
@@ -41,6 +43,7 @@ export function CheckIn() {
   return (
     <div className="app-phone">
       <SectionHeading eyebrow="Sunday check-in" title={longDate(date)} rule />
+      <ResourcesHere place="check_in" />
       {choices.length === 0 ? (
         <Notice tone="info" title="For Team Leads">
           Check-in is done by each team's lead.

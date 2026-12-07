@@ -39,6 +39,8 @@ import { GoalsCard } from './GoalsCard';
 import { useProgrammes } from '../../data/programmes';
 import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
+// Migration 63: leader resources shown where they are needed.
+import { ResourcesHere } from '../../components/ResourcesHere';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -147,6 +149,7 @@ function ProjectPage({ p }: { p: ProjectRow }) {
           {r && <ReadinessCard r={r} />}
           <DemandCard p={p} canManage={canManage} shortfall={r?.shortfall ?? null} />
           <InputsCard projectId={p.id} canManage={canManage} myId={me.data?.id} />
+          <ResourcesHere place="projects" projectTypeId={p.type_id} />
         </aside>
       </div>
     </>
