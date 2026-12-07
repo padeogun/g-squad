@@ -2386,3 +2386,49 @@ Independent review (a separate reviewer agent) of `AuthConfirm.tsx`, `SignIn.tsx
 - I01 (informational, fixed): a leader who already accepted and reopens the old invitation email would have lost the sign-in link. It is now shown as "Already signed in to G-Squad before? Go to the sign-in page".
 
 No database, function or settings changes.
+
+## Security review 72 — Leader resources (migration 63, 7 Dec 2026)
+
+What changed: a library of leader resources. It has two shelves, Grow and Team toolkit. Resources are links or files in a private Supabase Storage bucket (`leader-resources`, 20 MB, PDF, Office, PNG and JPEG only). Every resource has numbered versions, and a resource can also be shown where it is needed (the one-to-one form, Sunday Operations, Rota, check-in, project and event pages, the Greatness Brief editor).
+
+Who may do what (Paul, 7 Dec 2026):
+- The Coordinator and Operations Lead add and change resources anywhere. A Purpose Head does so for their purpose and its teams. A Team Lead does so for their own team.
+- Every leader reads church-wide resources. Each purpose's and team's own leaders read theirs.
+- SOPs are submitted by Purpose Heads and accepted by the Leadership. The G-Squad Coordinator files the acceptance and maintains SOPs. The Resident Pastor or Operations Lead may record the acceptance instead.
+
+Independent review (a separate reviewer agent) of the migration, the storage rules, the tests and the screens. Findings and fixes:
+
+- **AB01 (medium, fixed).** An approver who was also an editor could take a submitted version back, swap its link, let the author resubmit it, and then approve it. The fix adds `resource_versions.content_by`, kept by the database, which records everyone who wrote or changed the content. Nobody on that list, nor the submitter, may record the decision. Because Paul decided the same day that SOPs come from Purpose Heads and the Coordinator, the Operations Lead and Team Leads can no longer edit SOPs at all (`app.can_edit_resource_row`).
+- **AB02 (low-medium, fixed).** A file stored as `.pdf` could be offered for download as `name.exe`. The fix adds a check that the file name's extension matches the stored file's.
+- **AB03 (low, fixed).** Sample removal matched titles ending "(sample)", so a real resource with such a title, and its published history, could be removed. The fix adds `resources.is_sample`, which only the sample load sets and nobody can change. A db-test check keeps a leader's own "(sample)" title.
+- **AB04 (low, fixed).** A draft could be published on a retired resource. Submitting, publishing or approving is now refused while the resource is retired.
+- **AB05 (low, fixed).** An author could stretch an approved SOP's review period, or move it to another audience, without approval. Once an SOP has a published version, only the Coordinator changes who it is for and its review period.
+- **AB06 (low, partly fixed).**
+  - Fixed: there are at most 30 files per resource folder.
+  - Fixed: a file named by any version cannot be deleted (a draft's file goes when the draft is deleted).
+  - Fixed: a version whose file has gone cannot be submitted or published.
+  - Open: there is no clean-up job yet for files left behind by an abandoned upload, or by a resource deleted with only drafts.
+  - Open: storage uploads and deletes are not in the audit log. Row changes are.
+- **AB07 (informational, open).** The local shim does not run the Storage API. Before merging, run one end-to-end check on a Supabase branch or the test project:
+  - creating the bucket and its policies in a migration works;
+  - an upload with `upsert: false` succeeds;
+  - overwriting a file is refused;
+  - removing a published file is refused;
+  - a signed link is refused for someone who may not read the file.
+- **AB08 (informational, fixed).** The old sample functions (`*_m59`) are no longer callable by `service_role`, only through their wrappers.
+- **AB09 (informational, fixed).** Approvers can now open the files of versions they sent back.
+
+Checked and fine:
+- Forged deciders and dates.
+- Approving one's own version.
+- Changing kind or shelf.
+- Changes to published versions.
+- Cross-church links (composite foreign keys).
+- The security-invoker view.
+- Path checks before casts in storage rules.
+- No storage update policy (so no overwrite).
+- Draft files hidden from readers.
+- Links are https only, with no `@` in the host.
+- Files open through 60-second signed links as downloads.
+
+Database checks: 1,922 of 1,922 pass. The sample data load and removal pass.

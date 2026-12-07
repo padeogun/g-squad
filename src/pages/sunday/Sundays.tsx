@@ -13,6 +13,8 @@ import { finaliseDeadline, longDate, nextSunday, shortDate, todayIso, useSundays
 import { hasRole, useMe } from '../../auth/useMe';
 import { GridStatus } from './GridStatus';
 import { LoadingState } from '../../components/LoadingState';
+// Migration 63: leader resources shown where they are needed.
+import { ResourcesHere } from '../../components/ResourcesHere';
 
 const { SectionHeading, Card, Button, TextField, Notice, DataTable } = TEC;
 
@@ -51,6 +53,7 @@ export function Sundays() {
         One service each Sunday. The Operations Lead builds the grid, finalises it by the Thursday before, and the
         Resident Pastor approves it.
       </SectionHeading>
+      <ResourcesHere place="sunday_operations" />
       {canBuild && <SetUpSunday existing={(sundays.data ?? []).map((g) => g.service_date)} />}
       <Card title={`Coming Sundays (${coming.length})`}>
         {sundays.isPending && <LoadingState />}

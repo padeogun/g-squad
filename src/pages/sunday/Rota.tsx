@@ -21,6 +21,8 @@ import { needsSundayOff, buildEvents, buildRota, fitsLimit, monthBounds, placeHo
 import { useSettings } from '../../data/newsletter';
 import { hasRole, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+// Migration 63: leader resources shown where they are needed.
+import { ResourcesHere } from '../../components/ResourcesHere';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip } = TEC;
 
@@ -55,6 +57,7 @@ export function Rota() {
         Sundays, events, outreach and team activities. Every place counts its hours towards one monthly limit across all
         teams, so nobody is asked to carry too much.
       </SectionHeading>
+      <ResourcesHere place="rota" />
       {choices.length === 0 ? (
         <Notice tone="info" title="For Team Leads">
           The rota is filled by each team's lead. You don't lead a team.
