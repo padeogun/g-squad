@@ -46,6 +46,8 @@ import { engagementFacts, usePersonEngagement } from '../../data/attendance';
 import { FOCUS_AREAS, focusName, GROWTH_PROGRESS, previousQuarter, type FocusArea, type GrowthProgress } from '../../data/focus';
 import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
+// Migration 63: leader resources shown where they are needed.
+import { ResourcesHere } from '../../components/ResourcesHere';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox } = TEC;
 
@@ -242,6 +244,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       <SectionHeading eyebrow={`${unitName} · ${quarterLabel(oto?.quarter_start ?? q)}`} title={`One-to-one with ${name}`} rule>
         {oto ? `Held ${shortDate(oto.held_on)}.` : 'Short notes for each area. Values are recognised, never scored.'}
       </SectionHeading>
+      <ResourcesHere place="one_to_ones" title="Help for this conversation" />
       <p style={{ margin: 0 }}>
         <Link to="/one-to-ones">All one-to-ones</Link>
       </p>

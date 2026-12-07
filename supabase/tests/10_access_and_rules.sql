@@ -7812,7 +7812,344 @@ select test.ok(app.can_decide_absence((select id from public.absences where user
 reset role;
 select test.login('');
 
--- ---------- Migration 63: network foundation (network sign-ins see no church data) -------
+-- =====================================================================================
+-- Migration 63 (Paul, 7 Dec 2026): leader resources. Who adds and changes them (Coordinator
+-- and Operations Lead church-wide, Purpose Head for their purpose, Team Lead for their team),
+-- who reads them (every leader church-wide; a purpose or team's own leaders; Coordinator,
+-- Operations Lead and Resident Pastor all), SOPs approved by the Leadership (recorded by the
+-- Operations Lead or Resident Pastor, never on their own version), versions, links and the
+-- private file bucket.
+-- =====================================================================================
+reset role; select test.login('');
+do $$
+declare a uuid := test.id('churchA'); v uuid; u text;
+begin
+  insert into public.purposes (church_id, name) values (a, 'Resource Purpose One') returning id into v; insert into test.ids values ('RP1', v);
+  insert into public.purposes (church_id, name) values (a, 'Resource Purpose Two') returning id into v; insert into test.ids values ('RP2', v);
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('RP1'), 'Resource Team One') returning id into v; insert into test.ids values ('RU1', v);
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('RP1'), 'Resource Team Two') returning id into v; insert into test.ids values ('RU2', v);
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('RP2'), 'Resource Team Three') returning id into v; insert into test.ids values ('RU3', v);
+  foreach u in array array['r_ph', 'r_tl', 'r_dep', 'r_tl3', 'r_plain'] loop
+    v := gen_random_uuid();
+    insert into auth.users (id, email) values (v, u || '@example.org');
+    insert into public.app_users (id, church_id, display_name) values (v, a, initcap(u));
+    insert into test.ids values (u, v);
+  end loop;
+  insert into public.role_assignments (church_id, user_id, role, purpose_id, unit_id) values
+    (a, test.id('r_ph'), 'purpose_head', test.id('RP1'), null),
+    (a, test.id('r_tl'), 'unit_lead', null, test.id('RU1')),
+    (a, test.id('r_dep'), 'deputy_unit_lead', null, test.id('RU1')),
+    (a, test.id('r_tl3'), 'unit_lead', null, test.id('RU3')),
+    (a, test.id('r_plain'), 'newsletter_editor', null, null);
+end $$;
+insert into test.ids select 'cat_events', id from public.resource_categories where church_id = test.id('churchA') and name = 'Events';
+insert into test.ids select 'cat_team', id from public.resource_categories where church_id = test.id('churchA') and name = 'Leading your team';
+select test.ok((select count(*) from public.resource_categories where church_id = test.id('churchA')) = 7
+               and (select count(*) from public.resource_categories where church_id = test.id('churchB')) = 7,
+               'M63: every church starts with the seven resource categories');
+
+-- Categories: the Coordinator keeps the list; other leaders read it.
+select test.login('r_plain'); set role authenticated;
+select test.ok((select count(*) from public.resource_categories) = 7, 'M63: every leader reads the categories (own church only)');
+select test.throws($q$insert into public.resource_categories (church_id, name) values (app.current_church_id(), 'Mine')$q$,
+                   'M63: a leader who is not the Coordinator cannot add a category');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives($q$insert into public.resource_categories (church_id, name, position) values (app.current_church_id(), 'Finance', 80)$q$,
+                  'M63: the Coordinator adds a category');
+reset role;
+
+-- Adding resources, by scope.
+select test.login('r_tl'); set role authenticated;
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, unit_id)
+                            values (app.current_church_id(), 'toolkit', 'template', 'RU1 template', %L, %L)$q$, test.id('cat_team'), test.id('RU1')),
+                  'M63: a Team Lead adds a resource for their own team');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, unit_id)
+                             values (app.current_church_id(), 'toolkit', 'template', 'RU3 template', %L, %L)$q$, test.id('cat_team'), test.id('RU3')),
+                   'M63: ... not for another team');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
+                             values (app.current_church_id(), 'toolkit', 'template', 'Church template', %L)$q$, test.id('cat_team')),
+                   'M63: ... nor for the whole church');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, purpose_id)
+                             values (app.current_church_id(), 'toolkit', 'template', 'Purpose template', %L, %L)$q$, test.id('cat_team'), test.id('RP1')),
+                   'M63: ... nor for their purpose');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, purpose_id)
+                            values (app.current_church_id(), 'toolkit', 'document', 'RP1 document', %L, %L)$q$, test.id('cat_team'), test.id('RP1')),
+                  'M63: a Purpose Head adds a resource for their purpose');
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, unit_id)
+                            values (app.current_church_id(), 'grow', 'video', 'RU2 video', %L, %L)$q$, test.id('cat_team'), test.id('RU2')),
+                  'M63: ... and for a team in it');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, unit_id)
+                             values (app.current_church_id(), 'toolkit', 'template', 'RU3 by PH', %L, %L)$q$, test.id('cat_team'), test.id('RU3')),
+                   'M63: ... not for a team in another purpose');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
+                             values (app.current_church_id(), 'grow', 'book', 'Church book by PH', %L)$q$, test.id('cat_team')),
+                   'M63: ... nor for the whole church');
+reset role; select test.login('coord'); set role authenticated;
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
+                             values (app.current_church_id(), 'toolkit', 'sop', 'Church SOP no review', %L)$q$, test.id('cat_events')),
+                   'M63: an SOP needs a review period');
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months, places, prepared_by)
+                            values (app.current_church_id(), 'toolkit', 'sop', 'Church SOP', %L, 12, '{projects}', 'Events committee')$q$, test.id('cat_events')),
+                  'M63: the Coordinator adds a church-wide SOP');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
+                             values (app.current_church_id(), 'toolkit', 'book', 'Misplaced book', %L)$q$, test.id('cat_team')),
+                   'M63: a book sits on the Grow shelf, not the Team toolkit');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, places)
+                             values (app.current_church_id(), 'grow', 'book', 'Bad place', %L, '{admin}')$q$, test.id('cat_team')),
+                   'M63: only the app''s own places');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, unit_id)
+                             values (app.current_church_id(), 'grow', 'book', 'Leadership book', %L, %L)$q$, test.id('cat_team'), test.id('lt_a')),
+                   'M63: never scoped to the Leadership team (use the whole church)');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
+                             values (%L, 'grow', 'book', 'Other church', %L)$q$, test.id('churchB'), test.id('cat_team')),
+                   'M63: never into another church');
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
+                            values (app.current_church_id(), 'grow', 'book', 'Church book', %L)$q$, test.id('cat_team')),
+                  'M63: the Coordinator adds a church-wide book');
+-- Paul, 7 Dec 2026: SOPs are submitted by the Purpose Heads and maintained by the Coordinator.
+reset role; select test.login('ops'); set role authenticated;
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months)
+                             values (app.current_church_id(), 'toolkit', 'sop', 'Ops SOP', %L, 6)$q$, test.id('cat_events')),
+                   'M63: the Operations Lead does not write SOPs');
+reset role; select test.login('r_tl'); set role authenticated;
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months, unit_id)
+                             values (app.current_church_id(), 'toolkit', 'sop', 'TL SOP', %L, 6, %L)$q$, test.id('cat_events'), test.id('RU1')),
+                   'M63: nor does a Team Lead, even for their own team');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months, is_sample)
+                            values (app.current_church_id(), 'toolkit', 'sop', 'PH SOP', %L, 6, true)$q$, test.id('cat_events')),
+                  'M63: a Purpose Head writes a church-wide SOP');
+reset role; select test.login('');
+insert into test.ids select 'res_' || replace(lower(title), ' ', '_'), id from public.resources
+where title in ('RU1 template', 'RP1 document', 'RU2 video', 'Church SOP', 'Church book', 'PH SOP');
+select test.ok((select not is_sample from public.resources where id = test.id('res_ph_sop')), 'AB03: only the sample load marks a resource as sample');
+select test.ok((select owner_user_id from public.resources where id = test.id('res_ru1_template')) = test.id('r_tl'),
+               'M63: the database records who added a resource');
+
+-- Versions: a template is published by its editor straight away.
+select test.login('r_tl'); set role authenticated;
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'javascript:alert(1)', 'draft')$q$, test.id('res_ru1_template')),
+                   'M63: a link must be https');
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://tec.org@other.example/x', 'draft')$q$, test.id('res_ru1_template')),
+                   'M63: ... and cannot hide its real site behind an @');
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://tec.sharepoint.com/:w:/s/ops/template', 'draft')$q$, test.id('res_ru1_template')),
+                  'M63: the Team Lead adds a draft version (a SharePoint link)');
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/two', 'draft')$q$, test.id('res_ru1_template')),
+                   'M63: one version in progress at a time');
+reset role; select test.login('r_dep'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources where id = test.id('res_ru1_template')), 'M63: a draft is not shown to readers');
+reset role; select test.login('r_tl'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'published', decided_by = %L where resource_id = %L$q$, test.id('rp'), test.id('res_ru1_template')),
+                  'M63: ... and publishes it');
+reset role;
+select test.ok((select version_no = 1 and decided_by = test.id('r_tl') and published_at is not null from public.resource_versions where resource_id = test.id('res_ru1_template')),
+               'M63: number, who and when are the database''s (a forged decider is ignored)');
+select test.login('r_tl'); set role authenticated;
+select test.throws(format($q$update public.resource_versions set link_url = 'https://example.org/changed' where resource_id = %L$q$, test.id('res_ru1_template')),
+                   'M63: a published version never changes');
+select test.throws(format($q$update public.resources set kind = 'sop', review_every_months = 12 where id = %L$q$, test.id('res_ru1_template')),
+                   'M63: a resource''s kind never changes (no way round SOP approval)');
+reset role;
+
+-- Who reads a team's published resource.
+select test.login('r_dep'); set role authenticated;
+select test.ok(exists (select 1 from public.resource_library where id = test.id('res_ru1_template') and link_url like 'https://tec.sharepoint.com/%'),
+               'M63: the team''s Deputy reads it');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.ok(exists (select 1 from public.resources where id = test.id('res_ru1_template')), 'M63: ... and its Purpose Head');
+reset role; select test.login('rp'); set role authenticated;
+select test.ok(exists (select 1 from public.resources where id = test.id('res_ru1_template')), 'M63: ... and the Resident Pastor');
+reset role; select test.login('r_tl3'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources where id = test.id('res_ru1_template'))
+               and not exists (select 1 from public.resource_versions where resource_id = test.id('res_ru1_template')),
+               'M63: ... not another team''s Team Lead');
+reset role; select test.login('r_plain'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources where id = test.id('res_ru1_template')), 'M63: ... nor a leader with no part in the team');
+reset role; select test.login('b_ops'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources) and not exists (select 1 from public.resource_versions),
+               'M63: another church sees none');
+reset role;
+
+-- A purpose's resource: its teams' leaders read it, other purposes' do not.
+select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://youtube.com/@tec', 'published')$q$, test.id('res_rp1_document')),
+                  'M63: a Purpose Head publishes in one step (an @ in the path is fine)');
+reset role; select test.login('r_dep'); set role authenticated;
+select test.ok(exists (select 1 from public.resources where id = test.id('res_rp1_document')), 'M63: a purpose''s resource is read by its teams'' Deputies');
+reset role; select test.login('r_tl3'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources where id = test.id('res_rp1_document')), 'M63: ... not by another purpose''s Team Leads');
+with x as (update public.resources set title = 'Taken' where id = test.id('res_rp1_document') returning 1)
+select test.ok(0 = (select count(*) from x),
+               'M63: ... who cannot change it');
+reset role;
+
+-- SOPs go to the Leadership.
+select test.login('coord'); set role authenticated;
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/sop', 'published')$q$, test.id('res_church_sop')),
+                   'M63: an SOP cannot be published by its editor');
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status, change_note) values (app.current_church_id(), %L, 'https://example.org/sop', 'submitted', 'First')$q$, test.id('res_church_sop')),
+                  'M63: ... it is submitted to the Leadership');
+reset role; select test.login('r_plain'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources where id = test.id('res_church_sop')), 'M63: a waiting SOP is not shown to readers');
+reset role; select test.login('r_ph'); set role authenticated;
+with x as (update public.resource_versions set status = 'published' where resource_id = test.id('res_church_sop') returning 1)
+select test.ok(0 = (select count(*) from x),
+               'M63: a Purpose Head cannot approve an SOP');
+reset role; select test.login('rp'); set role authenticated;
+select test.ok(exists (select 1 from public.resource_versions where resource_id = test.id('res_church_sop') and status = 'submitted'),
+               'M63: the Resident Pastor sees it waiting');
+select test.throws(format($q$update public.resource_versions set status = 'returned' where resource_id = %L$q$, test.id('res_church_sop')),
+                   'M63: sending it back needs a note');
+select test.throws(format($q$update public.resource_versions set status = 'published', link_url = 'https://example.org/swapped' where resource_id = %L$q$, test.id('res_church_sop')),
+                   'M63: the content cannot change as it is decided');
+select test.lives(format($q$update public.resource_versions set status = 'returned', decision_note = 'Add the safeguarding step' where resource_id = %L$q$, test.id('res_church_sop')),
+                  'M63: the Resident Pastor sends it back with a note');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set link_url = 'https://example.org/sop-2' where resource_id = %L$q$, test.id('res_church_sop')),
+                  'M63: the editor changes a version sent back');
+select test.ok((select status = 'returned' and decision_note = 'Add the safeguarding step' from public.resource_versions where resource_id = test.id('res_church_sop')),
+               'M63: ... which keeps the Leadership''s note until sent again');
+select test.lives(format($q$update public.resource_versions set status = 'submitted' where resource_id = %L$q$, test.id('res_church_sop')),
+                  'M63: ... and submits it again');
+reset role; select test.login('ops'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'published', decision_note = 'Leadership meeting, 7 Dec' where resource_id = %L$q$, test.id('res_church_sop')),
+                  'M63: the Operations Lead records the Leadership''s approval');
+reset role;
+select test.ok((select decided_by = test.id('ops') and published_at is not null and submitted_by = test.id('coord') from public.resource_versions where resource_id = test.id('res_church_sop')),
+               'M63: ... recorded with who and when');
+select test.login('r_plain'); set role authenticated;
+select test.ok((select review_due_on = (app.london_today() + interval '12 months')::date from public.resource_library where id = test.id('res_church_sop')),
+               'M63: every leader now reads the approved SOP, with its review date');
+-- A Purpose Head's SOP: the Coordinator files the Leadership's acceptance.
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/ph-sop', 'submitted')$q$, test.id('res_ph_sop')),
+                  'M63: the Purpose Head submits their SOP');
+select test.throws(format($q$update public.resource_versions set status = 'published' where resource_id = %L$q$, test.id('res_ph_sop')),
+                   'M63: ... and cannot approve it');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'published', decision_note = 'Accepted' where resource_id = %L$q$, test.id('res_ph_sop')),
+                  'M63: the Coordinator records the Leadership''s acceptance');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/ph-sop-2', 'submitted')$q$, test.id('res_ph_sop')),
+                  'M63: the Purpose Head submits a second version');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'draft' where resource_id = %L and status = 'submitted'$q$, test.id('res_ph_sop')),
+                  'AB01: the Coordinator takes it back to draft');
+select test.lives(format($q$update public.resource_versions set link_url = 'https://example.org/changed' where resource_id = %L and status = 'draft'$q$, test.id('res_ph_sop')),
+                  'AB01: ... and changes its link');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'submitted' where resource_id = %L and status = 'draft'$q$, test.id('res_ph_sop')),
+                  'AB01: the Purpose Head submits it again');
+reset role; select test.login('coord'); set role authenticated;
+select test.ok(test.err(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'submitted'$q$, test.id('res_ph_sop')))
+                 like 'Someone else records%', 'AB01: the Coordinator cannot approve a version they changed');
+reset role; select test.login('rp'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'submitted'$q$, test.id('res_ph_sop')),
+                  'AB01: ... the Resident Pastor records it');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.throws(format($q$update public.resources set review_every_months = 60 where id = %L$q$, test.id('res_ph_sop')),
+                   'AB05: the author cannot stretch an approved SOP''s review period');
+select test.throws(format($q$update public.resources set purpose_id = %L where id = %L$q$, test.id('RP1'), test.id('res_ph_sop')),
+                   'AB05: ... nor change who it is for');
+select test.lives(format($q$update public.resources set summary = 'Clearer words' where id = %L$q$, test.id('res_ph_sop')),
+                  'AB05: ... but may change its summary');
+select test.throws(format($q$update public.resources set is_sample = true where id = %L$q$, test.id('res_ph_sop')),
+                   'AB03: nobody marks a resource as sample');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resources set review_every_months = 12 where id = %L$q$, test.id('res_ph_sop')),
+                  'AB05: the Coordinator, who maintains SOPs, may');
+reset role;
+
+-- History, retiring and deleting.
+select test.login('coord'); set role authenticated;
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status, change_note) values (app.current_church_id(), %L, 'https://example.org/sop-3', 'submitted', 'Reviewed')$q$, test.id('res_church_sop')),
+                  'M63: a new SOP version is submitted');
+reset role; select test.login('r_plain'); set role authenticated;
+select test.ok((select version_no = 1 and link_url = 'https://example.org/sop-2' from public.resource_library where id = test.id('res_church_sop')),
+               'M63: readers keep the approved version while the next one waits');
+reset role; select test.login('coord'); set role authenticated;
+with x as (delete from public.resources where id = test.id('res_church_sop') returning 1)
+select test.ok(0 = (select count(*) from x),
+               'M63: a resource ever published is not deleted (it is retired)');
+select test.lives(format($q$delete from public.resource_versions where resource_id = %L and status = 'submitted'$q$, test.id('res_church_sop')),
+                  'M63: ... a waiting version cannot be deleted (no error, nothing goes)');
+select test.ok(exists (select 1 from public.resource_versions where resource_id = test.id('res_church_sop') and status = 'submitted'),
+               'M63: ... and it is still there');
+reset role; select test.login('r_tl'); set role authenticated;
+select test.lives(format($q$update public.resources set is_retired = true where id = %L$q$, test.id('res_ru1_template')),
+                  'M63: the Team Lead retires their team''s resource');
+reset role;
+select test.ok((select retired_at is not null from public.resources where id = test.id('res_ru1_template')), 'M63: ... recorded with when');
+select test.login('r_dep'); set role authenticated;
+select test.ok(not exists (select 1 from public.resources where id = test.id('res_ru1_template')), 'M63: a retired resource is not shown to readers');
+reset role; select test.login('r_tl'); set role authenticated;
+select test.lives(format($q$update public.resources set is_retired = false where id = %L$q$, test.id('res_ru1_template')),
+                  'M63: ... and can be brought back');
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/later', 'draft')$q$, test.id('res_ru1_template')),
+                  'AB04: a draft is added');
+select test.lives(format($q$update public.resources set is_retired = true where id = %L$q$, test.id('res_ru1_template')), 'AB04: the resource is retired');
+select test.ok(test.err(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'draft'$q$, test.id('res_ru1_template')))
+                 like 'This resource is retired%', 'AB04: nothing is published on a retired resource');
+select test.lives(format($q$update public.resources set is_retired = false where id = %L$q$, test.id('res_ru1_template')), 'AB04: brought back');
+select test.lives(format($q$delete from public.resource_versions where resource_id = %L and status = 'draft'$q$, test.id('res_ru1_template')), 'AB04: the draft is deleted');
+reset role;
+
+-- Files: the private bucket.
+select test.ok((select not public and file_size_limit = 20971520 and not ('text/html' = any (allowed_mime_types)) and not ('image/svg+xml' = any (allowed_mime_types))
+                from storage.buckets where id = 'leader-resources'),
+               'M63: the file bucket is private, 20 MB, with no HTML or SVG');
+insert into test.ids values ('file_ru1', gen_random_uuid());
+select test.login('r_tl'); set role authenticated;
+select test.lives(format($q$insert into storage.objects (bucket_id, name) values ('leader-resources', %L)$q$,
+                         test.id('churchA') || '/' || test.id('res_ru1_template') || '/' || test.id('file_ru1') || '.pdf'),
+                  'M63: the Team Lead uploads a file to their team''s resource');
+select test.throws(format($q$insert into storage.objects (bucket_id, name) values ('leader-resources', %L)$q$,
+                          test.id('churchA') || '/' || test.id('res_rp1_document') || '/x.pdf'),
+                   'M63: ... not to a resource they do not look after');
+select test.throws(format($q$insert into storage.objects (bucket_id, name) values ('leader-resources', %L)$q$,
+                          test.id('churchB') || '/' || test.id('res_ru1_template') || '/y.pdf'),
+                   'M63: ... nor under another church');
+select test.throws(format($q$insert into storage.objects (bucket_id, name) values ('leader-resources', %L)$q$,
+                          test.id('churchA') || '/' || test.id('res_ru1_template') || '/../z.html'),
+                   'M63: ... nor a name the app did not make');
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'a.pdf', 10, 'draft')$q$,
+                          test.id('res_ru1_template'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/missing.pdf'),
+                   'M63: a version cannot name a file that was not uploaded');
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'Template v2.exe', 1000, 'draft')$q$,
+                          test.id('res_ru1_template'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/' || test.id('file_ru1') || '.pdf'),
+                   'AB02: a PDF cannot be offered under another extension');
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'Template v2.pdf', 1000, 'draft')$q$,
+                         test.id('res_ru1_template'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/' || test.id('file_ru1') || '.pdf'),
+                  'M63: ... and names the uploaded one');
+reset role; select test.login('r_dep'); set role authenticated;
+select test.ok(not exists (select 1 from storage.objects where bucket_id = 'leader-resources'), 'M63: a draft''s file is not served to readers');
+reset role; select test.login('r_tl'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'draft'$q$, test.id('res_ru1_template')),
+                  'M63: ... until it is published');
+reset role; select test.login('r_dep'); set role authenticated;
+select test.ok(exists (select 1 from storage.objects where bucket_id = 'leader-resources') and
+               (select version_no = 2 and file_name = 'Template v2.pdf' from public.resource_library where id = test.id('res_ru1_template')),
+               'M63: ... then the team''s Deputy opens it (the latest version)');
+reset role; select test.login('r_tl3'); set role authenticated;
+select test.ok(not exists (select 1 from storage.objects where bucket_id = 'leader-resources'), 'M63: another team''s Team Lead cannot open it');
+reset role; select test.login('r_tl'); set role authenticated;
+with x as (delete from storage.objects where bucket_id = 'leader-resources' returning 1)
+select test.ok(0 = (select count(*) from x),
+               'M63: a published file is never deleted');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'b.pdf', 10, 'draft')$q$,
+                          test.id('res_ru2_video'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/' || test.id('file_ru1') || '.pdf'),
+                   'M63: a version cannot point at another resource''s file');
+reset role; select test.login('');
+select test.ok((select count(*) from public.audit_log where table_name in ('resources', 'resource_versions')) >= 15,
+               'M63: changes to resources are in the audit log');
+select test.ok(not has_function_privilege('anon', 'app.can_edit_resource(uuid)', 'execute')
+               and not has_table_privilege('anon', 'public.resources', 'select')
+               and not has_table_privilege('anon', 'public.resource_library', 'select'),
+               'M63: nothing here for anyone not signed in');
+
+-- ---------- Migration 64: network foundation (network sign-ins see no church data) -------
 -- Fixture (as the database owner): a second network holding church B, and network sign-ins.
 -- 'coord' (TEC Manchester's G-Squad Coordinator) also holds a network portfolio, to check
 -- that holding both kinds of sign-in changes nothing on the church side.
@@ -7843,14 +8180,14 @@ begin
 end $$;
 
 select test.ok((select count(*) = 0 from public.churches where network_id is null),
-               'M63: every church belongs to a network');
+               'M64: every church belongs to a network');
 select test.ok(not has_function_privilege('authenticated', 'app.add_network_user(uuid, uuid, text)', 'execute'),
-               'M63: signed-in users cannot add network sign-ins (server only)');
+               'M64: signed-in users cannot add network sign-ins (server only)');
 select test.ok(not has_table_privilege('authenticated', 'public.network_role_assignments', 'insert'),
-               'M63: no direct writes to network roles');
+               'M64: no direct writes to network roles');
 select test.ok(test.err(format('select app.add_network_user(%L, %L, %L)', test.id('netb_pastor'), test.id('netA'), 'X'))
                  like 'That account already belongs to another network%',
-               'M63: a sign-in cannot be moved silently into another network');
+               'M64: a sign-in cannot be moved silently into another network');
 
 -- Counts every row the current role can see in every public table that has row-level
 -- security, except the network tables and churches/networks (checked separately).
@@ -7873,40 +8210,40 @@ grant execute on function test.visible_church_rows() to authenticated;
 
 -- Baseline: what the Coordinator sees as a church user, before network rights apply.
 select test.login('coord'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
-create temp table m63_coord_before as select test.visible_church_rows() as n;
+create temp table m64_coord_before as select test.visible_church_rows() as n;
 reset role;
 
 -- Network Pastor, two-step sign-in passed.
 select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
-select test.ok(test.visible_church_rows() = 0, 'M63: a Network Pastor sees no row of any church table');
+select test.ok(test.visible_church_rows() = 0, 'M64: a Network Pastor sees no row of any church table');
 select test.ok((select count(*) from public.people) = 0 and (select count(*) from public.audit_log) = 0,
-               'M63: ... including people and the church audit log');
-select test.ok(app.current_church_id() is null, 'M63: a network sign-in has no church');
+               'M64: ... including people and the church audit log');
+select test.ok(app.current_church_id() is null, 'M64: a network sign-in has no church');
 select test.ok((select count(*) from public.churches where network_id = test.id('netA')) >= 1
                and (select count(*) from public.churches where id = test.id('churchB')) = 0,
-               'M63: a Network Pastor sees the churches of their own network only');
-select test.ok((select count(*) from public.networks) = 1, 'M63: ... and only their own network');
+               'M64: a Network Pastor sees the churches of their own network only');
+select test.ok((select count(*) from public.networks) = 1, 'M64: ... and only their own network');
 select test.ok((select count(*) from public.network_users where id = test.id('netb_pastor')) = 0,
-               'M63: another network''s sign-ins are hidden');
-select test.ok((select count(*) from public.network_audit_log) > 0, 'M63: the Network Pastor reads the network log');
+               'M64: another network''s sign-ins are hidden');
+select test.ok((select count(*) from public.network_audit_log) > 0, 'M64: the Network Pastor reads the network log');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_none'), 'network_pastor'))
-                 like 'Only a Network Admin%', 'M63: a Network Pastor cannot give network roles');
+                 like 'Only a Network Admin%', 'M64: a Network Pastor cannot give network roles');
 select test.throws(format('insert into public.people (church_id, first_name, surname, date_joined) values (%L, %L, %L, current_date)',
                           test.id('churchA'), 'X', 'Y'),
-                   'M63: a Network Pastor cannot add a church member');
+                   'M64: a Network Pastor cannot add a church member');
 select test.lives(format('update public.churches set network_id = %L where id = %L', test.id('netB'), test.id('churchA')),
-                  'M63: (an attempt to move a church runs but matches no row)');
+                  'M64: (an attempt to move a church runs but matches no row)');
 reset role;
 select test.ok((select network_id from public.churches where id = test.id('churchA')) = test.id('netA'),
-               'M63: a Network Pastor cannot move a church to another network');
+               'M64: a Network Pastor cannot move a church to another network');
 select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 
 -- Same Network Pastor without two-step sign-in: no network rights at all.
 select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
 select test.ok(app.current_network_id() is null and not app.is_network_leader(),
-               'M63: network rights need two-step sign-in');
+               'M64: network rights need two-step sign-in');
 select test.ok((select count(*) from public.churches) = 0 and (select count(*) from public.network_users) = 0,
-               'M63: ... without it nothing network-level is visible');
+               'M64: ... without it nothing network-level is visible');
 reset role;
 
 -- SECURITY REVIEW N01: on Supabase the verified JWT arrives as request.jwt.claims; when it is
@@ -7928,48 +8265,48 @@ select test.ok(not has_function_privilege('anon', 'public.grant_network_role(uui
 select test.login('net_none'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok((select count(*) from public.churches) = 0 and (select count(*) from public.network_users) = 0
                and (select count(*) from public.network_audit_log) = 0,
-               'M63: a network sign-in with no role sees nothing');
+               'M64: a network sign-in with no role sees nothing');
 reset role;
 
 -- Portfolio leader: no log, no church rows.
 select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok(test.visible_church_rows() = 0 and (select count(*) from public.network_audit_log) = 0,
-               'M63: a portfolio leader sees no church rows and not the network log');
+               'M64: a portfolio leader sees no church rows and not the network log');
 reset role;
 
 -- The Coordinator also holds a network portfolio: church rights are unchanged.
 select test.login('coord'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
-select test.ok(test.visible_church_rows() = (select n from m63_coord_before),
-               'M63: a church leader with a network portfolio sees exactly the same church rows');
-select test.ok(app.current_church_id() = test.id('churchA'), 'M63: ... and keeps their own church');
+select test.ok(test.visible_church_rows() = (select n from m64_coord_before),
+               'M64: a church leader with a network portfolio sees exactly the same church rows');
+select test.ok(app.current_church_id() = test.id('churchA'), 'M64: ... and keeps their own church');
 select test.ok((select count(*) from public.churches where id = test.id('churchB')) = 0,
-               'M63: ... and sees no church outside their network');
+               'M64: ... and sees no church outside their network');
 reset role;
 
 -- Network Admin: gives and ends roles, never their own; everything is logged.
 select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
-select test.ok(test.visible_church_rows() = 0, 'M63: a Network Admin sees no church rows');
+select test.ok(test.visible_church_rows() = 0, 'M64: a Network Admin sees no church rows');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_admin'), 'network_pastor'))
-                 like 'You cannot change your own%', 'M63: a Network Admin cannot give themselves a role');
+                 like 'You cannot change your own%', 'M64: a Network Admin cannot give themselves a role');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('netb_pastor'), 'network_pastor'))
-                 like 'That person has no active network sign-in%', 'M63: ... nor give a role in another network');
+                 like 'That person has no active network sign-in%', 'M64: ... nor give a role in another network');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_none'), 'network_portfolio'))
-                 <> '', 'M63: a portfolio role must name its portfolio');
+                 <> '', 'M64: a portfolio role must name its portfolio');
 select test.lives(format('select public.grant_network_role(%L, %L, %L)', test.id('net_none'), 'network_portfolio', 'Pastoral Care'),
-                  'M63: a Network Admin gives a portfolio role');
+                  'M64: a Network Admin gives a portfolio role');
 select test.ok(test.err(format('select public.deactivate_network_user(%L)', test.id('net_admin')))
-                 like 'You cannot switch off your own%', 'M63: a Network Admin cannot switch off their own sign-in');
+                 like 'You cannot switch off your own%', 'M64: a Network Admin cannot switch off their own sign-in');
 select test.lives(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and is_active))',
-                         test.id('net_none')), 'M63: a Network Admin ends a role');
+                         test.id('net_none')), 'M64: a Network Admin ends a role');
 select test.lives(format('select public.deactivate_network_user(%L)', test.id('net_port')),
-                  'M63: a Network Admin switches off a leaver''s network sign-in');
+                  'M64: a Network Admin switches off a leaver''s network sign-in');
 reset role;
 select test.ok((select count(*) from public.network_audit_log
                 where action in ('grant_network_role','end_network_role','deactivate_network_user')
                   and actor_id = test.id('net_admin')) = 3,
-               'M63: role changes are in the network log with who made them');
+               'M64: role changes are in the network log with who made them');
 select test.ok((select count(*) = 0 from public.network_role_assignments where user_id = test.id('net_port') and is_active),
-               'M63: switching off a sign-in ends its roles');
+               'M64: switching off a sign-in ends its roles');
 -- SECURITY REVIEW N05: remaining checks on the logged functions.
 select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok(not app.is_network_leader() and (select count(*) from public.churches) = 0,
@@ -8010,8 +8347,8 @@ select test.ok((select count(*) from public.network_audit_log where record_id = 
 -- A church Resident Pastor gains nothing network-level.
 select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok((select count(*) from public.network_users) = 0 and (select count(*) from public.network_audit_log) = 0,
-               'M63: church leaders without a network role see no network sign-ins or log');
-select test.ok((select count(*) from public.networks) = 1, 'M63: ... but can read their own church''s network name');
+               'M64: church leaders without a network role see no network sign-ins or log');
+select test.ok((select count(*) from public.networks) = 1, 'M64: ... but can read their own church''s network name');
 reset role;
 select set_config('request.jwt.claim.aal', '', false);
 select test.login('');

@@ -122,6 +122,12 @@ export const NAV: NavGroup[] = [
       },
     ],
   },
+  // Migration 63 (Paul, 7 Dec 2026): tools for leaders to grow, and the documents, SOPs and
+  // templates teams need. Every leader reads; the database decides what each one sees.
+  {
+    label: 'Leader resources',
+    items: [{ label: 'Leader resources', path: '/resources', slice: 7, built: true }],
+  },
   {
     label: 'Admin',
     items: [

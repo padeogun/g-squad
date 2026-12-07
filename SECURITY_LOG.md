@@ -2387,23 +2387,69 @@ Independent review (a separate reviewer agent) of `AuthConfirm.tsx`, `SignIn.tsx
 
 No database, function or settings changes.
 
-## Security review 72 — Network foundation (migration 63, 6 Dec 2026)
+## Security review 72 — Leader resources (migration 63, 7 Dec 2026)
 
-**Date:** 6 Dec 2026. **Scope:** migration 63 (`20261206100000_network_foundation.sql`), slice 1 of the network platform (design A2, review doc https://claude.ai/artifact/D4f5GDzzG1a1Z8ejuFuaem): `networks`, `churches.network_id`, `network_users`, `network_role_assignments`, `network_audit_log`, helpers (`app.session_aal`, `current_network_id`, `has_network_role`, `is_network_leader`, `only_network_id`, `network_audit`, `add_network_user`) and the Network Admin functions (`grant_network_role`, `end_network_role`, `deactivate_network_user`, `rename_network`).
+What changed: a library of leader resources. It has two shelves, Grow and Team toolkit. Resources are links or files in a private Supabase Storage bucket (`leader-resources`, 20 MB, PDF, Office, PNG and JPEG only). Every resource has numbered versions, and a resource can also be shown where it is needed (the one-to-one form, Sunday Operations, Rota, check-in, project and event pages, the Greatness Brief editor).
+
+Who may do what (Paul, 7 Dec 2026):
+- The Coordinator and Operations Lead add and change resources anywhere. A Purpose Head does so for their purpose and its teams. A Team Lead does so for their own team.
+- Every leader reads church-wide resources. Each purpose's and team's own leaders read theirs.
+- SOPs are submitted by Purpose Heads and accepted by the Leadership. The G-Squad Coordinator files the acceptance and maintains SOPs. The Resident Pastor or Operations Lead may record the acceptance instead.
+
+Independent review (a separate reviewer agent) of the migration, the storage rules, the tests and the screens. Findings and fixes:
+
+- **AB01 (medium, fixed).** An approver who was also an editor could take a submitted version back, swap its link, let the author resubmit it, and then approve it. The fix adds `resource_versions.content_by`, kept by the database, which records everyone who wrote or changed the content. Nobody on that list, nor the submitter, may record the decision. Because Paul decided the same day that SOPs come from Purpose Heads and the Coordinator, the Operations Lead and Team Leads can no longer edit SOPs at all (`app.can_edit_resource_row`).
+- **AB02 (low-medium, fixed).** A file stored as `.pdf` could be offered for download as `name.exe`. The fix adds a check that the file name's extension matches the stored file's.
+- **AB03 (low, fixed).** Sample removal matched titles ending "(sample)", so a real resource with such a title, and its published history, could be removed. The fix adds `resources.is_sample`, which only the sample load sets and nobody can change. A db-test check keeps a leader's own "(sample)" title.
+- **AB04 (low, fixed).** A draft could be published on a retired resource. Submitting, publishing or approving is now refused while the resource is retired.
+- **AB05 (low, fixed).** An author could stretch an approved SOP's review period, or move it to another audience, without approval. Once an SOP has a published version, only the Coordinator changes who it is for and its review period.
+- **AB06 (low, partly fixed).**
+  - Fixed: there are at most 30 files per resource folder.
+  - Fixed: a file named by any version cannot be deleted (a draft's file goes when the draft is deleted).
+  - Fixed: a version whose file has gone cannot be submitted or published.
+  - Open: there is no clean-up job yet for files left behind by an abandoned upload, or by a resource deleted with only drafts.
+  - Open: storage uploads and deletes are not in the audit log. Row changes are.
+- **AB07 (informational, open).** The local shim does not run the Storage API. Before merging, run one end-to-end check on a Supabase branch or the test project:
+  - creating the bucket and its policies in a migration works;
+  - an upload with `upsert: false` succeeds;
+  - overwriting a file is refused;
+  - removing a published file is refused;
+  - a signed link is refused for someone who may not read the file.
+- **AB08 (informational, fixed).** The old sample functions (`*_m59`) are no longer callable by `service_role`, only through their wrappers.
+- **AB09 (informational, fixed).** Approvers can now open the files of versions they sent back.
+
+Checked and fine:
+- Forged deciders and dates.
+- Approving one's own version.
+- Changing kind or shelf.
+- Changes to published versions.
+- Cross-church links (composite foreign keys).
+- The security-invoker view.
+- Path checks before casts in storage rules.
+- No storage update policy (so no overwrite).
+- Draft files hidden from readers.
+- Links are https only, with no `@` in the host.
+- Files open through 60-second signed links as downloads.
+
+Database checks: 1,922 of 1,922 pass. The sample data load and removal pass.
+
+## Security review 73 — Network foundation (migration 64, 6 Dec 2026)
+
+**Date:** 6 Dec 2026. **Scope:** migration 64 (`20261206100000_network_foundation.sql`), slice 1 of the network platform (design A2, review doc https://claude.ai/artifact/D4f5GDzzG1a1Z8ejuFuaem): `networks`, `churches.network_id`, `network_users`, `network_role_assignments`, `network_audit_log`, helpers (`app.session_aal`, `current_network_id`, `has_network_role`, `is_network_leader`, `only_network_id`, `network_audit`, `add_network_user`) and the Network Admin functions (`grant_network_role`, `end_network_role`, `deactivate_network_user`, `rename_network`).
 
 **Checked and found sound:** network sign-ins are not in `app_users`, so `app.current_church_id()` is null for them and every church table returns no rows (checked across every table with row-level security); the new `churches_network_read` and `networks_read` rules are false for anyone without a network role at two-step sign-in, so church users see exactly what they saw before; a church leader who also holds a network portfolio keeps the same church rows; all definer functions set `search_path = ''`; default table and function rights given to anon/authenticated are revoked; no one grants, ends or switches off their own network role.
 
 | ID | Severity | Finding | Recommended fix | Status | File |
 |----|----------|---------|-----------------|--------|------|
-| N01 | Medium | `app.session_aal()` read the single key `request.jwt.claim.aal` before the verified `request.jwt.claims`, so anything able to set that key could pass an aal1 session as aal2 (no such path through PostgREST today). | Use `request.jwt.claims` whenever it is present; the single key only when no claims exist (test shim). | Fixed. 2 checks (spoofed key refused, aal2 JWT accepted). | migration 63, tests |
-| N02 | Low | `add_network_user` let a leader of a church in network B join network A, so church and network rights no longer lined up. | Refuse when the account's church is in another network. | Fixed. 1 check. | migration 63, tests |
-| N03 | Low | Switching a leaver's sign-in back on was logged like a new sign-in. | Say `reactivated` in the log. | Fixed; their old roles stay ended (1 check). | migration 63, tests |
-| N04 | Low | Moving a church to another network (server only) was not logged. | Log it in both networks. | Fixed: `churches_network_move` trigger. 1 check. | migration 63, tests |
+| N01 | Medium | `app.session_aal()` read the single key `request.jwt.claim.aal` before the verified `request.jwt.claims`, so anything able to set that key could pass an aal1 session as aal2 (no such path through PostgREST today). | Use `request.jwt.claims` whenever it is present; the single key only when no claims exist (test shim). | Fixed. 2 checks (spoofed key refused, aal2 JWT accepted). | migration 64, tests |
+| N02 | Low | `add_network_user` let a leader of a church in network B join network A, so church and network rights no longer lined up. | Refuse when the account's church is in another network. | Fixed. 1 check. | migration 64, tests |
+| N03 | Low | Switching a leaver's sign-in back on was logged like a new sign-in. | Say `reactivated` in the log. | Fixed; their old roles stay ended (1 check). | migration 64, tests |
+| N04 | Low | Moving a church to another network (server only) was not logged. | Log it in both networks. | Fixed: `churches_network_move` trigger. 1 check. | migration 64, tests |
 | N05 | Low | No checks for anon, ending one's own role, roles in another network, renaming, or a switched-off sign-in. | Add them. | Fixed. | tests |
-| N06 | Info | The role-grant log entry did not name the portfolio. | Add it. | Fixed. | migration 63 |
-| N07 | Info | `app.only_network_id()` (default network of a new church) is not executable by service_role. | `create_church` (slice 2) must name the network. | Open, slice 2. | migration 63 |
+| N06 | Info | The role-grant log entry did not name the portfolio. | Add it. | Fixed. | migration 64 |
+| N07 | Info | `app.only_network_id()` (default network of a new church) is not executable by service_role. | `create_church` (slice 2) must name the network. | Open, slice 2. | migration 64 |
 | N08 | Info | authenticated keeps REFERENCES and TRIGGER rights on the network tables from default grants. | None needed: the role cannot create objects. | Accepted. | — |
 
 **Design review findings still to build (from the A2 design review):** first Resident Pastor of a new church confirmed outside the app or by a second person (finding 1) and `create_church` limited to the Network Admin (finding 3) in slice 2; figures packs built by the database, read-only once submitted, with small-number rules (findings 4, 5) in slice 3. Existing Low: five definer yes/no helpers (`project_has_history`, `is_maturity_event`, `is_leadership_unit`, `goal_fits_project`, `acting_has_role`) answer about record ids in any church; to fix separately.
 
-**Checks:** `npm run db:test`: 1867 of 1867 (after merging migrations 61 and 62 from main; this migration renumbered 63 so it runs after them). `npm run check` passes.
+**Checks:** `npm run db:test`: 1968 of 1968 after merging migrations 61 to 63 from main (this migration renumbered 64 so it runs after them; the leader-resources storage rules also depend on the church, so network sign-ins reach no files). `npm run check` passes.

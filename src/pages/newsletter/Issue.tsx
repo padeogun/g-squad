@@ -58,6 +58,8 @@ import { useMe, type AppRole } from '../../auth/useMe';
 import { NotFound } from '../NotFound';
 import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
+// Migration 63: leader resources shown where they are needed.
+import { ResourcesHere } from '../../components/ResourcesHere';
 
 const { SectionHeading, Card, Notice, Button, TextField, Chip, Stepper, Checkbox, SelectField } = TEC;
 
@@ -125,6 +127,7 @@ export function Issue() {
           </span>
         </span>
       </SectionHeading>
+      <ResourcesHere place="newsletter" />
 
       <div className="tec-row" style={{ padding: 0 }}>
         <Button variant="secondary" aria-expanded={preview} onClick={() => setPreview(!preview)}>
