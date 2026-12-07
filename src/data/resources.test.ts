@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Me } from '../auth/useMe';
 import {
+  canEditResource,
   canEditScope,
   cleanFileName,
   editableScopes,
@@ -121,5 +122,21 @@ describe('who looks after which resources (screens only; the database decides)',
   it('a Deputy only reads', () => {
     const d = me([{ role: 'deputy_unit_lead', unit_id: 't1', purpose_id: null }]);
     expect(canEditScope(d, { purpose_id: null, unit_id: 't1' }, unitPurpose)).toBe(false);
+  });
+  it('SOPs: Purpose Heads write them, the Coordinator maintains them (Paul, 7 Dec 2026)', () => {
+    const ph = me([{ role: 'purpose_head', unit_id: null, purpose_id: 'p1' }]);
+    const tl = me([{ role: 'unit_lead', unit_id: 't1', purpose_id: null }]);
+    const ops = me([{ role: 'operations_lead', unit_id: null, purpose_id: null }]);
+    const coord = me([{ role: 'gsquad_coordinator', unit_id: null, purpose_id: null }]);
+    const sop = (purpose_id: string | null, unit_id: string | null, owner_user_id: string | null = null) =>
+      ({ kind: 'sop' as const, purpose_id, unit_id, owner_user_id });
+    expect(canEditResource(ph, sop(null, 't1'), unitPurpose)).toBe(true);
+    expect(canEditResource(ph, sop(null, null, 'u1'), unitPurpose)).toBe(true);
+    expect(canEditResource(ph, sop(null, null, 'someone else'), unitPurpose)).toBe(false);
+    expect(canEditResource(tl, sop(null, 't1'), unitPurpose)).toBe(false);
+    expect(canEditResource(ops, sop(null, null), unitPurpose)).toBe(false);
+    expect(canEditResource(coord, sop(null, 't3'), unitPurpose)).toBe(true);
+    expect(editableScopes(tl, units, 'sop')).toEqual({ church: false, purposeIds: [], unitIds: [] });
+    expect(editableScopes(ph, units, 'sop')).toEqual({ church: true, purposeIds: ['p1'], unitIds: ['t1', 't2'] });
   });
 });

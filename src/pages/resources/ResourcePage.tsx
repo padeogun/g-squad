@@ -17,7 +17,7 @@ import { byId, usePurposes, useUnits } from '../../data/reference';
 import { useProjectTypes } from '../../data/projects';
 import { shortDate } from '../../data/sundays';
 import {
-  canEditScope,
+  canEditResource,
   FILE_ACCEPT,
   fileProblem,
   fileSizeLabel,
@@ -68,7 +68,7 @@ function ExistingResource({ id }: { id: string | undefined }) {
 
   const { resource: r, versions } = res.data;
   const unitsById = byId(units.data);
-  const canEdit = canEditScope(me.data, r, (u) => unitsById.get(u)?.purpose_id ?? null);
+  const canEdit = canEditResource(me.data, r, (u) => unitsById.get(u)?.purpose_id ?? null);
   const current = versions.find((v) => v.status === 'published');
   const open = versions.find((v) => v.status === 'draft' || v.status === 'submitted' || v.status === 'returned');
   const forWhom = r.unit_id
@@ -164,8 +164,9 @@ function VersionItem({ r, v, canEdit, myId, approver }: { r: ResourceRow; v: Ver
   const del = useDeleteVersion();
   const [note, setNote] = useState('');
   const sop = r.kind === 'sop';
-  // The Leadership's decision is recorded by someone who neither wrote nor submitted it.
-  const mayDecide = approver && v.status === 'submitted' && myId !== v.created_by && myId !== v.submitted_by;
+  // The Leadership's decision is recorded by someone who neither wrote, changed nor submitted it
+  // (security review 72, AB01: content_by lists everyone who changed the content).
+  const mayDecide = approver && v.status === 'submitted' && !!myId && myId !== v.created_by && myId !== v.submitted_by && !v.content_by.includes(myId);
   const tone = v.status === 'published' ? 'ok' : v.status === 'returned' ? 'danger' : v.status === 'submitted' ? 'warn' : 'neutral';
   return (
     <div className="app-issue-item" style={{ display: 'grid', gap: 'var(--space-2)', paddingBottom: 'var(--space-3)' }}>
@@ -226,7 +227,7 @@ function VersionItem({ r, v, canEdit, myId, approver }: { r: ResourceRow; v: Ver
       )}
       {approver && v.status === 'submitted' && !mayDecide && (
         <p className="type-caption" style={{ margin: 0 }}>
-          You wrote or submitted this version, so someone else records the Leadership's decision.
+          You wrote, changed or submitted this version, so someone else records the Leadership's decision.
         </p>
       )}
     </div>
@@ -295,7 +296,7 @@ function NewVersionForm({ r, churchId }: { r: ResourceRow; churchId: string }) {
       </div>
       {sop && (
         <p className="type-caption" style={{ margin: 0 }}>
-          Every SOP version is approved by the Leadership before leaders see it. The Operations Lead or Resident Pastor records the decision.
+          Every SOP version is accepted by the Leadership before leaders see it. The G-Squad Coordinator files it (or the Resident Pastor or Operations Lead, if the Coordinator changed it).
         </p>
       )}
     </form>

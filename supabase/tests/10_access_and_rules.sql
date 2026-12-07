@@ -7907,13 +7907,23 @@ select test.throws(format($q$insert into public.resources (church_id, shelf, kin
 select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id)
                             values (app.current_church_id(), 'grow', 'book', 'Church book', %L)$q$, test.id('cat_team')),
                   'M63: the Coordinator adds a church-wide book');
+-- Paul, 7 Dec 2026: SOPs are submitted by the Purpose Heads and maintained by the Coordinator.
 reset role; select test.login('ops'); set role authenticated;
-select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months)
-                            values (app.current_church_id(), 'toolkit', 'sop', 'Ops SOP', %L, 6)$q$, test.id('cat_events')),
-                  'M63: the Operations Lead adds a church-wide SOP');
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months)
+                             values (app.current_church_id(), 'toolkit', 'sop', 'Ops SOP', %L, 6)$q$, test.id('cat_events')),
+                   'M63: the Operations Lead does not write SOPs');
+reset role; select test.login('r_tl'); set role authenticated;
+select test.throws(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months, unit_id)
+                             values (app.current_church_id(), 'toolkit', 'sop', 'TL SOP', %L, 6, %L)$q$, test.id('cat_events'), test.id('RU1')),
+                   'M63: nor does a Team Lead, even for their own team');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resources (church_id, shelf, kind, title, category_id, review_every_months, is_sample)
+                            values (app.current_church_id(), 'toolkit', 'sop', 'PH SOP', %L, 6, true)$q$, test.id('cat_events')),
+                  'M63: a Purpose Head writes a church-wide SOP');
 reset role; select test.login('');
 insert into test.ids select 'res_' || replace(lower(title), ' ', '_'), id from public.resources
-where title in ('RU1 template', 'RP1 document', 'RU2 video', 'Church SOP', 'Church book', 'Ops SOP');
+where title in ('RU1 template', 'RP1 document', 'RU2 video', 'Church SOP', 'Church book', 'PH SOP');
+select test.ok((select not is_sample from public.resources where id = test.id('res_ph_sop')), 'AB03: only the sample load marks a resource as sample');
 select test.ok((select owner_user_id from public.resources where id = test.id('res_ru1_template')) = test.id('r_tl'),
                'M63: the database records who added a resource');
 
@@ -8011,14 +8021,44 @@ select test.ok((select decided_by = test.id('ops') and published_at is not null 
 select test.login('r_plain'); set role authenticated;
 select test.ok((select review_due_on = (app.london_today() + interval '12 months')::date from public.resource_library where id = test.id('res_church_sop')),
                'M63: every leader now reads the approved SOP, with its review date');
-reset role; select test.login('ops'); set role authenticated;
-select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/ops-sop', 'submitted')$q$, test.id('res_ops_sop')),
-                  'M63: the Operations Lead submits their own SOP');
-select test.throws(format($q$update public.resource_versions set status = 'published' where resource_id = %L$q$, test.id('res_ops_sop')),
-                   'M63: ... but cannot approve it themselves');
+-- A Purpose Head's SOP: the Coordinator files the Leadership's acceptance.
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/ph-sop', 'submitted')$q$, test.id('res_ph_sop')),
+                  'M63: the Purpose Head submits their SOP');
+select test.throws(format($q$update public.resource_versions set status = 'published' where resource_id = %L$q$, test.id('res_ph_sop')),
+                   'M63: ... and cannot approve it');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'published', decision_note = 'Accepted' where resource_id = %L$q$, test.id('res_ph_sop')),
+                  'M63: the Coordinator records the Leadership''s acceptance');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/ph-sop-2', 'submitted')$q$, test.id('res_ph_sop')),
+                  'M63: the Purpose Head submits a second version');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'draft' where resource_id = %L and status = 'submitted'$q$, test.id('res_ph_sop')),
+                  'AB01: the Coordinator takes it back to draft');
+select test.lives(format($q$update public.resource_versions set link_url = 'https://example.org/changed' where resource_id = %L and status = 'draft'$q$, test.id('res_ph_sop')),
+                  'AB01: ... and changes its link');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.lives(format($q$update public.resource_versions set status = 'submitted' where resource_id = %L and status = 'draft'$q$, test.id('res_ph_sop')),
+                  'AB01: the Purpose Head submits it again');
+reset role; select test.login('coord'); set role authenticated;
+select test.ok(test.err(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'submitted'$q$, test.id('res_ph_sop')))
+                 like 'Someone else records%', 'AB01: the Coordinator cannot approve a version they changed');
 reset role; select test.login('rp'); set role authenticated;
-select test.lives(format($q$update public.resource_versions set status = 'published' where resource_id = %L$q$, test.id('res_ops_sop')),
-                  'M63: ... the Resident Pastor records it');
+select test.lives(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'submitted'$q$, test.id('res_ph_sop')),
+                  'AB01: ... the Resident Pastor records it');
+reset role; select test.login('r_ph'); set role authenticated;
+select test.throws(format($q$update public.resources set review_every_months = 60 where id = %L$q$, test.id('res_ph_sop')),
+                   'AB05: the author cannot stretch an approved SOP''s review period');
+select test.throws(format($q$update public.resources set purpose_id = %L where id = %L$q$, test.id('RP1'), test.id('res_ph_sop')),
+                   'AB05: ... nor change who it is for');
+select test.lives(format($q$update public.resources set summary = 'Clearer words' where id = %L$q$, test.id('res_ph_sop')),
+                  'AB05: ... but may change its summary');
+select test.throws(format($q$update public.resources set is_sample = true where id = %L$q$, test.id('res_ph_sop')),
+                   'AB03: nobody marks a resource as sample');
+reset role; select test.login('coord'); set role authenticated;
+select test.lives(format($q$update public.resources set review_every_months = 12 where id = %L$q$, test.id('res_ph_sop')),
+                  'AB05: the Coordinator, who maintains SOPs, may');
 reset role;
 
 -- History, retiring and deleting.
@@ -8046,6 +8086,13 @@ select test.ok(not exists (select 1 from public.resources where id = test.id('re
 reset role; select test.login('r_tl'); set role authenticated;
 select test.lives(format($q$update public.resources set is_retired = false where id = %L$q$, test.id('res_ru1_template')),
                   'M63: ... and can be brought back');
+select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, link_url, status) values (app.current_church_id(), %L, 'https://example.org/later', 'draft')$q$, test.id('res_ru1_template')),
+                  'AB04: a draft is added');
+select test.lives(format($q$update public.resources set is_retired = true where id = %L$q$, test.id('res_ru1_template')), 'AB04: the resource is retired');
+select test.ok(test.err(format($q$update public.resource_versions set status = 'published' where resource_id = %L and status = 'draft'$q$, test.id('res_ru1_template')))
+                 like 'This resource is retired%', 'AB04: nothing is published on a retired resource');
+select test.lives(format($q$update public.resources set is_retired = false where id = %L$q$, test.id('res_ru1_template')), 'AB04: brought back');
+select test.lives(format($q$delete from public.resource_versions where resource_id = %L and status = 'draft'$q$, test.id('res_ru1_template')), 'AB04: the draft is deleted');
 reset role;
 
 -- Files: the private bucket.
@@ -8069,6 +8116,9 @@ select test.throws(format($q$insert into storage.objects (bucket_id, name) value
 select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'a.pdf', 10, 'draft')$q$,
                           test.id('res_ru1_template'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/missing.pdf'),
                    'M63: a version cannot name a file that was not uploaded');
+select test.throws(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'Template v2.exe', 1000, 'draft')$q$,
+                          test.id('res_ru1_template'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/' || test.id('file_ru1') || '.pdf'),
+                   'AB02: a PDF cannot be offered under another extension');
 select test.lives(format($q$insert into public.resource_versions (church_id, resource_id, file_path, file_name, file_size, status) values (app.current_church_id(), %L, %L, 'Template v2.pdf', 1000, 'draft')$q$,
                          test.id('res_ru1_template'), test.id('churchA') || '/' || test.id('res_ru1_template') || '/' || test.id('file_ru1') || '.pdf'),
                   'M63: ... and names the uploaded one');

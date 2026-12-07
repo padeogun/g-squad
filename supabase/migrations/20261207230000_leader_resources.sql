@@ -20,13 +20,17 @@
 --      the private "leader-resources" bucket. Files open through short-lived signed links,
 --      and the storage rules below mirror the table rules, so a file is only ever served to
 --      someone who may read its version.
---   4. SOPs are approved by the Leadership. SOPs are written by special committees or by
---      Purpose Heads with their Team Leads ("prepared_by" names who), and every SOP version is
---      submitted to the Leadership. Claude's reading (to confirm with Paul): as for church
---      projects (25 Oct 2026, "approved by the leadership team through the Operations Lead"),
---      the Operations Lead or the Resident Pastor records the Leadership's decision in the app,
---      and never on a version they wrote or submitted themselves. Other kinds are published
---      by their editor straight away.
+--   4. SOPs (Paul, 7 Dec 2026): "submitted by the Purpose Heads, reviewed and accepted by the
+--      Leadership, added to file and maintained by the G-Squad Coordinator"; every SOP is
+--      approved before it is available as a working document. SOPs may be drafted by special
+--      committees or with Team Leads ("prepared_by" names who). So an SOP is written and
+--      submitted by a Purpose Head (for the whole church, their purpose or one of its teams)
+--      or by the Coordinator, who maintains them all. Team Leads and the Operations Lead do
+--      not change SOPs. The Coordinator records the Leadership's acceptance ("added to file");
+--      the Resident Pastor or Operations Lead may record it instead, which they must when the
+--      Coordinator wrote or changed that version: nobody records a decision on a version whose
+--      content they wrote, changed or submitted (security review 72, AB01). Other kinds are
+--      published by their editor straight away.
 --   5. Categories: a short list kept by the G-Squad Coordinator (starting list below).
 --   6. Versions: every change to a resource's content is a new numbered version. Published
 --      versions never change and are kept as history. SOPs (and any resource given a review
@@ -184,6 +188,9 @@ create table public.resources (
   owner_user_id       uuid references public.app_users(id) on delete set null,
   -- Retired: kept (with its versions) but no longer shown to readers.
   is_retired          boolean not null default false,
+  -- SECURITY REVIEW 72 (AB03): sample data, set only by the sample load (a system change),
+  -- so removing sample data never takes a real resource that happens to say "(sample)".
+  is_sample           boolean not null default false,
   retired_at          timestamptz,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now(),
@@ -221,6 +228,9 @@ create table public.resource_versions (
   created_by     uuid references public.app_users(id) on delete set null,
   created_at     timestamptz not null default now(),
   submitted_by   uuid references public.app_users(id) on delete set null,
+  -- SECURITY REVIEW 72 (AB01): everyone who wrote or changed this version's content (set by the
+  -- database). None of them may record the Leadership's decision on it.
+  content_by     uuid[] not null default '{}',
   submitted_at   timestamptz,
   -- Who recorded the decision (the Leadership's, for an SOP; the editor's own, otherwise).
   decided_by     uuid references public.app_users(id) on delete set null,
@@ -234,7 +244,11 @@ create table public.resource_versions (
                                                  and (file_path is null) = (file_size is null)),
   -- A version sent back says why.
   constraint resource_versions_returned_why check (status <> 'returned' or decision_note is not null),
-  constraint resource_versions_published_when check ((status = 'published') = (published_at is not null))
+  constraint resource_versions_published_when check ((status = 'published') = (published_at is not null)),
+  -- SECURITY REVIEW 72 (AB02): a file is offered under a name with the stored file's own
+  -- extension, so a PDF upload can never download as "template.exe".
+  constraint resource_versions_name_matches check (file_path is null
+    or lower(substring(file_name from '\.([A-Za-z0-9]+)$')) = substring(file_path from '\.([a-z]+)$'))
 );
 comment on table public.resource_versions is
   'Migration 63: numbered versions of a leader resource. Published versions never change; SOP versions are approved by the Leadership.';
@@ -268,10 +282,28 @@ as $$
              or exists (select 1 from public.units u where u.purpose_id = p_purpose and app.sees_unit(u.id)))))
 $$;
 
--- Records the Leadership's decision on an SOP (decision 4).
+-- May the signed-in leader add and change a resource of this kind and scope? SOPs (decision 4)
+-- are the Coordinator's to maintain and a Purpose Head's to write: for their purpose or one of
+-- its teams, or for the whole church (a church-wide SOP stays with the Purpose Head who added
+-- it, p_owner, besides the Coordinator). Everything else follows decision 1.
+create or replace function app.can_edit_resource_row(p_kind public.resource_kind, p_purpose uuid, p_unit uuid, p_owner uuid)
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select case when p_kind = 'sop' then
+    app.current_church_id() is not null and (
+      app.has_role('gsquad_coordinator')
+      or (p_unit is not null and app.is_purpose_head_of_unit(p_unit))
+      or (p_unit is null and p_purpose is not null and app.is_purpose_head_of(p_purpose))
+      or (p_unit is null and p_purpose is null and app.has_role('purpose_head') and p_owner = (select auth.uid())))
+  else app.can_edit_resource_scope(p_purpose, p_unit) end
+$$;
+
+-- Records the Leadership's decision on an SOP (decision 4): the Coordinator, who files it, or
+-- the Resident Pastor or Operations Lead.
 create or replace function app.is_resource_approver() returns boolean
 language sql stable security definer set search_path = ''
-as $$ select app.has_any_role(array['operations_lead', 'resident_pastor']::public.app_role[]) $$;
+as $$ select app.has_any_role(array['gsquad_coordinator', 'operations_lead', 'resident_pastor']::public.app_role[]) $$;
 
 -- May the signed-in leader change this resource (and its versions and files)?
 create or replace function app.can_edit_resource(p_resource uuid) returns boolean
@@ -279,7 +311,7 @@ language sql stable security definer set search_path = ''
 as $$
   select exists (select 1 from public.resources r
                  where r.id = p_resource and r.church_id = app.current_church_id()
-                   and app.can_edit_resource_scope(r.purpose_id, r.unit_id))
+                   and app.can_edit_resource_row(r.kind, r.purpose_id, r.unit_id, r.owner_user_id))
 $$;
 
 -- May the signed-in leader read this resource's published versions? (In their scope, not retired.)
@@ -305,7 +337,11 @@ as $$
   -- (CASE, so the path is checked before any part of it is read as an id.)
   select case when not app.resource_path_ok(p_name) then false
               else split_part(p_name, '/', 1)::uuid = app.current_church_id()
-                   and app.can_edit_resource(split_part(p_name, '/', 2)::uuid) end
+                   and app.can_edit_resource(split_part(p_name, '/', 2)::uuid)
+                   -- SECURITY REVIEW 72 (AB06): at most 30 files in one resource's folder.
+                   and (select count(*) from storage.objects o
+                        where o.bucket_id = 'leader-resources'
+                          and o.name like split_part(p_name, '/', 1) || '/' || split_part(p_name, '/', 2) || '/%') < 30 end
 $$;
 
 -- Storage: may the signed-in leader open this object? Its editors may (including a file just
@@ -320,17 +356,17 @@ as $$
           or exists (select 1 from public.resource_versions v
                      where v.file_path = p_name and v.church_id = app.current_church_id()
                        and ((v.status = 'published' and app.can_read_resource(v.resource_id))
-                            or (v.status = 'submitted' and app.is_resource_approver())))) end
+                            or (v.status in ('submitted', 'returned') and app.is_resource_approver())))) end
 $$;
 
--- Storage: may the signed-in leader delete this object? An editor, only while no version that
--- is waiting or published names it (published files are history and stay).
+-- Storage: may the signed-in leader delete this object? An editor, only while no version names
+-- it (published files are history and stay; a draft's file goes when the draft is deleted).
 create or replace function app.resource_file_deletable(p_name text) returns boolean
 language sql stable security definer set search_path = ''
 as $$
   select app.resource_file_upload_ok(p_name)
-     and not exists (select 1 from public.resource_versions v
-                     where v.file_path = p_name and v.status in ('submitted', 'published'))
+     -- SECURITY REVIEW 72 (AB06): nor one a draft still names (delete the draft, which takes it).
+     and not exists (select 1 from public.resource_versions v where v.file_path = p_name)
 $$;
 
 do $$
@@ -338,6 +374,7 @@ declare f text;
 begin
   foreach f in array array[
     'app.can_edit_resource_scope(uuid, uuid)', 'app.can_read_resource_scope(uuid, uuid)',
+    'app.can_edit_resource_row(public.resource_kind, uuid, uuid, uuid)',
     'app.is_resource_approver()', 'app.can_edit_resource(uuid)', 'app.can_read_resource(uuid)',
     'app.resource_has_version(uuid, public.resource_version_status)',
     'app.resource_file_upload_ok(text)', 'app.resource_file_readable(text)', 'app.resource_file_deletable(text)'] loop
@@ -361,6 +398,7 @@ begin
   end if;
   if tg_op = 'INSERT' then
     new.owner_user_id := (select auth.uid());
+    new.is_sample := false;   -- review 72 (AB03): only the sample load marks sample rows
     new.is_retired := false;
     new.retired_at := null;
     new.created_at := now();
@@ -371,6 +409,16 @@ begin
     end if;
     if new.kind <> old.kind or new.shelf <> old.shelf then
       raise exception 'The kind of a resource stays as it was: add a new resource instead' using errcode = '42501';
+    end if;
+    if new.is_sample <> old.is_sample then
+      raise exception 'Only sample data is marked as sample' using errcode = '42501';
+    end if;
+    -- SECURITY REVIEW 72 (AB05): an approved SOP's audience and review period are part of what
+    -- the Leadership accepted, so only the Coordinator, who maintains SOPs, changes them.
+    if old.kind = 'sop' and app.resource_has_version(old.id, 'published') and not app.has_role('gsquad_coordinator')
+       and (new.purpose_id is distinct from old.purpose_id or new.unit_id is distinct from old.unit_id
+            or new.review_every_months is distinct from old.review_every_months) then
+      raise exception 'Who an approved SOP is for, and its review period, are changed by the G-Squad Coordinator' using errcode = '42501';
     end if;
     -- Retiring and bringing back record when (decision: kept, not shown).
     if new.is_retired and not old.is_retired then
@@ -439,6 +487,18 @@ begin
     end if;
   end if;
 
+  -- SECURITY REVIEW 72 (AB04, AB06): nothing is submitted or published on a retired resource,
+  -- and a file must still be there when its version goes forward.
+  if new.status in ('submitted', 'published') and (tg_op = 'INSERT' or new.status <> old.status) then
+    if r.is_retired then
+      raise exception 'This resource is retired: bring it back first' using errcode = '23514';
+    end if;
+    if new.file_path is not null
+       and not exists (select 1 from storage.objects o where o.bucket_id = 'leader-resources' and o.name = new.file_path) then
+      raise exception 'The file for this version is missing: delete the version and upload it again' using errcode = '23514';
+    end if;
+  end if;
+
   if tg_op = 'INSERT' then
     if not app.can_edit_resource(r.id) then
       raise exception 'Only the leaders who look after this resource may add a version' using errcode = '42501';
@@ -449,6 +509,7 @@ begin
     new.church_id := r.church_id;
     new.version_no := coalesce((select max(version_no) from public.resource_versions where resource_id = r.id), 0) + 1;
     new.created_by := v_me;
+    new.content_by := array[v_me];
     new.created_at := now();
     new.decided_by := null; new.decided_at := null; new.decision_note := null;
     new.submitted_by := null; new.submitted_at := null; new.published_at := null;
@@ -465,7 +526,8 @@ begin
 
   -- UPDATE
   if new.church_id <> old.church_id or new.resource_id <> old.resource_id or new.version_no <> old.version_no
-     or new.created_by is distinct from old.created_by or new.created_at <> old.created_at then
+     or new.created_by is distinct from old.created_by or new.created_at <> old.created_at
+     or new.content_by is distinct from old.content_by then
     raise exception 'A version''s number and author stay as they were' using errcode = '42501';
   end if;
   if old.status = 'published' then
@@ -480,8 +542,8 @@ begin
     if not app.is_resource_approver() then
       raise exception 'The Operations Lead or Resident Pastor records the Leadership''s decision' using errcode = '42501';
     end if;
-    if v_me = old.created_by or v_me = old.submitted_by then
-      raise exception 'Someone else records the Leadership''s decision on a version you wrote or submitted' using errcode = '42501';
+    if v_me = old.created_by or v_me = old.submitted_by or v_me = any (old.content_by) then
+      raise exception 'Someone else records the Leadership''s decision on a version you wrote, changed or submitted' using errcode = '42501';
     end if;
     if v_content_changed then
       raise exception 'A waiting version''s content cannot change while it is decided' using errcode = '42501';
@@ -501,6 +563,10 @@ begin
   new.decided_by := old.decided_by; new.decided_at := old.decided_at; new.decision_note := old.decision_note;
   new.submitted_by := old.submitted_by; new.submitted_at := old.submitted_at; new.published_at := old.published_at;
 
+  -- Whoever changes the content is recorded (review 72, AB01).
+  if v_content_changed and not v_me = any (old.content_by) then
+    new.content_by := old.content_by || v_me;
+  end if;
   if new.status = old.status and old.status in ('draft', 'returned') then
     -- Changing the content of a draft, or of a version sent back (its note stays until it is
     -- submitted again).
@@ -574,19 +640,19 @@ create policy resource_categories_write on public.resource_categories for all to
 -- current ones in their scope; approvers see one with a version waiting for the Leadership.
 create policy resources_read on public.resources for select to authenticated
   using (church_id = (select app.current_church_id())
-         and (app.can_edit_resource_scope(purpose_id, unit_id)
+         and (app.can_edit_resource_row(kind, purpose_id, unit_id, owner_user_id)
               or (not is_retired and app.can_read_resource_scope(purpose_id, unit_id)
                   and app.resource_has_version(id, 'published'))
               or (app.is_resource_approver() and app.resource_has_version(id, 'submitted'))));
 create policy resources_insert on public.resources for insert to authenticated
-  with check (church_id = (select app.current_church_id()) and app.can_edit_resource_scope(purpose_id, unit_id));
+  with check (church_id = (select app.current_church_id()) and app.can_edit_resource_row(kind, purpose_id, unit_id, owner_user_id));
 -- Moving a resource to another scope needs the right to change both.
 create policy resources_update on public.resources for update to authenticated
-  using (church_id = (select app.current_church_id()) and app.can_edit_resource_scope(purpose_id, unit_id))
-  with check (church_id = (select app.current_church_id()) and app.can_edit_resource_scope(purpose_id, unit_id));
+  using (church_id = (select app.current_church_id()) and app.can_edit_resource_row(kind, purpose_id, unit_id, owner_user_id))
+  with check (church_id = (select app.current_church_id()) and app.can_edit_resource_row(kind, purpose_id, unit_id, owner_user_id));
 -- Deleted only while nothing of it was ever published or is waiting (otherwise retire it).
 create policy resources_delete on public.resources for delete to authenticated
-  using (church_id = (select app.current_church_id()) and app.can_edit_resource_scope(purpose_id, unit_id)
+  using (church_id = (select app.current_church_id()) and app.can_edit_resource_row(kind, purpose_id, unit_id, owner_user_id)
          and not app.resource_has_version(id, 'published') and not app.resource_has_version(id, 'submitted'));
 
 create policy resource_versions_read on public.resource_versions for select to authenticated
@@ -656,8 +722,9 @@ create policy leader_resources_delete on storage.objects for delete to authentic
 -- resources. Callers (the workflow's SQL, the in-app buttons, the go-live reset) are unchanged.
 alter function app.sample_data_load(uuid) rename to sample_data_load_m59;
 alter function app.sample_data_remove(uuid, boolean, jsonb, uuid) rename to sample_data_remove_m59;
-revoke all on function app.sample_data_load_m59(uuid) from public, anon, authenticated;
-revoke all on function app.sample_data_remove_m59(uuid, boolean, jsonb, uuid) from public, anon, authenticated;
+-- SECURITY REVIEW 72 (AB08): only the new wrappers are called; nobody calls the old ones directly.
+revoke all on function app.sample_data_load_m59(uuid) from public, anon, authenticated, service_role;
+revoke all on function app.sample_data_remove_m59(uuid, boolean, jsonb, uuid) from public, anon, authenticated, service_role;
 
 create or replace function app.sample_data_load(p_church uuid) returns void
 language plpgsql security definer set search_path = ''
@@ -672,7 +739,7 @@ declare
 begin
   perform app.sample_data_load_m59(p_church);
   -- Already loaded (the load may run twice): nothing more.
-  if exists (select 1 from public.resources where church_id = p_church and title like '% (sample)') then
+  if exists (select 1 from public.resources where church_id = p_church and is_sample) then
     return;
   end if;
   select jsonb_object_agg(name, id) into v_cat from public.resource_categories where church_id = p_church;
@@ -707,12 +774,12 @@ begin
       continue;   -- no sample team: only the church-wide ones
     end if;
     insert into public.resources (church_id, shelf, kind, title, summary, category_id, purpose_id, unit_id,
-                                  prepared_by, review_every_months, places, project_type_id)
+                                  prepared_by, review_every_months, places, project_type_id, is_sample)
     values (p_church, x.shelf::public.resource_shelf, x.kind::public.resource_kind, x.title, x.summary,
             (v_cat ->> x.cat)::uuid,
             case when x.scope = 'purpose' then v_purpose end,
             case when x.scope = 'team' then v_unit end,
-            x.prepared_by, x.review, x.places, case when x.typed then v_type end)
+            x.prepared_by, x.review, x.places, case when x.typed then v_type end, true)
     returning id into v_id;
     -- One published version each (the Leadership's approval is shown as a system decision).
     insert into public.resource_versions (church_id, resource_id, version_no, link_url, change_note, status,
@@ -724,7 +791,7 @@ begin
   -- One SOP change waiting for the Leadership, so the approvers' list has something in it.
   insert into public.resource_versions (church_id, resource_id, version_no, link_url, change_note, status, submitted_at)
   select p_church, r.id, 2, 'https://example.org/sample/event-planning-sop-v2', 'Adds the safeguarding step (sample)', 'submitted', now() - interval '2 days'
-  from public.resources r where r.church_id = p_church and r.title = 'Event planning SOP (sample)';
+  from public.resources r where r.church_id = p_church and r.is_sample and r.title = 'Event planning SOP (sample)';
 end;
 $fn$;
 revoke all on function app.sample_data_load(uuid) from public, anon, authenticated;
@@ -738,8 +805,9 @@ as $fn$
 declare
   v_n bigint;
 begin
-  -- Sample resources first (their versions go with them). A resource a tester added is kept.
-  delete from public.resources where church_id = p_church and title like '% (sample)';
+  -- Sample resources first (their versions go with them). A resource a leader added is kept,
+  -- whatever its title (review 72, AB03).
+  delete from public.resources where church_id = p_church and is_sample;
   get diagnostics v_n = row_count;
   if v_n > 0 then
     raise notice 'Removed % sample resources', v_n;

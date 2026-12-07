@@ -58,7 +58,13 @@ export function ResourceForm({ existing, onDone }: { existing?: ResourceRow; onD
 
   if (me.isPending || units.isPending || categories.isPending) return <LoadingState />;
 
-  const scopes = editableScopes(me.data, units.data ?? []);
+  // SOPs have their own writers (Purpose Heads and the Coordinator), so the kinds and the "For"
+  // list depend on each other: a kind is offered only where this leader may write it.
+  const scopesFor = (k: ResourceKind) => editableScopes(me.data, units.data ?? [], k);
+  const anyScope = (x: ReturnType<typeof scopesFor>) => x.church || x.purposeIds.length > 0 || x.unitIds.length > 0;
+  const kindOptions = SHELF_KINDS[shelf].filter((k) => anyScope(scopesFor(k)));
+  const chosenKind = existing?.kind ?? (kindOptions.includes(kind) ? kind : kindOptions[0]);
+  const scopes = scopesFor(chosenKind ?? 'guide');
   const unitsById = byId(units.data);
   const purposesById = byId(purposes.data);
   const scopeOptions = [
@@ -74,15 +80,13 @@ export function ResourceForm({ existing, onDone }: { existing?: ResourceRow; onD
     return (
       <>
         <SectionHeading eyebrow="Leader resources" title="Add a resource" rule />
-        <Notice tone="info">Resources are added by the G-Squad Coordinator, the Operations Lead, Purpose Heads and Team Leads.</Notice>
+        <Notice tone="info">Resources are added by the G-Squad Coordinator, the Operations Lead, Purpose Heads and Team Leads. SOPs come from the Purpose Heads.</Notice>
       </>
     );
   }
   const chosenScope = scope || scopeOptions[0].value;
   const activeCategories = (categories.data ?? []).filter((c) => c.is_active || c.id === existing?.category_id);
   const chosenCategory = categoryId || activeCategories[0]?.id || '';
-  const kindOptions = SHELF_KINDS[shelf];
-  const chosenKind = kindOptions.includes(kind) ? kind : kindOptions[0];
   const sop = chosenKind === 'sop';
   const reviewMonths = review.trim() ? Number(review) : null;
   const reviewBad = (sop && !reviewMonths) || (reviewMonths !== null && !(Number.isInteger(reviewMonths) && reviewMonths >= 1 && reviewMonths <= 60));

@@ -148,8 +148,29 @@ export function fileSizeLabel(bytes: number | null | undefined): string {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-// Who looks after a resource of this scope (decision 1), as the screens offer it. Mirrors
-// app.can_edit_resource_scope; the database is the one that decides.
+// Who looks after a resource (decisions 1 and 4), as the screens offer it. Mirrors
+// app.can_edit_resource_row; the database is the one that decides.
+//   SOPs (Paul, 7 Dec 2026): written by Purpose Heads (their purpose or its teams, or the whole
+//   church for an SOP they added) and maintained by the G-Squad Coordinator.
+//   Everything else: Coordinator and Operations Lead anywhere, Purpose Head for their purpose
+//   and its teams, Team Lead for their own team.
+export function canEditResource(
+  me: Me | null | undefined,
+  r: { kind: ResourceKind; purpose_id: string | null; unit_id: string | null; owner_user_id?: string | null },
+  unitPurpose: (unitId: string) => string | null,
+): boolean {
+  if (!me) return false;
+  if (r.kind === 'sop') {
+    if (hasRole(me, 'gsquad_coordinator')) return true;
+    const heads = me.roles.filter((x) => x.role === 'purpose_head').map((x) => x.purpose_id);
+    if (r.unit_id) return heads.includes(unitPurpose(r.unit_id));
+    if (r.purpose_id) return heads.includes(r.purpose_id);
+    return heads.length > 0 && r.owner_user_id === me.id;
+  }
+  return canEditScope(me, r, unitPurpose);
+}
+
+// Who looks after a resource of this scope that is not an SOP (decision 1).
 export function canEditScope(
   me: Me | null | undefined,
   scope: { purpose_id: string | null; unit_id: string | null },
@@ -167,12 +188,24 @@ export function canEditScope(
   return false;
 }
 
-// The scopes this leader may add resources to: 'church', a purpose, or a team.
+// The scopes this leader may add resources of this kind to: 'church', a purpose, or a team.
+// For SOPs, a Purpose Head may add one for the whole church (they then look after it).
 export function editableScopes(
   me: Me | null | undefined,
   units: { id: string; purpose_id: string | null; is_active: boolean; is_leadership: boolean }[],
+  kind: ResourceKind | null = null,
 ): { church: boolean; purposeIds: string[]; unitIds: string[] } {
   if (!me) return { church: false, purposeIds: [], unitIds: [] };
+  if (kind === 'sop') {
+    const coord = hasRole(me, 'gsquad_coordinator');
+    const heads = me.roles.filter((r) => r.role === 'purpose_head' && r.purpose_id).map((r) => r.purpose_id!);
+    const serving = units.filter((u) => u.is_active && !u.is_leadership && u.purpose_id);
+    return {
+      church: coord || heads.length > 0,
+      purposeIds: coord ? [...new Set(serving.map((u) => u.purpose_id!))] : heads,
+      unitIds: serving.filter((u) => coord || heads.includes(u.purpose_id!)).map((u) => u.id),
+    };
+  }
   const all = hasRole(me, 'gsquad_coordinator', 'operations_lead');
   const myPurposes = me.roles.filter((r) => r.role === 'purpose_head' && r.purpose_id).map((r) => r.purpose_id!);
   const serving = units.filter((u) => u.is_active && !u.is_leadership);
@@ -183,8 +216,9 @@ export function editableScopes(
   return { church: all, purposeIds, unitIds };
 }
 
-// The Operations Lead or Resident Pastor records the Leadership's decision on an SOP.
-export const isResourceApprover = (me: Me | null | undefined) => hasRole(me, 'operations_lead', 'resident_pastor');
+// The G-Squad Coordinator records the Leadership's acceptance of an SOP ("added to file"); the
+// Resident Pastor or Operations Lead may instead (needed when the Coordinator changed it).
+export const isResourceApprover = (me: Me | null | undefined) => hasRole(me, 'gsquad_coordinator', 'operations_lead', 'resident_pastor');
 
 // ---------- Queries ---------------------------------------------------------------------
 

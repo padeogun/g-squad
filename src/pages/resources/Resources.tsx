@@ -53,7 +53,8 @@ export function Resources() {
   const [showRetired, setShowRetired] = useState(false);
 
   const scopes = editableScopes(me.data, units.data ?? []);
-  const canAdd = scopes.church || scopes.purposeIds.length > 0 || scopes.unitIds.length > 0;
+  const sopScopes = editableScopes(me.data, units.data ?? [], 'sop');
+  const canAdd = [scopes, sopScopes].some((x) => x.church || x.purposeIds.length > 0 || x.unitIds.length > 0);
   const today = londonToday();
 
   // The rows for this shelf after the filters (search is on title, summary and who prepared it).
@@ -202,7 +203,7 @@ function WaitingList({ rows, error }: { rows: NonNullable<ReturnType<typeof useW
   return (
     <>
       <Notice tone="info">
-        After the Leadership has decided, record it here: open the SOP, then approve it or send it back with a note. You cannot record a decision on a version you wrote or submitted.
+        SOPs come from the Purpose Heads. Once the Leadership has reviewed one, record its decision here: open the SOP, then accept it (it is then filed for every leader it is for) or send it back with a note. You cannot record a decision on a version you wrote, changed or submitted.
       </Notice>
       {rows.map((w) => (
         <Card key={w.id} title={w.resources?.title ?? 'SOP'}>
