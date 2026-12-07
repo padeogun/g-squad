@@ -2375,7 +2375,19 @@ Nothing above Info. No database change.
 
 **Checks:** `npm run check` passes (355 unit tests). `npm run db:test`: 1821 of 1821, and the sample data load/remove check passes.
 
-## Security review 71 — Network foundation (migration 63, 6 Dec 2026)
+## Security review 71 — Expired invitation links (7 Dec 2026)
+
+Why: an invited leader clicked an 18-hour-old invitation (links last 1 hour). The expired-link page sent him to the sign-in page, but Supabase refuses sign-in requests from people who never accepted an invitation (sign-ups are off), and the sign-in page shows the same answer for every address (J04), so no email came. Now an expired *invitation* tells the person to ask their inviter to resend it. The sign-in page adds one fixed sentence saying the same.
+
+Independent review (a separate reviewer agent) of `AuthConfirm.tsx`, `SignIn.tsx` and `AuthConfirm.test.tsx`:
+- Account enumeration: none. The message depends only on the link's own `type`, never on the server's reply. The sign-in page text is the same for every address (J04 kept).
+- `type=invite` in a crafted link: it only picks between two fixed messages. `parseEmailLink` accepts only invite/email/magiclink, and the token is still checked by Supabase.
+- XSS, open redirect, session switching: none. L06 behaviour is unchanged and still tested.
+- I01 (informational, fixed): a leader who already accepted and reopens the old invitation email would have lost the sign-in link. It is now shown as "Already signed in to G-Squad before? Go to the sign-in page".
+
+No database, function or settings changes.
+
+## Security review 72 — Network foundation (migration 63, 6 Dec 2026)
 
 **Date:** 6 Dec 2026. **Scope:** migration 63 (`20261206100000_network_foundation.sql`), slice 1 of the network platform (design A2, review doc https://claude.ai/artifact/D4f5GDzzG1a1Z8ejuFuaem): `networks`, `churches.network_id`, `network_users`, `network_role_assignments`, `network_audit_log`, helpers (`app.session_aal`, `current_network_id`, `has_network_role`, `is_network_leader`, `only_network_id`, `network_audit`, `add_network_user`) and the Network Admin functions (`grant_network_role`, `end_network_role`, `deactivate_network_user`, `rename_network`).
 

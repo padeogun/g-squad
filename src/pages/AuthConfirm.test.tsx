@@ -46,6 +46,19 @@ describe('AuthConfirm', () => {
     expect(screen.getByRole('link', { name: /sign-in page/i })).toBeInTheDocument();
   });
 
+  // 7 Dec 2026: an expired invitation can't be replaced from the sign-in page (Supabase refuses
+  // a sign-in for someone who never accepted), so the page sends them to their inviter instead.
+  it('sends an expired invitation back to the inviter, not the sign-in page', async () => {
+    pending = { tokenHash: 'c'.repeat(56), type: 'invite' };
+    verifyOtp.mockResolvedValue({ error: { status: 403, message: 'Email link is invalid or has expired' } });
+    renderPage();
+    await userEvent.click(screen.getByRole('button', { name: /accept and sign in/i }));
+    expect(await screen.findByText(/invitation link has already been used or has expired/i)).toBeInTheDocument();
+    expect(screen.getByText(/ask the person who invited you to resend/i)).toBeInTheDocument();
+    // Review 71 I01: the sign-in link stays, but only for people who have signed in before.
+    expect(screen.getByText(/already signed in to g-squad before/i)).toBeInTheDocument();
+  });
+
   // Review 22 (L06): someone else's link must never switch the account in use.
   it('drops a link opened while already signed in, without using it', () => {
     session = { user: { id: 'u1' } };
