@@ -378,14 +378,20 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
   const mayTickFor = useLedPeople();
   const refresh = useRefreshProject(projectId);
   const [today] = useState(todayIso);
+  // Review 75 (B04): a cancelled event's action points never change; a finished event's are
+  // ticked, have amounts recorded, or gain a cost that came up afterwards (with its amount).
+  const cancelled = status === 'cancelled';
+  const finished = status === 'done';
   // owner: '' (no one), 'u:<leader id>' or 'p:<committee member id>'.
   // Migration 64: kind is '' (no money), 'cost' or 'income'; the estimate is typed in pounds.
   const blank = { description: '', owner: '', due: '', kind: '' as MoneyKind | '', estimate: '', note: '' };
   const [v, setV] = useState(blank);
   const add = useMutation({
     mutationFn: async () => {
-      const estimate = v.kind ? parseGbp(v.estimate) : null;
-      if (estimate === undefined) throw new Error('Enter the estimate in pounds, for example 150 or 149.99');
+      const kind = finished ? 'cost' : v.kind;
+      const estimate = kind ? parseGbp(v.estimate) : null;
+      if (estimate === undefined) throw new Error('Enter the amount in pounds, for example 150 or 149.99');
+      if (finished && !((estimate ?? 0) > 0)) throw new Error('Enter what the cost came to');
       const { error } = await supabase.from('event_plan_actions').insert({
         project_id: projectId,
         section_no: section,
@@ -393,9 +399,11 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
         owner_user_id: v.owner.startsWith('u:') ? v.owner.slice(2) : null,
         person_id: v.owner.startsWith('p:') ? v.owner.slice(2) : null,
         due_on: v.due || null,
-        money_kind: v.kind || null,
-        estimated_gbp: estimate,
-        money_note: v.kind && v.note.trim() ? v.note.trim() : null,
+        money_kind: kind || null,
+        // After the event the amount is what was actually spent; before, the estimate.
+        estimated_gbp: finished ? null : estimate,
+        actual_gbp: finished ? estimate : null,
+        money_note: kind && v.note.trim() ? v.note.trim() : null,
       });
       if (error) throw error;
     },
@@ -431,7 +439,7 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
       {items.length > 0 && (
         <ul className="app-candidates">
           {bActs.shown.map((a) => {
-            const mayTick = canManage || a.owner_user_id === me.data?.id || mayTickFor(a.person_id);
+            const mayTick = !cancelled && (canManage || a.owner_user_id === me.data?.id || mayTickFor(a.person_id));
             const late = a.status === 'open' && a.due_on && a.due_on < today;
             return (
               <li key={a.id}>
@@ -461,10 +469,10 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
                       onChange={(e) => change.mutate({ id: a.id, done: e.target.checked })}
                     />
                   )}
-                  {a.money_kind && mayRecordActual(a, me.data?.id, canManage) && (
+                  {a.money_kind && !cancelled && mayRecordActual(a, me.data?.id, canManage) && (
                     <ActualAmount table="event_plan_actions" id={a.id} label={a.description} kind={a.money_kind} value={a.actual_gbp} onSaved={refresh} />
                   )}
-                  {canManage && (
+                  {canManage && !cancelled && !finished && (
                     <button
                       type="button"
                       className="app-link-button"
@@ -483,7 +491,13 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
       )}
       {bActs.foot}
       {change.isError && <Notice tone="danger">{friendlyError(change.error)}</Notice>}
-      {canManage && (
+      {canManage && finished && (
+        <p className="type-caption" style={{ margin: 0 }}>
+          This event has finished. You can still record what was spent and add a cost that came up afterwards; it is flagged to the
+          Resident Pastor, the Operations Lead and Finance.
+        </p>
+      )}
+      {canManage && !cancelled && (
         <div className="tec-fields">
           <TextField id={`act-new-${section}`} label="New action point" maxLength={1000} value={v.description} onChange={(e) => setV({ ...v, description: e.target.value })} />
           <SelectField
@@ -498,7 +512,7 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
             ]}
           />
           <TextField id={`act-due-${section}`} label="Due" type="date" value={v.due} onChange={(e) => setV({ ...v, due: e.target.value })} />
-          <SelectField
+          {!finished && <SelectField
             id={`act-kind-${section}`}
             label="Money"
             value={v.kind}
@@ -508,16 +522,16 @@ function ActionPoints({ section, projectId, canManage, status, items }: { sectio
               { value: 'cost', label: 'A cost' },
               { value: 'income', label: 'Income' },
             ]}
-          />
-          {v.kind === 'cost' && ['approved', 'in_progress', 'done'].includes(status) && (
+          />}
+          {v.kind === 'cost' && !finished && ['approved', 'in_progress', 'done'].includes(status) && (
             // Decision 9: the database flags it; this tells the manager before they add it.
             <p className="type-caption app-field-wide" style={{ margin: 0 }}>
               This project is approved: a new cost is flagged to the Resident Pastor, the Operations Lead and Finance so it can be reassessed.
             </p>
           )}
-          {v.kind && (
+          {(v.kind || finished) && (
             <>
-              <TextField id={`act-est-${section}`} label="Estimate (£)" inputMode="decimal" value={v.estimate} onChange={(e) => setV({ ...v, estimate: e.target.value })} />
+              <TextField id={`act-est-${section}`} label={finished ? 'Amount spent (£)' : 'Estimate (£)'} inputMode="decimal" value={v.estimate} onChange={(e) => setV({ ...v, estimate: e.target.value })} />
               <TextField id={`act-note-${section}`} label="What for" hint="(optional)" maxLength={300} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
             </>
           )}

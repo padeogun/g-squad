@@ -21,7 +21,8 @@ const { Card, Button, Notice, Chip } = TEC;
 export function LeaderNoticesCard({ history = false }: { history?: boolean } = {}) {
   const me = useMe();
   const qc = useQueryClient();
-  const reads = hasRole(me.data, 'resident_pastor', 'operations_lead');
+  // Review 75 (B05): Finance reads its notices (new costs on approved projects) too.
+  const reads = hasRole(me.data, 'resident_pastor', 'operations_lead', 'finance');
   const [showSeen, setShowSeen] = useState(history);
   const notices = useQuery({
     queryKey: ['leader-notices', showSeen, history],
@@ -53,7 +54,7 @@ export function LeaderNoticesCard({ history = false }: { history?: boolean } = {
   return (
     <Card title={history ? 'Notices already seen' : 'Notices for you'} action={unseen.length ? <Chip tone="warn">{unseen.length} new</Chip> : undefined}>
       <p className="type-caption" style={{ margin: 0 }}>
-        Member-record links and attendance restore requests. Tick each one when you have seen it.
+        Member-record links, attendance restore requests and new costs on approved projects. Tick each one when you have seen it.
       </p>
       {notices.error && <Notice tone="danger">{friendlyError(notices.error)}</Notice>}
       {notices.isPending && <LoadingState />}

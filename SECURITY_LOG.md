@@ -2481,3 +2481,26 @@ Checked and fine:
 - The screens show no HTML from data and use only the publishable key.
 
 Database checks: 1,963 of 1,963 pass. The sample data load, removal and go-live reset pass.
+
+## Security review 75 — New costs after approval and after closure (migration 64 follow-up, 8 Dec 2026)
+
+What changed (Paul, 8 Dec 2026):
+- A cost that comes up after a project closes is still recorded, for full reporting.
+- An approved project may add new costs. Each new or raised cost on an approved, under-way or finished project sends a notice to the Resident Pastor, the Operations Lead and Finance, so the project can be reassessed. Finance is a new notice audience; it reads only these notices.
+
+Independent review (a separate reviewer agent) of the change. Findings and fixes:
+
+- **B01 (medium, fixed).** Spend recorded only as an actual amount (no estimate) was never flagged. The flag now uses the larger of the estimate and the actual, and fires on changes to either. Checks added.
+- **B02 (medium, fixed).** An approved goal plan could gain any milestone tagged as money with no amount. That bypassed re-approval (review 30, G01). Now:
+  - after approval, only a cost with an estimate above zero is added;
+  - after closure, only a cost with its actual amount, already met, due the day it was met.
+  Checks added.
+- **B03 (low-medium, fixed).** Lowering and raising a figure, or switching its kind, sent a notice each time. A line is now flagged only above the highest amount already flagged for it. Notices carry the line's id and table.
+- **B04 (medium, fixed; the gap was older than this change).** A cancelled event's action points could still be added, changed or deleted, and a finished event's stayed fully editable. A new guard (`app.action_status_guard`) handles both:
+  - a cancelled event's action points never change;
+  - a finished event's are ticked, have amounts recorded, or gain a cost with its amount.
+  An older check (F15) now uses an open project. Checks added.
+- **B05 (low, fixed).** Finance had no notice history on the notices card. Finance now reads it, and the caption is updated.
+- **B06 (informational, accepted).** The project name and the line's text (up to 200 characters) are copied into the notice and kept for 12 months. The anonymise scrub does not rewrite them. Line descriptions should not name members; the go-live reset removes all notices.
+
+Database checks: 1,989 of 1,989 pass.

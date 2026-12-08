@@ -869,8 +869,10 @@ select test.throws(format($q$insert into public.event_plan_actions (project_id, 
                    'F15: anyone else cannot add action points to a project');
 reset role;
 select test.login('ops'); set role authenticated;
+-- (Migration 64, review 75 B04: Harvest outreach has finished by now, and a finished event's
+-- action points are fixed, so the check uses a project still open.)
 select test.lives($q$insert into public.event_plan_actions (project_id, section_no, description)
-                    select id, 1, 'Book venue' from public.projects where name = 'Harvest outreach'$q$,
+                    select id, 1, 'Book venue' from public.projects where name = 'Production training'$q$,
                   'F15: the project manager adds action points');
 reset role;
 
@@ -8418,6 +8420,46 @@ reset role;
 select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Late invoice'
                        and (n.detail->>'closed')::boolean and (n.detail->>'amount')::numeric = 45),
                'M64: a cost after closure is flagged too');
+-- Security review 75: actual-only spend is flagged (B01); after approval only a costed line
+-- is added (B02); raising a figure back is not flagged twice (B03); cancelled and finished
+-- events' action points (B04).
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on, done_on, money_kind) values (%L, 'Empty line', current_date, current_date, 'income')$q$, test.id('m64goal')),
+                   'R75: a closed project gains no line without a cost and its amount');
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, done_on, money_kind, actual_gbp) values (%L, 'Taxi', current_date, current_date, 'cost', 1)$q$, test.id('m64goal')),
+                  'R75: ... a cost with its amount is added');
+select test.lives(format($q$update public.project_milestones set actual_gbp = 600 where project_id = %L and title = 'Taxi'$q$, test.id('m64goal')),
+                  'R75: ... and its amount raised later');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'finance'
+                       and n.detail->>'line' = 'Taxi' and (n.detail->>'amount')::numeric = 599),
+               'R75: raising an actual amount after closure is flagged');
+select test.login('ops'); set role authenticated;
+update public.event_plan_actions set estimated_gbp = 0 where description = 'Extra chairs';
+update public.event_plan_actions set estimated_gbp = 35 where description = 'Extra chairs';
+reset role;
+select test.ok((select count(*) from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'finance' and n.detail->>'line' = 'Extra chairs') = 1,
+               'R75: lowering and raising a figure again is not flagged twice');
+select test.login('');
+update public.projects set status = 'cancelled' where id = test.id('m64waive');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'After cancel', 'cost', 5)$q$, test.id('m64waive')),
+                   'R75: a cancelled event''s action points do not change (add)');
+select test.throws(format($q$delete from public.event_plan_actions where project_id = %L and description = 'Draft spend'$q$, test.id('m64waive')),
+                   'R75: ... (delete)');
+reset role;
+select test.login('');
+update public.projects set status = 'done' where id = test.id('m64ev');
+select test.login('ops'); set role authenticated;
+select test.lives($q$update public.event_plan_actions set actual_gbp = 40 where description = 'Refreshments'$q$,
+                  'R75: a finished event still records what was spent');
+select test.throws($q$update public.event_plan_actions set estimated_gbp = 1 where description = 'Refreshments'$q$,
+                   'R75: ... but its plan is fixed');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, actual_gbp) values (app.current_church_id(), %L, 12, 'Late hire invoice', 'cost', 25)$q$, test.id('m64ev')),
+                  'R75: ... and can add a cost that came up afterwards');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Late hire invoice' and (n.detail->>'closed')::boolean),
+               'R75: ... which is flagged');
 select test.ok(not has_function_privilege('authenticated', 'app.flag_unplanned_cost()', 'execute'),
                'M64: the flagging function is not callable directly');
 

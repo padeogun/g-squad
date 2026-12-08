@@ -258,15 +258,23 @@ begin
   if p.status = 'done' then
     if not (app.can_manage_project(p.id)
             and ((tg_op = 'UPDATE' and (to_jsonb(new) - array['actual_gbp','updated_at']) = (to_jsonb(old) - array['actual_gbp','updated_at']))
-                 or (tg_op = 'INSERT' and new.money_kind is not null and new.done_on is not null))) then
+                 -- SECURITY REVIEW 75 (B02): a cost that came up afterwards, with its amount,
+                 -- already met (a day that has come: checked below).
+                 or (tg_op = 'INSERT' and new.money_kind = 'cost' and coalesce(new.actual_gbp, 0) > 0
+                     and new.estimated_gbp is null and new.done_on is not null))) then
       raise exception 'This project has closed: only amounts spent or received can still be recorded' using errcode = '23514';
     end if;
+    -- A line added after closure is due the day it was met.
+    if tg_op = 'INSERT' then new.due_on := new.done_on; end if;
   end if;
   -- SECURITY REVIEW 30 (G01): the Resident Pastor approved this plan. While it is approved or
   -- under way only whether each milestone is met changes; to change the plan, move the project
   -- back to draft and submit it again. Before, an owner could delete every milestone and close.
   if p.status in ('submitted', 'approved', 'in_progress') then
-    if tg_op = 'INSERT' and new.money_kind is not null and p.status <> 'submitted' then
+    -- SECURITY REVIEW 75 (B02): only a new cost with an amount; anything else is a change of
+    -- plan, which goes back to draft and through approval (review 30, G01).
+    if tg_op = 'INSERT' and new.money_kind = 'cost' and coalesce(new.estimated_gbp, 0) > 0
+       and p.status <> 'submitted' then
       null;  -- Migration 64 (decision 9): a new cost or income on an approved plan; flagged below.
     elsif tg_op <> 'UPDATE'
        -- Migration 43: who does the work (person_id) may change without re-approval.
@@ -474,31 +482,74 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   p public.projects;
-  v_add numeric;
+  v_now numeric;    -- the line's amount now: the larger of its estimate and its actual
+  v_base numeric;   -- what is already known: the highest amount flagged before, else the plan
   r public.app_role;
 begin
   if app.is_system() or new.money_kind is distinct from 'cost' then return null; end if;
-  if tg_op = 'INSERT' then
-    -- A line added after closure may carry only its actual amount.
-    v_add := greatest(coalesce(new.estimated_gbp, 0), coalesce(new.actual_gbp, 0));
-  else
-    v_add := coalesce(new.estimated_gbp, 0)
-             - case when old.money_kind = 'cost' then coalesce(old.estimated_gbp, 0) else 0 end;
-  end if;
-  if v_add <= 0 then return null; end if;
   select * into p from public.projects x where x.id = new.project_id;
   if not found or p.status not in ('approved', 'in_progress', 'done') then return null; end if;
+  -- SECURITY REVIEW 75 (B01): the actual amount counts too, so unplanned spend recorded only
+  -- as an actual is flagged like an estimate.
+  v_now := greatest(coalesce(new.estimated_gbp, 0), coalesce(new.actual_gbp, 0));
+  -- SECURITY REVIEW 75 (B03): flag a line only above the highest amount already flagged for
+  -- it, so lowering and raising a figure again (or switching its kind) sends nothing new.
+  select max((n.detail ->> 'line_total')::numeric) into v_base
+    from public.leader_notices n
+   where n.church_id = p.church_id and n.kind = 'unplanned_cost' and n.detail ->> 'line_id' = new.id::text;
+  if v_base is null then
+    v_base := case when tg_op = 'UPDATE' and old.money_kind = 'cost'
+                   then greatest(coalesce(old.estimated_gbp, 0), coalesce(old.actual_gbp, 0)) else 0 end;
+  end if;
+  if v_now <= v_base then return null; end if;
   foreach r in array array['resident_pastor', 'operations_lead', 'finance']::public.app_role[] loop
     perform app.write_leader_notice(p.church_id, r, 'unplanned_cost', null, jsonb_build_object(
       'project', p.id, 'project_name', p.name,
+      'line_id', new.id, 'line_table', tg_table_name,
       'line', left(coalesce(to_jsonb(new) ->> 'description', to_jsonb(new) ->> 'title'), 200),
-      'amount', v_add, 'closed', p.status = 'done'));
+      'amount', v_now - v_base, 'line_total', v_now, 'closed', p.status = 'done'));
   end loop;
   return null;
 end $$;
 revoke all on function app.flag_unplanned_cost() from public, anon, authenticated;
 grant execute on function app.flag_unplanned_cost() to service_role;
-create trigger event_plan_actions_flag_cost after insert or update of money_kind, estimated_gbp on public.event_plan_actions
+create trigger event_plan_actions_flag_cost after insert or update of money_kind, estimated_gbp, actual_gbp on public.event_plan_actions
   for each row execute function app.flag_unplanned_cost();
-create trigger project_milestones_flag_cost after insert or update of money_kind, estimated_gbp on public.project_milestones
+create trigger project_milestones_flag_cost after insert or update of money_kind, estimated_gbp, actual_gbp on public.project_milestones
   for each row execute function app.flag_unplanned_cost();
+
+-- ---------- 10. Action points of cancelled and finished events (review 75, B04) ---------
+-- Before, nothing stopped changes to the action points of a cancelled event, and a finished
+-- event's were fully editable. Now a cancelled event's action points never change; a
+-- finished event's may be ticked, have what was spent or received recorded, or gain a cost
+-- that came up afterwards (with its amount; flagged as above). Like milestones.
+create or replace function app.action_status_guard() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  v_status public.project_status;
+begin
+  if app.is_system() then return coalesce(new, old); end if;
+  select x.status into v_status from public.projects x where x.id = coalesce(new.project_id, old.project_id);
+  if not found then return coalesce(new, old); end if;   -- the project itself is being deleted
+  -- A member leaving a committee clears their task, whatever the project's state (migration 43).
+  if tg_op = 'UPDATE' and app.committee_assignment_cleared(old.project_id, old.person_id, new.person_id,
+       to_jsonb(new) - 'person_id', to_jsonb(old) - 'person_id') then
+    return new;
+  end if;
+  if v_status = 'cancelled' then
+    raise exception 'This event was cancelled: its action points no longer change' using errcode = '23514';
+  end if;
+  if v_status = 'done' then
+    if (tg_op = 'UPDATE' and (to_jsonb(new) - array['status', 'actual_gbp']) = (to_jsonb(old) - array['status', 'actual_gbp']))
+       or (tg_op = 'INSERT' and new.money_kind = 'cost' and coalesce(new.actual_gbp, 0) > 0) then
+      return new;
+    end if;
+    raise exception 'This event has finished: only ticks and amounts spent or received can still be recorded' using errcode = '23514';
+  end if;
+  return coalesce(new, old);
+end $$;
+revoke all on function app.action_status_guard() from public, anon, authenticated;
+grant execute on function app.action_status_guard() to service_role;
+create trigger action_status_guard before insert or update or delete on public.event_plan_actions
+  for each row execute function app.action_status_guard();

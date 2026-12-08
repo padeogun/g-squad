@@ -10,7 +10,7 @@
 // Migration 64 (Paul, 8 Dec 2026): a milestone can carry a cost or an income. The estimate is
 // part of the plan (fixed once approved); the managers record the actual amount at any time
 // while the project is open. The totals are shown below the table (MoneyPanel).
-// Paul's follow-up (decision 9): an approved project may add a new cost or income line, and a
+// Paul's follow-up (decision 9): an approved project may add a new cost (with its amount), and a
 // closed one may record actuals and add a cost that came up afterwards (already met); each new
 // cost is flagged to the Resident Pastor, the Operations Lead and Finance by the database.
 // -------------------------------------------------------------------------------------
@@ -115,6 +115,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
     if (!v.title.trim()) return setErr('Name the milestone');
     if (!v.due_on && !closed) return setErr('Choose when it is due');
     if (kind && parseGbp(v.estimate) === undefined) return setErr('Enter the amount in pounds, for example 150');
+    if (moneyOnly && !((parseGbp(v.estimate) ?? 0) > 0)) return setErr('Enter the amount of the new cost');
     setErr('');
     add.mutate();
   }
@@ -241,7 +242,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
         <p className="type-caption" style={{ margin: 0 }}>
           {closed
             ? 'This project has closed. You can still record what was spent or received, and add a cost that came up afterwards.'
-            : 'You can add a new cost or income line.'}{' '}
+            : 'You can add a new cost.'}{' '}
           A new cost is flagged to the Resident Pastor, the Operations Lead and Finance so the project can be reassessed.
         </p>
       )}
@@ -259,9 +260,10 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
               value={kind}
               onChange={(e) => setV({ ...v, kind: e.target.value as MoneyKind | '' })}
               options={[
+                // Review 75 (B02): after approval only a new cost (with its amount) is added.
                 ...(moneyOnly ? [] : [{ value: '', label: 'None' }]),
                 { value: 'cost', label: 'A cost' },
-                { value: 'income', label: 'Income' },
+                ...(moneyOnly ? [] : [{ value: 'income', label: 'Income' }]),
               ]}
             />
             {kind && (
@@ -279,7 +281,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
           </div>
           <div>
             <Button type="submit" variant="secondary" disabled={add.isPending}>
-              {add.isPending ? 'Adding…' : moneyOnly ? 'Add cost or income' : 'Add milestone'}
+              {add.isPending ? 'Adding…' : moneyOnly ? 'Add cost' : 'Add milestone'}
             </Button>
           </div>
         </form>
