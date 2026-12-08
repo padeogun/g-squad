@@ -315,7 +315,7 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
   // Migration 64: mirror the database's rules so nobody presses a button that is refused.
   const money = useProjectMoney(projectId);
   const costed = (money.data?.cost_estimated ?? 0) > 0;
-  // Review 73 (A01): with costed action points, "no budget needed" is Finance's decision.
+  // Review 74 (A01): with costed action points, "no budget needed" is Finance's decision.
   const ownerMayWaive = decider || !costed;
   const fundingStated = !!plan.funding_source_note?.trim();
   const label = { pending: 'Waiting for a decision', approved: 'Approved', rejected: 'Rejected', not_needed: 'No budget needed' }[plan.budget_status];
@@ -356,7 +356,7 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
       )}
       {shown.includes('not_needed') && !fundingStated && (
         <p className="type-caption" style={{ margin: 0 }}>
-          {/* Review 73 (A04): Finance cannot change plan fields, so they ask the owner instead. */}
+          {/* Review 74 (A04): Finance cannot change plan fields, so they ask the owner instead. */}
           {canManage
             ? 'To say no budget is needed, first fill in where the funding comes from (above) and save.'
             : 'The project\'s owner first states where the funding comes from.'}

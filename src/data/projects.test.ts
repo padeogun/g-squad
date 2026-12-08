@@ -1,7 +1,7 @@
 // Tests for project helpers: London time either side of the clock changes, the date line,
 // and the event plan section status.
 import { describe, expect, it } from 'vitest';
-import { budgetButtons, formatWhen, isoToLondon, isPastProject, londonToIso, safeHttpsUrl, sectionStatus, type EventPlan } from './projects';
+import { budgetButtons, formatDatesShort, formatWhen, formatWhenShort, isoToLondon, isPastProject, londonToIso, safeHttpsUrl, sectionStatus, type EventPlan } from './projects';
 
 describe('London time', () => {
   it('converts winter (GMT) and summer (BST) wall-clock times', () => {
@@ -20,6 +20,15 @@ describe('London time', () => {
   it('writes the date line', () => {
     expect(formatWhen('2027-01-09T11:00:00Z', '2027-01-09T15:00:00Z')).toBe('Saturday 9 January 2027, 11:00 – 15:00');
     expect(formatWhen('2027-01-09T11:00:00Z', '2027-01-10T13:00:00Z')).toBe('Saturday 9 January 2027, 11:00 – Sunday 10 January 2027, 13:00');
+    // Short forms for tables (8 Dec 2026): same day, across days in one year, across years.
+    expect(formatWhenShort('2027-01-09T11:00:00Z', '2027-01-09T15:00:00Z')).toBe('Sat 9 Jan 2027, 11:00–15:00');
+    expect(formatWhenShort('2026-10-01T18:00:00Z', '2026-12-31T21:00:00Z')).toBe('Thu 1 Oct, 19:00 – Thu 31 Dec 2026, 21:00');
+    expect(formatWhenShort('2026-12-31T20:00:00Z', '2027-01-01T01:00:00Z')).toBe('Thu 31 Dec 2026, 20:00 – Fri 1 Jan 2027, 01:00');
+    expect(formatDatesShort('2026-10-01T18:00:00Z', '2026-12-31T21:00:00Z')).toBe('Thu 1 Oct – Thu 31 Dec 2026');
+    expect(formatDatesShort('2027-01-09T11:00:00Z', '2027-01-09T15:00:00Z')).toBe('Sat 9 Jan 2027');
+    // Review 73 (R73-05): summer time moves the London date; and across the October clock change.
+    expect(formatWhenShort('2026-06-30T23:30:00Z', '2026-07-01T01:00:00Z')).toBe('Wed 1 Jul 2026, 00:30–02:00');
+    expect(formatWhenShort('2026-10-24T22:00:00Z', '2026-10-25T12:00:00Z')).toBe('Sat 24 Oct, 23:00 – Sun 25 Oct 2026, 12:00');
   });
 });
 

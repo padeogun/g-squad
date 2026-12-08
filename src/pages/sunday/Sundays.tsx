@@ -7,16 +7,17 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { finaliseDeadline, longDate, nextSunday, shortDate, todayIso, useSundays, type Grid } from '../../data/sundays';
+import { finaliseDeadline, mediumDate, nextSunday, shortDate, todayIso, useSundays, type Grid } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { GridStatus } from './GridStatus';
 import { LoadingState } from '../../components/LoadingState';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
-const { SectionHeading, Card, Button, TextField, Notice, DataTable } = TEC;
+const { SectionHeading, Card, Button, TextField, Notice } = TEC;
 
 export function Sundays() {
   const me = useMe();
@@ -38,7 +39,8 @@ export function Sundays() {
       ]}
       rows={list.map((g) => ({
         id: g.id,
-        date: longDate(g.service_date),
+        // "Sun 25 Oct 2026": the long form wrapped over several lines on phones (8 Dec 2026).
+        date: mediumDate(g.service_date),
         theme: g.theme ?? '',
         status: <GridStatus grid={g} />,
         deadline: shortDate(finaliseDeadline(g.service_date)),

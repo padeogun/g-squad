@@ -5,13 +5,14 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useUnits } from '../../data/reference';
 import { fullName, useMemberships, usePeople } from '../../data/people';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, TextField, Chip, Notice, DataTable, StatTile } = TEC;
+const { SectionHeading, Card, TextField, Chip, Notice, StatTile } = TEC;
 
 const STATUS_CHIP = {
   active: <Chip tone="ok">Active</Chip>,

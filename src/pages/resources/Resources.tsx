@@ -10,6 +10,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import { byId, usePurposes, useUnits } from '../../data/reference';
@@ -32,7 +33,7 @@ import {
 import { OpenResource } from '../../components/ResourcesHere';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, Chip, Button, Segmented, TextField, SelectField, Checkbox, DataTable } = TEC;
+const { SectionHeading, Card, Notice, Chip, Button, Segmented, TextField, SelectField, Checkbox } = TEC;
 
 type View = 'grow' | 'toolkit' | 'waiting';
 

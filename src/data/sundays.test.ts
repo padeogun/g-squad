@@ -1,6 +1,6 @@
 // Timing helpers behind the service grid: end times, gaps, service length, deadlines.
 import { describe, expect, it } from 'vitest';
-import { endOf, finaliseDeadline, formatDuration, gaps, longDate, nextSunday, parsePoints, serviceSpan, toTime } from './sundays';
+import { endOf, finaliseDeadline, formatDuration, gaps, longDate, mediumDate, nextSunday, parsePoints, serviceSpan, toTime } from './sundays';
 
 const seg = (starts_at: string, duration_minutes: number) => ({ starts_at, duration_minutes });
 
@@ -38,6 +38,7 @@ describe('dates', () => {
 
   it('formats a long date in UK style', () => {
     expect(longDate('2026-10-25')).toBe('Sunday 25 October 2026');
+    expect(mediumDate('2026-10-25')).toBe('Sun 25 Oct 2026'); // table form (8 Dec 2026)
   });
 });
 

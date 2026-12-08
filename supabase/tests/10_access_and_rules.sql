@@ -8320,7 +8320,7 @@ select test.ok((select (m->>'kind') = 'goal' and (m->>'basis')::numeric = 500 an
                'M64: a goal project''s actuals are measured against its own estimates');
 reset role;
 
--- Security review 73 (A03): a Team Lead who ticks for a committee member records no amount.
+-- Security review 74 (A03): a Team Lead who ticks for a committee member records no amount.
 reset role; select test.login('');
 insert into public.project_committee_members (church_id, project_id, person_id)
 select test.id('churchA'), x, test.id('pX') from unnest(array[test.id('ev43'), test.id('m64goal')]) x
@@ -8338,7 +8338,7 @@ select test.throws($q$update public.project_milestones set actual_gbp = 80 where
                    'M64: ... nor on the member''s milestone');
 reset role;
 
--- Security review 73 (A01): with costed action points, "no budget needed" is Finance's call.
+-- Security review 74 (A01): with costed action points, "no budget needed" is Finance's call.
 reset role; select test.login('');
 do $$
 declare v uuid;
@@ -8361,7 +8361,7 @@ select test.lives(format($q$update public.event_plans set budget_status = 'not_n
                   'M64: ... Finance can, once the funding source is stated');
 reset role;
 
--- Security review 73 (A02): money changes are in the audit log.
+-- Security review 74 (A02): money changes are in the audit log.
 select test.ok(exists (select 1 from public.audit_log where table_name = 'event_plan_actions' and record_id = test.id('m64hall'))
                and exists (select 1 from public.audit_log where table_name = 'project_milestones'),
                'M64: who entered or changed money on action points and milestones is in the audit log');
