@@ -2504,3 +2504,25 @@ Independent review (a separate reviewer agent) of the change. Findings and fixes
 - **B06 (informational, accepted).** The project name and the line's text (up to 200 characters) are copied into the notice and kept for 12 months. The anonymise scrub does not rewrite them. Line descriptions should not name members; the go-live reset removes all notices.
 
 Database checks: 1,989 of 1,989 pass.
+
+## Security review 76 — Preparing the repository for contributors (8 Dec 2026)
+
+What changed (Paul, 8 Dec 2026): two team members join as contributors with Write access. Added `.github/CODEOWNERS` (Paul owns everything, security-critical paths listed explicitly), `CONTRIBUTING.md` (set-up, branch naming, every change through a pull request, sample data only, no secrets), tighter `.gitignore` (keys, dumps, member exports, signing keys, `.npmrc`, `.envrc`), and CI check L01 in `scripts/security-guards.test.ts`: no tracked env, key or dump file, and no tracked file holding a secret-shaped value. The full history (129 commits) was searched for keys, tokens, JWTs and database passwords before this change: none found.
+
+Independent review (a separate reviewer agent) of the change and the planned settings. Findings:
+
+- **C01 (high, process).** GitHub reads CODEOWNERS from `main`, so until this is merged, "1 approval" could come from the other contributor. Merge this first, then switch on the rulesets, then invite.
+- **C02 (high, fixed in the design).** An admin bypass skips every rule in its ruleset, including required checks, and a Write user can push to Paul's own branch. Split into two rulesets: `Guardian` (review, admin bypass for pull requests only) and `Checks` (required checks, no force-push or deletion, no bypass). Paul checks every commit is his before a bypass merge.
+- **C03 (medium, accepted).** Required checks run the pull request's own `ci.yml`, so a contributor could weaken them. CODEOWNERS sends every `.github/`, `scripts/` and `package.json` change to Paul; checks are pinned to the GitHub Actions app.
+- **C04 (medium, settings).** `supabase-test` must allow branch `main` only, with Paul as required reviewer. Confirm there are no repository-level or Dependabot secrets, and keep `SAMPLE_DATA_ALLOWED` unset unless loading.
+- **C05 (medium, settings).** Actions workflow permissions set to read-only; Actions may not create or approve pull requests.
+- **C06 (medium, settings).** Netlify previews build contributor code before review. Supabase redirect URLs stay exact (no preview wildcards); Netlify holds only public values.
+- **C07 (medium, settings).** If Supabase branching is on, pull request migrations reach a preview branch before review. Confirm it is off, or that preview branches hold no secrets and only sample data.
+- **C08 (medium, fixed).** L01 now also catches signing keys, `.npmrc`, `.envrc`, Netlify, Google, Meta, Stripe, OpenAI/Anthropic and npm tokens, password assignments, and shorter database passwords. Shown failing on canary files, then passing on the tree.
+- **C09 (medium, fixed and settings).** L01 is a merge gate, not leak prevention. GitHub secret scanning and push protection are already on; `vitest.config.*` added to CODEOWNERS.
+- **C10 (low, fixed).** Added `supabase/templates/`, `src/auth/`, `src/test/`, `index.html`, `tsconfig*.json`, `.oxlintrc.json`, `.nvmrc`, `.npmrc` and `tokens.json` to CODEOWNERS.
+- **C11 (low, process).** A personal repository cannot enforce 2FA; Paul checks it before inviting. CONTRIBUTING reworded.
+- **C12 (low, fixed).** README and CONTRIBUTING wording matches the two-ruleset design.
+- **C13 (informational).** Dependabot is fine as it stands.
+
+Unit and guard tests: 57 of 57 security-guard checks pass.

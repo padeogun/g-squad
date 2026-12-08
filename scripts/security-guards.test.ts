@@ -7,6 +7,7 @@
 //   K01  (review 21) scripts/sample-data-prepare.sh lets only a plain email, a GitHub user name
 //        and a run number into the sample-data SQL, and the workflow never pastes an input
 //        into a script with ${{ }}.
+//   L01  (contributors) no tracked file is an env, key or dump file, or holds a secret.
 // -------------------------------------------------------------------------------------
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -221,5 +222,74 @@ describe('sign-in email templates (L01, L02, L05)', () => {
     expect(workflow).toContain(`--rawfile`);
     expect(workflow).toContain(`supabase/templates/${file}`);
     expect(config).toContain(`content_path = "./supabase/templates/${file}"`);
+  });
+});
+
+// -------------------------------------------------------------------------------------
+// L01 (contributors, 8 Dec 2026): no secrets or local env files are committed.
+// Why: the repository is public and now has contributors, so one careless `git add .` could
+// publish a Supabase secret key, an access token or a database password. GitHub's push
+// protection catches many provider tokens, but not every format (for example a Postgres URL
+// with a password), so CI checks every tracked file as well. It reads `git ls-files`, so
+// ignored local files such as .env.local are never read.
+// -------------------------------------------------------------------------------------
+describe('committed files hold no secrets (L01)', () => {
+  // Every tracked file, relative to the repository root.
+  const tracked = spawnSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+    .stdout.split('\0')
+    .filter(Boolean);
+
+  it('can list the tracked files', () => {
+    // Guards the guard: an empty list would make every check below pass silently.
+    expect(tracked.length).toBeGreaterThan(50);
+  });
+
+  it('commits no env, key, certificate or database-dump files', () => {
+    // .env.example is the one allowed env file: it is a template with no key in it.
+    const forbidden = /(^|\/)\.env($|\.(?!example$))|\.(pem|key|p12|pfx|dump|backup|sqlite)$|\.sql\.gz$|(^|\/)(service-account|credentials|signing_keys)[^/]*\.json$|(^|\/)\.(npmrc|envrc)$/i;
+    expect(tracked.filter((file) => forbidden.test(file))).toEqual([]);
+  });
+
+  it('.env.example holds no key value', () => {
+    const example = readFileSync(join(root, '.env.example'), 'utf8');
+    // The publishable key line must stay blank; each person fills it in their own .env.local.
+    expect(example).toMatch(/^VITE_SUPABASE_PUBLISHABLE_KEY=\s*$/m);
+    expect(example).not.toMatch(/sb_(secret|publishable)_[A-Za-z0-9_-]{8,}/);
+  });
+
+  // Shapes of real secrets. Test placeholders (sb_publishable_x, postgres:postgres@, pw) are
+  // too short or too plain to match, so they stay allowed.
+  const secretPatterns: [string, RegExp][] = [
+    ['Supabase secret key', /sb_secret_[A-Za-z0-9_-]{20,}/],
+    ['Supabase access token', /sbp_[a-f0-9]{32,}/],
+    ['JSON web token (for example a service-role key)', /eyJ[A-Za-z0-9_-]{15,}\.eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}/],
+    ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
+    ['GitHub token', /\b(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/],
+    ['Resend API key', /\bre_[A-Za-z0-9]{8,}_[A-Za-z0-9]{16,}/],
+    ['AWS access key', /\bAKIA[0-9A-Z]{16}\b/],
+    ['Netlify token', /\bnfp_[A-Za-z0-9]{30,}/],
+    ['Google API key', /\bAIza[0-9A-Za-z_-]{35}\b/],
+    ['Meta / WhatsApp access token', /\bEAA[A-Za-z0-9]{60,}/],
+    ['Stripe live key', /\b[sr]k_live_[A-Za-z0-9]{20,}/],
+    ['OpenAI or Anthropic key', /\bsk-(proj-|ant-)?[A-Za-z0-9_-]{32,}/],
+    ['npm token', /\bnpm_[A-Za-z0-9]{36}\b/],
+    // A password assigned in a file, for example PGPASSWORD=... or SUPABASE_DB_PASSWORD: ...
+    // (${{ secrets.X }} and $VAR references are allowed: they hold no value).
+    ['database password assignment', /\b(PGPASSWORD|SUPABASE_DB_PASSWORD|DB_PASSWORD)\s*[=:]\s*['"]?(?![$'"\s]|postgres\b)[^\s'"]{6,}/],
+    ['database URL with a real-looking password', /postgres(?:ql)?:\/\/[^:\s/@]+:(?!postgres@)[^@\s'"`]{8,}@/],
+  ];
+
+  // Text files only: binary files (images, fonts, documents) are skipped.
+  const textFiles = tracked.filter((file) => !/\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf|docx?|zip)$/i.test(file));
+
+  it.each(secretPatterns)('no tracked file contains a %s', (_label, pattern) => {
+    const hits = textFiles.filter((file) => {
+      try {
+        return pattern.test(readFileSync(join(root, file), 'utf8'));
+      } catch {
+        return false; // a tracked file removed in the working tree: nothing to read
+      }
+    });
+    expect(hits).toEqual([]);
   });
 });

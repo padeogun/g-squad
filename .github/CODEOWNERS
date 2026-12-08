@@ -1,0 +1,60 @@
+# -------------------------------------------------------------------------------------
+# Code owners: who must approve a pull request before it can merge into main.
+# Why: the repository now has contributors with Write access. With "Require review from
+# Code Owners" switched on in the main branch ruleset, GitHub will not merge a pull request
+# until a listed owner approves it. Paul (padeogun) owns everything; the sections below
+# repeat him on purpose so the security-critical areas stay owned even if the catch-all
+# line is later given to someone else.
+# Rule: the LAST matching line wins, so the specific paths come after the catch-all.
+# -------------------------------------------------------------------------------------
+
+# Everything not matched below.
+*                                   @padeogun
+
+# Database: migrations hold every table, row-level security policy and logged function
+# (faith fields, pastoral notes). A bad migration can expose members' data.
+/supabase/migrations/               @padeogun
+/supabase/tests/                    @padeogun
+/supabase/seed.sql                  @padeogun
+/supabase/sample-data.sql           @padeogun
+/supabase/sample-data-remove.sql    @padeogun
+/supabase/config.toml               @padeogun
+/supabase/.gitignore                @padeogun
+# Sign-in email templates go straight to the live auth emails.
+/supabase/templates/                @padeogun
+
+# Edge Functions run server-side with privileged keys (invites, data controls, sending).
+/supabase/functions/                @padeogun
+
+# Workflows can reach the supabase-test secrets; these files decide who and when.
+/.github/                           @padeogun
+
+# Security guards, the security log and the rules every contributor follows.
+/scripts/                           @padeogun
+/SECURITY_LOG.md                    @padeogun
+/CLAUDE.md                          @padeogun
+/CONTRIBUTING.md                    @padeogun
+
+# Supabase client, environment parsing and generated types decide what reaches the browser.
+/src/lib/supabase.ts                @padeogun
+/src/lib/env.ts                     @padeogun
+/src/lib/database.types.ts          @padeogun
+# Sign-in and route guards.
+/src/auth/                          @padeogun
+/src/test/                          @padeogun
+
+# Hosting, build config and secrets template.
+/netlify.toml                       @padeogun
+/vite.config.ts                     @padeogun
+# A new vitest config could switch off the security guards (review C09).
+/vitest.config.*                    @padeogun
+/index.html                         @padeogun
+/tsconfig*.json                     @padeogun
+/.oxlintrc.json                     @padeogun
+/.nvmrc                             @padeogun
+/.npmrc                             @padeogun
+/src/design-system/tokens.json      @padeogun
+/.env.example                       @padeogun
+/.gitignore                         @padeogun
+/package.json                       @padeogun
+/package-lock.json                  @padeogun
