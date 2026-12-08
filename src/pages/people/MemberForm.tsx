@@ -15,6 +15,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useCommunities, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
@@ -39,7 +40,7 @@ import { AskToDelete } from '../admin/DeletionRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip, DataTable } = TEC;
+const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip } = TEC;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthOptions = [{ value: '', label: 'Month' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))];

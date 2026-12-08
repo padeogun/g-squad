@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, useUnits } from '../../data/reference';
 import { useMemberships, usePersonNames } from '../../data/people';
@@ -16,7 +17,7 @@ import { FEELINGS, quarterEnd, quarterLabel, recentQuarters, SUPPORT, useOneToOn
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, DataTable, Chip, SelectField, StatTile } = TEC;
+const { SectionHeading, Card, Notice, Chip, SelectField, StatTile } = TEC;
 
 export function OneToOnes() {
   const me = useMe();

@@ -15,6 +15,7 @@
 import { useDeferredValue, useState, type FormEvent, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import {
@@ -41,7 +42,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
 const {
-  SectionHeading, Card, Notice, Button, SelectField, TextField, Chip, DataTable,
+  SectionHeading, Card, Notice, Button, SelectField, TextField, Chip,
 } = TEC;
 
 type Channel = 'email' | 'whatsapp';

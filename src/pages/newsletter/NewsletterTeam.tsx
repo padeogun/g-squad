@@ -6,12 +6,13 @@
 // -------------------------------------------------------------------------------------
 import { useDeferredValue, useState, type ChangeEvent } from 'react';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { useNewsletterMemberSearch, useNewsletterTeam, useNewsletterTeamChange } from '../../data/newsletter';
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { Card, Notice, Button, DataTable, Chip, TextField } = TEC;
+const { Card, Notice, Button, Chip, TextField } = TEC;
 
 export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
   const team = useNewsletterTeam();

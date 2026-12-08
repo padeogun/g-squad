@@ -5,6 +5,7 @@
 // once both have approved.
 // -------------------------------------------------------------------------------------
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { useLeaders, byId } from '../../data/reference';
 import { hasRole, useMe } from '../../auth/useMe';
@@ -12,7 +13,7 @@ import { useRestoreActions, useRestoreRequests, type RestoreRequest } from '../.
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { Card, Notice, Button, Chip, DataTable } = TEC;
+const { Card, Notice, Button, Chip } = TEC;
 
 const STATUS: Record<RestoreRequest['status'], { label: string; tone: 'warn' | 'ok' | 'neutral' | 'danger' }> = {
   pending: { label: 'Waiting for approval', tone: 'warn' },

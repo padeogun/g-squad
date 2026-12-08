@@ -10,13 +10,14 @@
 import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, isServingUnit, useUnits } from '../../data/reference';
 import { checkGrid, londonToday, monthLabel, needsFor, toChanges, useMonthNeeds, useSaveMonthNeeds, yearGrid, type MonthRow } from '../../data/teamMonths';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, Button, TextField, SelectField, DataTable } = TEC;
+const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
 
 export function TeamMonths() {
   const me = useMe();

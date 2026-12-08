@@ -9,6 +9,7 @@
 import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { CAPACITY_ROLES, DASHBOARD_ROLES, shortfalls, useCapacity, useChurchDashboard, useOutstandingInputs } from '../../data/dashboards';
 import { longDate, shortDate } from '../../data/sundays';
@@ -25,7 +26,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, StatTile, DataTable, Chip, Button } = TEC;
+const { SectionHeading, Card, Notice, StatTile, Chip, Button } = TEC;
 
 // Day-of-week labels in ISO week order (Monday-first).
 const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;

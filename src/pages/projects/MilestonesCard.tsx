@@ -14,7 +14,7 @@ import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { openMilestones, useMilestones } from '../../data/programmes';
-import { todayIso } from '../../data/sundays';
+import { mediumDate, todayIso } from '../../data/sundays';
 import type { Project } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
 import { useCommittee } from '../../data/attendance';
@@ -101,28 +101,31 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
       {ms.isPending && <LoadingState />}
       {ms.error && <Notice tone="danger">{friendlyError(ms.error)}</Notice>}
       {list.length > 0 && (
-        <div className="app-table-scroll">
-        <table className="app-table">
-          <thead>
-            <tr>
-              <th scope="col">Milestone</th>
-              <th scope="col">Output</th>
-              <th scope="col">Who</th>
-              <th scope="col">Due</th>
-              <th scope="col">Met</th>
+        // TEC table look, and one card per milestone on phones (app-stack, 8 Dec 2026); the
+        // data-label on each cell names it in that card layout.
+        <div className="tec-table-wrap app-stack">
+        {/* Explicit roles (review 73, R73-02): browsers drop table meaning once rows are display:block on phones. */}
+        <table className="tec-table" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">Milestone</th>
+              <th scope="col" role="columnheader">Output</th>
+              <th scope="col" role="columnheader">Who</th>
+              <th scope="col" role="columnheader">Due</th>
+              <th scope="col" role="columnheader">Met</th>
               {(canMark || list.some((m) => tickable(m))) && (
-                <th scope="col">
+                <th scope="col" role="columnheader">
                   <span className="app-visually-hidden">Actions</span>
                 </th>
               )}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {list.map((m) => (
-              <tr key={m.id}>
-                <td>{m.title}</td>
-                <td style={{ whiteSpace: 'pre-wrap' }}>{m.output ?? '—'}</td>
-                <td>
+              <tr key={m.id} role="row">
+                <td role="cell" data-label="Milestone">{m.title}</td>
+                <td role="cell" data-label="Output" style={{ whiteSpace: 'pre-wrap' }}>{m.output ?? '—'}</td>
+                <td role="cell" data-label="Who">
                   {/* Who does it may change while the project is open, even after approval. */}
                   {canManage && open && (committee.data ?? []).length > 0 ? (
                     // A plain select named for screen readers: the column heading says "Who", so a
@@ -145,10 +148,11 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
                     memberName(m.person_id)
                   )}
                 </td>
-                <td>{m.due_on}</td>
-                <td>{m.done_on ?? (m.due_on < today ? 'Overdue' : 'Not yet')}</td>
+                {/* "Tue 1 Dec 2026" rather than the stored "2026-12-01". */}
+                <td role="cell" data-label="Due">{mediumDate(m.due_on)}</td>
+                <td role="cell" data-label="Met">{m.done_on ? mediumDate(m.done_on) : m.due_on < today ? 'Overdue' : 'Not yet'}</td>
                 {(canMark || list.some((x) => tickable(x))) && (
-                  <td className="tec-row" style={{ padding: 0 }}>
+                  <td role="cell" className="tec-row" data-label="" style={{ padding: 0 }}>
                     {(canMark || tickable(m)) && (
                       <>
                     {m.done_on ? (

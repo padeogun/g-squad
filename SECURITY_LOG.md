@@ -2432,3 +2432,20 @@ Checked and fine:
 - Files open through 60-second signed links as downloads.
 
 Database checks: 1,922 of 1,922 pass. The sample data load and removal pass.
+
+## Security review 73 — Responsive tables and short dates (8 Dec 2026)
+
+Why: on phones, tables squeezed five columns into the screen, so dates, names and "Whole church" broke a few letters per line and status chips were cut off. Tables now show one card per row under 640px (app `DataTable` in `src/components/DataTable.tsx`, CSS "Responsive tables" in `app.css`), columns are never narrower than their longest word on larger screens, and tables use short dates (`formatWhenShort`, `formatDatesShort`, `mediumDate`). Milestones moved onto the TEC table style.
+
+Independent review (a separate reviewer agent) of the whole diff. No High or Medium findings.
+- XSS / injection: none. `data-label` comes from fixed column labels, React escapes attributes, CSS `attr()` produces plain text only.
+- Hidden data: nothing new shown. Phones show the same columns as desktop; no data queries, RLS, migrations or faith/pastoral fields touched.
+- Dates: London date taken from `isoToLondon`, then formatted at noon UTC, so no day slips.
+- R73-01 (Low, fixed): empty cells were `display:none` on phones, which shifted later cells under the wrong column for screen readers. Now hidden visually only.
+- R73-02 (Low, fixed): the Milestones table lacked the explicit ARIA table roles that keep table meaning once rows become cards. Added.
+- R73-03 (Info, accepted): screen readers may read the column name twice on phones (header plus the visible label).
+- R73-04 (Info, accepted): the `stack` opt-out is kept for future figure grids; no table needs it today.
+- R73-05 (Info, fixed): tests added for summer time moving the date and for the October clock change.
+- R73-06 (Info, accepted): the two new font shorthands reuse the TEC table-header and body-lg sizes, as elsewhere in app.css.
+
+No dependency, key or settings changes.
