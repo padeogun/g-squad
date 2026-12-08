@@ -2432,3 +2432,36 @@ Checked and fine:
 - Files open through 60-second signed links as downloads.
 
 Database checks: 1,922 of 1,922 pass. The sample data load and removal pass.
+
+## Security review 73 — Costed action points and bottom-up budgets (migration 64, 8 Dec 2026)
+
+What changed (Paul's decisions of 8 Dec 2026, option B "inform and alert"):
+- Action points and goal-project milestones carry a cost or an income, with an estimate and an actual amount. Every leader reads them, as they already read the budget estimate.
+- The project's managers set estimates. The action point's own leader, or a manager, records the actual. Milestone estimates are fixed once the plan is submitted or approved.
+- Finance approves a budget only once at least one action point carries an estimated cost. An event that needs no budget states where its funding comes from.
+- `budget_settings` holds the alert tolerance (a percentage and an amount; with both set, an overrun must pass both). Only Finance sets it, for its own church.
+- `project_money()` and `budget_alerts()` are security invoker, so row-level security decides what they read.
+
+Independent review (a separate reviewer agent) of the migration, the tests and the screens. Findings and fixes:
+
+- **A01 (medium, fixed).** A manager could cost the plan, blank the top-down estimate and mark the event "no budget needed", so Finance never decided. Now, while any action point carries a cost, only Finance or the Resident Pastor can mark no budget needed. The screen disables the button for the owner. Checks added.
+- **A02 (low, fixed).** Nothing recorded who entered or changed money on action points and milestones. Both tables now have audit triggers. Check added.
+- **A03 (low, fixed).** No check covered a Team Lead who ticks for a committee member trying to record an amount. Checks added for action points and milestones (both refused by the guards).
+- **A04 (low, fixed).** The screen told Finance to fill in the funding source, a field Finance cannot change. Finance is now told that the project's owner states it.
+- **A05 (low, accepted).** Costing is checked only when the budget is approved. Afterwards a manager can change or remove costed action points, and a single small line passes the check. This is accepted under option B: the totals, the variance and the alert make any change visible, and Finance can decide again.
+- **A06 (informational, open).** The go-live reset keeps `budget_settings` like other church settings, so values set during testing carry over. Finance should check the tolerance after go-live. The sample data has no costed action points yet; testers add their own.
+- **A07 (informational, open for Paul).** A goal project's milestone actuals cannot be recorded once the project is closed, and an approved milestone cannot gain a cost without going back to draft.
+- **A08 (informational, accepted).** `budget_alerts()` works out each open project's totals on every attention-list load. This is fine at church scale.
+- **A09 (informational).** `funding_source_note` sits beside the existing `funding` choice in section 5.
+
+Checked and fine:
+- The re-created `action_guard` and `milestone_guard` are unchanged apart from the actual amount.
+- Trigger order: `event_plan_guard` runs before `event_plan_money_rules`.
+- No other route to an approved budget.
+- Definer functions use an empty search path and cannot be called directly.
+- No cross-church reads: another church's project returns nothing.
+- `budget_settings`: row-level security is on, there is no delete, and the database records who changed it and when.
+- Amounts are never negative.
+- The screens show no HTML from data and use only the publishable key.
+
+Database checks: 1,963 of 1,963 pass. The sample data load, removal and go-live reset pass.

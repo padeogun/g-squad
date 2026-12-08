@@ -8320,6 +8320,52 @@ select test.ok((select (m->>'kind') = 'goal' and (m->>'basis')::numeric = 500 an
                'M64: a goal project''s actuals are measured against its own estimates');
 reset role;
 
+-- Security review 73 (A03): a Team Lead who ticks for a committee member records no amount.
+reset role; select test.login('');
+insert into public.project_committee_members (church_id, project_id, person_id)
+select test.id('churchA'), x, test.id('pX') from unnest(array[test.id('ev43'), test.id('m64goal')]) x
+on conflict do nothing;
+insert into public.event_plan_actions (church_id, project_id, section_no, description, person_id, money_kind, estimated_gbp)
+values (test.id('churchA'), test.id('ev43'), 6, 'M64 member buys paint', test.id('pX'), 'cost', 25);
+insert into public.project_milestones (church_id, project_id, title, due_on, person_id, money_kind, estimated_gbp)
+values (test.id('churchA'), test.id('m64goal'), 'M64 member quotes', current_date + 20, test.id('pX'), 'cost', 80);
+select test.login('ul_b'); set role authenticated;
+select test.lives($q$update public.event_plan_actions set status = 'done' where description = 'M64 member buys paint'$q$,
+                  'M64: the member''s Team Lead still ticks their costed action point');
+select test.throws($q$update public.event_plan_actions set actual_gbp = 25 where description = 'M64 member buys paint'$q$,
+                   'M64: ... but does not record what was spent');
+select test.throws($q$update public.project_milestones set actual_gbp = 80 where title = 'M64 member quotes'$q$,
+                   'M64: ... nor on the member''s milestone');
+reset role;
+
+-- Security review 73 (A01): with costed action points, "no budget needed" is Finance's call.
+reset role; select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, owner_user_id)
+  values (test.id('churchA'), 'church', null, 'M64 waiver', now() + interval '60 days', now() + interval '60 days 2 hours', test.id('ul_a'))
+  returning id into v;
+  insert into test.ids values ('m64waive', v);
+  insert into public.event_plans (church_id, project_id, size, complexity) values (test.id('churchA'), v, 'small', 'low');
+  insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp)
+  values (test.id('churchA'), v, 6, 'Big spend', 'cost', 5000);
+end $$;
+select test.login('ul_a'); set role authenticated;
+update public.event_plans set funding_source_note = 'Donor gift' where project_id = test.id('m64waive');
+select test.throws(format($q$update public.event_plans set budget_status = 'not_needed' where project_id = %L$q$, test.id('m64waive')),
+                   'M64: the owner cannot waive the budget while action points carry costs');
+reset role;
+select test.login('finance'); set role authenticated;
+select test.lives(format($q$update public.event_plans set budget_status = 'not_needed' where project_id = %L$q$, test.id('m64waive')),
+                  'M64: ... Finance can, once the funding source is stated');
+reset role;
+
+-- Security review 73 (A02): money changes are in the audit log.
+select test.ok(exists (select 1 from public.audit_log where table_name = 'event_plan_actions' and record_id = test.id('m64hall'))
+               and exists (select 1 from public.audit_log where table_name = 'project_milestones'),
+               'M64: who entered or changed money on action points and milestones is in the audit log');
+
 -- Nothing for anyone not signed in.
 select test.ok(not has_function_privilege('anon', 'public.project_money(uuid)', 'execute')
                and not has_function_privilege('anon', 'public.budget_alerts()', 'execute')

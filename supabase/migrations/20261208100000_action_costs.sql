@@ -136,6 +136,19 @@ begin
       using errcode = '23514';
   end if;
 
+  -- SECURITY REVIEW 73 (A01): "no budget needed" while action points carry costs is a budget
+  -- decision, so only Finance or the Resident Pastor make it (as F11 does for the estimate).
+  -- Before, a manager could cost the plan, blank the estimate and skip Finance altogether.
+  if new.budget_status = 'not_needed'
+     and (tg_op = 'INSERT' or old.budget_status is distinct from 'not_needed')
+     and not app.has_any_role(array['finance', 'resident_pastor']::public.app_role[])
+     and exists (select 1 from public.event_plan_actions a
+                  where a.project_id = new.project_id and a.money_kind = 'cost'
+                    and coalesce(a.estimated_gbp, 0) > 0) then
+    raise exception 'Action points carry costs, so Finance or the Resident Pastor decide whether a budget is needed'
+      using errcode = '42501';
+  end if;
+
   -- No budget needed: say where the funding comes from, and keep saying it.
   if new.budget_status = 'not_needed'
      and nullif(btrim(coalesce(new.funding_source_note, '')), '') is null
@@ -150,6 +163,13 @@ revoke all on function app.event_plan_money_rules() from public, anon, authentic
 grant execute on function app.event_plan_money_rules() to service_role;
 create trigger event_plan_money_rules before insert or update on public.event_plans
   for each row execute function app.event_plan_money_rules();
+
+-- SECURITY REVIEW 73 (A02): who entered or changed money is in the audit log, for action
+-- points and milestones as for every other record that matters.
+create trigger event_plan_actions_audit after insert or update or delete on public.event_plan_actions
+  for each row execute function app.audit_row_change();
+create trigger project_milestones_audit after insert or update or delete on public.project_milestones
+  for each row execute function app.audit_row_change();
 
 -- ---------- 5. Action points: the owner may record the actual amount (decision 4) --------
 -- action_guard re-created whole from migration 43 with only the lines marked "Migration 64"
