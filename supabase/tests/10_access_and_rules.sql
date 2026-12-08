@@ -456,6 +456,15 @@ select test.login('ops'); set role authenticated;   -- migration 25: church proj
 select test.throws($q$update public.projects set status = 'approved' where name = 'Harvest outreach'$q$,
                    'R16: approval waits for the budget');
 reset role;
+-- Migration 64: a budget is approved only with a costed action point behind it.
+select test.login('finance'); set role authenticated;
+select test.throws($q$update public.event_plans set budget_status = 'approved' where project_id = (select id from public.projects where name = 'Harvest outreach')$q$,
+                   'M64: Finance cannot approve a budget with no costed action point');
+reset role;
+select test.login('ops'); set role authenticated;
+insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp)
+select church_id, id, 6, 'Hire the marquee', 'cost', 400 from public.projects where name = 'Harvest outreach';
+reset role;
 select test.login('finance'); set role authenticated;
 update public.event_plans set budget_status = 'approved' where project_id = (select id from public.projects where name = 'Harvest outreach');
 select test.ok((select budget_decided_by from public.event_plans e join public.projects p on p.id = e.project_id where p.name = 'Harvest outreach') = test.id('finance'),
@@ -860,8 +869,10 @@ select test.throws(format($q$insert into public.event_plan_actions (project_id, 
                    'F15: anyone else cannot add action points to a project');
 reset role;
 select test.login('ops'); set role authenticated;
+-- (Migration 64, review 75 B04: Harvest outreach has finished by now, and a finished event's
+-- action points are fixed, so the check uses a project still open.)
 select test.lives($q$insert into public.event_plan_actions (project_id, section_no, description)
-                    select id, 1, 'Book venue' from public.projects where name = 'Harvest outreach'$q$,
+                    select id, 1, 'Book venue' from public.projects where name = 'Production training'$q$,
                   'F15: the project manager adds action points');
 reset role;
 
@@ -2666,8 +2677,13 @@ insert into public.event_plans (project_id, size, complexity)
 select id, 'small', 'low' from public.projects where name = 'M24 sound workshop';
 select test.ok((select status = 'submitted' and approved_by is null from public.projects where name = 'M24 sound workshop'),
                'U02: adding the event plan to an approved project sends it back for approval');
-update public.event_plans set budget_status = 'not_needed', complexity = 'high'
+-- Migration 64: no budget needed means saying where the funding comes from.
+select test.throws($q$update public.event_plans set budget_status = 'not_needed' where project_id = (select id from public.projects where name = 'M24 sound workshop')$q$,
+                   'M64: an event with no budget must state its funding source');
+update public.event_plans set budget_status = 'not_needed', complexity = 'high', funding_source_note = 'Media team''s own equipment; no spend'
 where project_id = (select id from public.projects where name = 'M24 sound workshop');
+select test.throws($q$update public.event_plans set funding_source_note = ' ' where project_id = (select id from public.projects where name = 'M24 sound workshop')$q$,
+                   'M64: ... and cannot blank it while no budget is needed');
 reset role;
 select test.login('ph'); set role authenticated;
 select test.throws($q$update public.projects set status = 'approved' where name = 'M24 sound workshop'$q$,
@@ -2686,6 +2702,12 @@ update public.event_plans set budget_status = 'rejected'
 where project_id = (select id from public.projects where name = 'M24 sound workshop');
 select test.ok((select status = 'submitted' from public.projects where name = 'M24 sound workshop'),
                'U02: Finance rejecting the budget of an approved event sends it back for approval');
+reset role;
+select test.login('ul_a'); set role authenticated;   -- migration 64: cost the plan first
+insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp)
+select church_id, id, 6, 'Spare cables', 'cost', 30 from public.projects where name = 'M24 sound workshop';
+reset role;
+select test.login('finance'); set role authenticated;
 update public.event_plans set budget_status = 'approved'
 where project_id = (select id from public.projects where name = 'M24 sound workshop');
 reset role;
@@ -8148,6 +8170,305 @@ select test.ok(not has_function_privilege('anon', 'app.can_edit_resource(uuid)',
                and not has_table_privilege('anon', 'public.resources', 'select')
                and not has_table_privilege('anon', 'public.resource_library', 'select'),
                'M63: nothing here for anyone not signed in');
+
+-- =====================================================================================
+-- Migration 64 (Paul, 8 Dec 2026): costed action points and bottom-up budgets. Money lines on
+-- action points and milestones, the owner records actuals, Finance sets the alert tolerance,
+-- the money summary, budget alerts, and the suggestion from past events.
+-- =====================================================================================
+reset role; select test.login('');
+do $$
+declare a uuid := test.id('churchA'); v uuid; i int;
+begin
+  -- An approved small event owned by the Operations Lead, with a 200 pound budget.
+  insert into public.projects (church_id, level, name, starts_at, ends_at, type_id, status, owner_user_id)
+  values (a, 'church', 'M64 gala', now() + interval '60 days', now() + interval '60 days 3 hours', test.id('tBible'), 'approved', test.id('ops'))
+  returning id into v; insert into test.ids values ('m64ev', v);
+  insert into public.event_plans (church_id, project_id, size, complexity, budget_estimate_gbp, budget_status)
+  values (a, v, 'small', 'low', 200, 'pending');
+  -- Three past events of the same type and size with actual costs 100, 200 and 300.
+  for i in 1..3 loop
+    insert into public.projects (church_id, level, name, starts_at, ends_at, type_id, status, owner_user_id)
+    values (a, 'church', 'M64 past ' || i, now() - (i || ' months')::interval, now() - (i || ' months')::interval + interval '2 hours', test.id('tBible'), 'done', test.id('ops'))
+    returning id into v;
+    insert into public.event_plans (church_id, project_id, size, complexity) values (a, v, 'small', 'low');
+    insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp, actual_gbp, status)
+    values (a, v, 6, 'Venue', 'cost', 90, i * 100, 'done');
+  end loop;
+end $$;
+
+-- Lines: a cost or an income; no amounts without a kind; never negative.
+select test.login('ops'); set role authenticated;
+select test.throws(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, estimated_gbp) values (app.current_church_id(), %L, 6, 'No kind', 10)$q$, test.id('m64ev')),
+                   'M64: an amount needs a kind (cost or income)');
+select test.throws(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'Negative', 'cost', -5)$q$, test.id('m64ev')),
+                   'M64: an amount is never negative');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp, money_note, owner_user_id) values (app.current_church_id(), %L, 6, 'Hire the hall', 'cost', 150, 'Hall, 3 hours', %L)$q$, test.id('m64ev'), test.id('ul_a')),
+                  'M64: the project''s manager adds a costed action point for a leader');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 10, 'Refreshments', 'cost', 40)$q$, test.id('m64ev')),
+                  'M64: ... and another in a different section');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 9, 'Ticket sales', 'income', 60)$q$, test.id('m64ev')),
+                  'M64: ... and an income line');
+reset role; select test.login('');
+insert into test.ids select 'm64hall', id from public.event_plan_actions where description = 'Hire the hall' and project_id = test.id('m64ev');
+
+-- Actuals: the leader given the action point records what was spent, nothing else.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.event_plan_actions set actual_gbp = 210, status = 'done' where id = %L$q$, test.id('m64hall')),
+                  'M64: the action point''s leader records the actual amount');
+select test.throws(format($q$update public.event_plan_actions set estimated_gbp = 500 where id = %L$q$, test.id('m64hall')),
+                   'M64: ... but cannot change the estimate');
+reset role;
+select test.login('ph'); set role authenticated;
+update public.event_plan_actions set actual_gbp = 1 where id = test.id('m64hall');
+reset role;
+select test.ok((select actual_gbp = 210 from public.event_plan_actions where id = test.id('m64hall')),
+               'M64: a leader who neither manages the project nor holds the action point cannot record an actual');
+
+-- Tolerance: Finance sets it; every leader reads it; nobody else changes it.
+select test.login('ops'); set role authenticated;
+select test.throws($q$insert into public.budget_settings (church_id, tolerance_pct, tolerance_gbp) values (app.current_church_id(), 1, 1)$q$,
+                   'M64: only Finance sets the alert tolerance');
+reset role;
+select test.login('finance'); set role authenticated;
+select test.throws($q$insert into public.budget_settings (church_id, tolerance_pct, tolerance_gbp) values (app.current_church_id(), null, null)$q$,
+                   'M64: the tolerance needs a percentage or an amount');
+select test.lives($q$insert into public.budget_settings (church_id, tolerance_pct, tolerance_gbp, updated_by) values (app.current_church_id(), 10, 20, gen_random_uuid())$q$,
+                  'M64: Finance sets a percentage and an amount');
+select test.throws(format($q$insert into public.budget_settings (church_id, tolerance_pct) values (%L, 5)$q$, test.id('churchB')),
+                   'M64: Finance cannot set another church''s tolerance');
+reset role;
+select test.ok((select updated_by = test.id('finance') from public.budget_settings where church_id = test.id('churchA')),
+               'M64: who set the tolerance is recorded by the database');
+select test.login('ul_a'); set role authenticated;
+select test.ok((select tolerance_gbp = 20 from public.budget_settings), 'M64: every leader reads the tolerance');
+update public.budget_settings set tolerance_gbp = 99999;
+reset role;
+select test.ok((select tolerance_gbp = 20 from public.budget_settings where church_id = test.id('churchA')),
+               'M64: a leader who is not Finance cannot change it');
+select test.ok(exists (select 1 from public.audit_log where table_name = 'budget_settings'), 'M64: tolerance changes are in the audit log');
+
+-- Summary before Finance decides: no alert while the budget waits.
+select test.login('ul_a'); set role authenticated;
+select test.ok((select (m->>'cost_estimated')::numeric = 190 and (m->>'cost_actual')::numeric = 210
+                       and (m->>'cost_forecast')::numeric = 250 and (m->>'income_forecast')::numeric = 60
+                       and (m->>'net_forecast')::numeric = 190 and (m->>'top_down')::numeric = 200
+                       and m->'approved' = 'null'::jsonb and not (m->>'alert')::boolean
+                       from public.project_money(test.id('m64ev')) m),
+               'M64: every leader sees the bottom-up, actual and forecast figures beside the estimate');
+select test.ok((select (m->'suggestion'->>'events')::int = 3 and (m->'suggestion'->>'median')::numeric = 200
+                       and (m->'suggestion'->>'suggested')::numeric = 220
+                       from public.project_money(test.id('m64ev')) m),
+               'M64: the suggestion is the median of three past events of the same type and size, plus 10%');
+reset role;
+
+-- Finance approves the 200 pound budget; 250 forecast is 50 over: past 10% and past 20 pounds.
+select test.login('finance'); set role authenticated;
+select test.lives(format($q$update public.event_plans set budget_status = 'approved' where project_id = %L$q$, test.id('m64ev')),
+                  'M64: Finance approves once action points are costed');
+reset role;
+select test.ok((select status = 'approved' from public.projects where id = test.id('m64ev')),
+               'M64: a bottom-up figure over the estimate does not by itself reopen the approval (option B)');
+select test.login('ops'); set role authenticated;
+select test.ok((select (m->>'alert')::boolean and (m->>'over')::numeric = 50 and (m->>'basis')::numeric = 200
+                       from public.project_money(test.id('m64ev')) m),
+               'M64: 50 pounds over a 200 pound budget passes both measures and alerts');
+select test.ok(exists (select 1 from public.budget_alerts() b where b.project_id = test.id('m64ev') and b.over = 50),
+               'M64: the project''s manager sees the budget alert');
+reset role;
+select test.login('finance'); set role authenticated;
+select test.ok(exists (select 1 from public.budget_alerts() b where b.project_id = test.id('m64ev')),
+               'M64: Finance sees the budget alert');
+-- Both measures must be passed: raise the amount to 60 pounds and the 50 pound overrun is quiet.
+update public.budget_settings set tolerance_gbp = 60;
+select test.ok(not exists (select 1 from public.budget_alerts() b where b.project_id = test.id('m64ev')),
+               'M64: with both measures set, an overrun below the amount does not alert');
+update public.budget_settings set tolerance_gbp = 20;
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok(not exists (select 1 from public.budget_alerts() b where b.project_id = test.id('m64ev')),
+               'M64: a leader who does not manage the project gets no alert for it');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.ok(public.project_money(test.id('m64ev')) is null, 'M64: another church''s project gives no figures');
+select test.ok(not exists (select 1 from public.budget_alerts() b where b.project_id = test.id('m64ev')),
+               'M64: ... and no alert');
+reset role;
+
+-- Goal-based projects: milestones carry money; once approved only the actual changes.
+select test.login('ul_a'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, is_goal)
+  values (test.id('churchA'), 'unit', test.id('A1'), 'M64 goal', now() + interval '1 month', now() + interval '6 months', true)
+  returning id into v;
+  perform set_config('test.m64goal', v::text, false);
+end $$;
+reset role; select test.login('');
+insert into test.ids values ('m64goal', current_setting('test.m64goal')::uuid);
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, money_kind, estimated_gbp) values (%L, 'New lights', current_date + 40, 'cost', 500)$q$, test.id('m64goal')),
+                  'M64: a goal project''s milestone carries a cost');
+reset role; select test.login('');
+update public.projects set status = 'approved' where id = test.id('m64goal');
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.project_milestones set actual_gbp = 560 where project_id = %L$q$, test.id('m64goal')),
+                  'M64: after approval the manager records the actual amount');
+select test.throws(format($q$update public.project_milestones set estimated_gbp = 900 where project_id = %L$q$, test.id('m64goal')),
+                   'M64: ... but the approved estimate is fixed');
+select test.ok((select (m->>'kind') = 'goal' and (m->>'basis')::numeric = 500 and (m->>'over')::numeric = 60
+                       and (m->>'alert')::boolean from public.project_money(test.id('m64goal')) m),
+               'M64: a goal project''s actuals are measured against its own estimates');
+reset role;
+
+-- Security review 74 (A03): a Team Lead who ticks for a committee member records no amount.
+reset role; select test.login('');
+insert into public.project_committee_members (church_id, project_id, person_id)
+select test.id('churchA'), x, test.id('pX') from unnest(array[test.id('ev43'), test.id('m64goal')]) x
+on conflict do nothing;
+insert into public.event_plan_actions (church_id, project_id, section_no, description, person_id, money_kind, estimated_gbp)
+values (test.id('churchA'), test.id('ev43'), 6, 'M64 member buys paint', test.id('pX'), 'cost', 25);
+insert into public.project_milestones (church_id, project_id, title, due_on, person_id, money_kind, estimated_gbp)
+values (test.id('churchA'), test.id('m64goal'), 'M64 member quotes', current_date + 20, test.id('pX'), 'cost', 80);
+select test.login('ul_b'); set role authenticated;
+select test.lives($q$update public.event_plan_actions set status = 'done' where description = 'M64 member buys paint'$q$,
+                  'M64: the member''s Team Lead still ticks their costed action point');
+select test.throws($q$update public.event_plan_actions set actual_gbp = 25 where description = 'M64 member buys paint'$q$,
+                   'M64: ... but does not record what was spent');
+select test.throws($q$update public.project_milestones set actual_gbp = 80 where title = 'M64 member quotes'$q$,
+                   'M64: ... nor on the member''s milestone');
+reset role;
+
+-- Security review 74 (A01): with costed action points, "no budget needed" is Finance's call.
+reset role; select test.login('');
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, owner_user_id)
+  values (test.id('churchA'), 'church', null, 'M64 waiver', now() + interval '60 days', now() + interval '60 days 2 hours', test.id('ul_a'))
+  returning id into v;
+  insert into test.ids values ('m64waive', v);
+  insert into public.event_plans (church_id, project_id, size, complexity) values (test.id('churchA'), v, 'small', 'low');
+  insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp)
+  values (test.id('churchA'), v, 6, 'Big spend', 'cost', 5000);
+end $$;
+select test.login('ul_a'); set role authenticated;
+update public.event_plans set funding_source_note = 'Donor gift' where project_id = test.id('m64waive');
+select test.throws(format($q$update public.event_plans set budget_status = 'not_needed' where project_id = %L$q$, test.id('m64waive')),
+                   'M64: the owner cannot waive the budget while action points carry costs');
+reset role;
+select test.login('finance'); set role authenticated;
+select test.lives(format($q$update public.event_plans set budget_status = 'not_needed' where project_id = %L$q$, test.id('m64waive')),
+                  'M64: ... Finance can, once the funding source is stated');
+reset role;
+
+-- Security review 74 (A02): money changes are in the audit log.
+select test.ok(exists (select 1 from public.audit_log where table_name = 'event_plan_actions' and record_id = test.id('m64hall'))
+               and exists (select 1 from public.audit_log where table_name = 'project_milestones'),
+               'M64: who entered or changed money on action points and milestones is in the audit log');
+
+-- Decision 9 (Paul, 8 Dec 2026): new costs on approved projects are allowed and flagged to the
+-- Resident Pastor, the Operations Lead and Finance; costs after closure are still recorded.
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'Extra chairs', 'cost', 35)$q$, test.id('m64ev')),
+                  'M64: an approved event adds a new cost');
+reset role;
+select test.login('finance'); set role authenticated;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'finance'
+                       and (n.detail->>'project')::uuid = test.id('m64ev') and (n.detail->>'amount')::numeric = 35
+                       and n.detail->>'line' = 'Extra chairs' and n.seen_at is null),
+               'M64: Finance is told of the new cost on an approved project');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and (n.detail->>'project')::uuid = test.id('m64ev')),
+               'M64: ... and so is the Resident Pastor');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok(not exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost'),
+               'M64: other leaders do not read these notices');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'Draft spend', 'cost', 10)$q$, test.id('m64waive')),
+                  'M64: a cost on a project not yet approved ...');
+reset role;
+select test.ok(not exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Draft spend'),
+               'M64: ... is part of the plan and is not flagged');
+
+-- Goal project, approved: a new money milestone is allowed and flagged; a plain one is not.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, money_kind, estimated_gbp) values (%L, 'Extra cabling', current_date + 10, 'cost', 120)$q$, test.id('m64goal')),
+                  'M64: an approved goal project adds a new cost');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on) values (%L, 'New scope', current_date + 10)$q$, test.id('m64goal')),
+                   'M64: ... but not a new milestone without money (the plan stays fixed)');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'operations_lead'
+                       and n.detail->>'line' = 'Extra cabling'),
+               'M64: the new cost on the goal project is flagged');
+
+-- Goal project, closed: actuals and after-the-fact costs only.
+select test.login('');
+update public.projects set status = 'done' where id = test.id('m64goal');
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.project_milestones set actual_gbp = 130 where project_id = %L and title = 'Extra cabling'$q$, test.id('m64goal')),
+                  'M64: after closure the manager still records what was spent');
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, done_on, money_kind, actual_gbp) values (%L, 'Late invoice', current_date, current_date, 'cost', 45)$q$, test.id('m64goal')),
+                  'M64: ... and adds a cost that came up after closure');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on, money_kind, actual_gbp) values (%L, 'Open line', current_date, 'cost', 45)$q$, test.id('m64goal')),
+                   'M64: ... already met, so the closed project gains no open milestone');
+select test.throws(format($q$update public.project_milestones set title = 'Renamed' where project_id = %L and title = 'Late invoice'$q$, test.id('m64goal')),
+                   'M64: ... and nothing else changes');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Late invoice'
+                       and (n.detail->>'closed')::boolean and (n.detail->>'amount')::numeric = 45),
+               'M64: a cost after closure is flagged too');
+-- Security review 75: actual-only spend is flagged (B01); after approval only a costed line
+-- is added (B02); raising a figure back is not flagged twice (B03); cancelled and finished
+-- events' action points (B04).
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on, done_on, money_kind) values (%L, 'Empty line', current_date, current_date, 'income')$q$, test.id('m64goal')),
+                   'R75: a closed project gains no line without a cost and its amount');
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, done_on, money_kind, actual_gbp) values (%L, 'Taxi', current_date, current_date, 'cost', 1)$q$, test.id('m64goal')),
+                  'R75: ... a cost with its amount is added');
+select test.lives(format($q$update public.project_milestones set actual_gbp = 600 where project_id = %L and title = 'Taxi'$q$, test.id('m64goal')),
+                  'R75: ... and its amount raised later');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'finance'
+                       and n.detail->>'line' = 'Taxi' and (n.detail->>'amount')::numeric = 599),
+               'R75: raising an actual amount after closure is flagged');
+select test.login('ops'); set role authenticated;
+update public.event_plan_actions set estimated_gbp = 0 where description = 'Extra chairs';
+update public.event_plan_actions set estimated_gbp = 35 where description = 'Extra chairs';
+reset role;
+select test.ok((select count(*) from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'finance' and n.detail->>'line' = 'Extra chairs') = 1,
+               'R75: lowering and raising a figure again is not flagged twice');
+select test.login('');
+update public.projects set status = 'cancelled' where id = test.id('m64waive');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'After cancel', 'cost', 5)$q$, test.id('m64waive')),
+                   'R75: a cancelled event''s action points do not change (add)');
+select test.throws(format($q$delete from public.event_plan_actions where project_id = %L and description = 'Draft spend'$q$, test.id('m64waive')),
+                   'R75: ... (delete)');
+reset role;
+select test.login('');
+update public.projects set status = 'done' where id = test.id('m64ev');
+select test.login('ops'); set role authenticated;
+select test.lives($q$update public.event_plan_actions set actual_gbp = 40 where description = 'Refreshments'$q$,
+                  'R75: a finished event still records what was spent');
+select test.throws($q$update public.event_plan_actions set estimated_gbp = 1 where description = 'Refreshments'$q$,
+                   'R75: ... but its plan is fixed');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, actual_gbp) values (app.current_church_id(), %L, 12, 'Late hire invoice', 'cost', 25)$q$, test.id('m64ev')),
+                  'R75: ... and can add a cost that came up afterwards');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Late hire invoice' and (n.detail->>'closed')::boolean),
+               'R75: ... which is flagged');
+select test.ok(not has_function_privilege('authenticated', 'app.flag_unplanned_cost()', 'execute'),
+               'M64: the flagging function is not callable directly');
+
+-- Nothing for anyone not signed in.
+select test.ok(not has_function_privilege('anon', 'public.project_money(uuid)', 'execute')
+               and not has_function_privilege('anon', 'public.budget_alerts()', 'execute')
+               and not has_table_privilege('anon', 'public.budget_settings', 'select')
+               and not has_function_privilege('authenticated', 'app.event_plan_money_rules()', 'execute'),
+               'M64: nothing here for anyone not signed in, and the rule function is not callable');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

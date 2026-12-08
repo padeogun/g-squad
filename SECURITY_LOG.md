@@ -2449,3 +2449,58 @@ Independent review (a separate reviewer agent) of the whole diff. No High or Med
 - R73-06 (Info, accepted): the two new font shorthands reuse the TEC table-header and body-lg sizes, as elsewhere in app.css.
 
 No dependency, key or settings changes.
+## Security review 74 — Costed action points and bottom-up budgets (migration 64, 8 Dec 2026)
+
+What changed (Paul's decisions of 8 Dec 2026, option B "inform and alert"):
+- Action points and goal-project milestones carry a cost or an income, with an estimate and an actual amount. Every leader reads them, as they already read the budget estimate.
+- The project's managers set estimates. The action point's own leader, or a manager, records the actual. Milestone estimates are fixed once the plan is submitted or approved.
+- Finance approves a budget only once at least one action point carries an estimated cost. An event that needs no budget states where its funding comes from.
+- `budget_settings` holds the alert tolerance (a percentage and an amount; with both set, an overrun must pass both). Only Finance sets it, for its own church.
+- `project_money()` and `budget_alerts()` are security invoker, so row-level security decides what they read.
+
+Independent review (a separate reviewer agent) of the migration, the tests and the screens. Findings and fixes:
+
+- **A01 (medium, fixed).** A manager could cost the plan, blank the top-down estimate and mark the event "no budget needed", so Finance never decided. Now, while any action point carries a cost, only Finance or the Resident Pastor can mark no budget needed. The screen disables the button for the owner. Checks added.
+- **A02 (low, fixed).** Nothing recorded who entered or changed money on action points and milestones. Both tables now have audit triggers. Check added.
+- **A03 (low, fixed).** No check covered a Team Lead who ticks for a committee member trying to record an amount. Checks added for action points and milestones (both refused by the guards).
+- **A04 (low, fixed).** The screen told Finance to fill in the funding source, a field Finance cannot change. Finance is now told that the project's owner states it.
+- **A05 (low, accepted).** Costing is checked only when the budget is approved. Afterwards a manager can change or remove costed action points, and a single small line passes the check. This is accepted under option B: the totals, the variance and the alert make any change visible, and Finance can decide again.
+- **A06 (informational, open).** The go-live reset keeps `budget_settings` like other church settings, so values set during testing carry over. Finance should check the tolerance after go-live. The sample data has no costed action points yet; testers add their own.
+- **A07 (informational, open for Paul).** A goal project's milestone actuals cannot be recorded once the project is closed, and an approved milestone cannot gain a cost without going back to draft.
+- **A08 (informational, accepted).** `budget_alerts()` works out each open project's totals on every attention-list load. This is fine at church scale.
+- **A09 (informational).** `funding_source_note` sits beside the existing `funding` choice in section 5.
+
+Checked and fine:
+- The re-created `action_guard` and `milestone_guard` are unchanged apart from the actual amount.
+- Trigger order: `event_plan_guard` runs before `event_plan_money_rules`.
+- No other route to an approved budget.
+- Definer functions use an empty search path and cannot be called directly.
+- No cross-church reads: another church's project returns nothing.
+- `budget_settings`: row-level security is on, there is no delete, and the database records who changed it and when.
+- Amounts are never negative.
+- The screens show no HTML from data and use only the publishable key.
+
+Database checks: 1,963 of 1,963 pass. The sample data load, removal and go-live reset pass.
+
+## Security review 75 — New costs after approval and after closure (migration 64 follow-up, 8 Dec 2026)
+
+What changed (Paul, 8 Dec 2026):
+- A cost that comes up after a project closes is still recorded, for full reporting.
+- An approved project may add new costs. Each new or raised cost on an approved, under-way or finished project sends a notice to the Resident Pastor, the Operations Lead and Finance, so the project can be reassessed. Finance is a new notice audience; it reads only these notices.
+
+Independent review (a separate reviewer agent) of the change. Findings and fixes:
+
+- **B01 (medium, fixed).** Spend recorded only as an actual amount (no estimate) was never flagged. The flag now uses the larger of the estimate and the actual, and fires on changes to either. Checks added.
+- **B02 (medium, fixed).** An approved goal plan could gain any milestone tagged as money with no amount. That bypassed re-approval (review 30, G01). Now:
+  - after approval, only a cost with an estimate above zero is added;
+  - after closure, only a cost with its actual amount, already met, due the day it was met.
+  Checks added.
+- **B03 (low-medium, fixed).** Lowering and raising a figure, or switching its kind, sent a notice each time. A line is now flagged only above the highest amount already flagged for it. Notices carry the line's id and table.
+- **B04 (medium, fixed; the gap was older than this change).** A cancelled event's action points could still be added, changed or deleted, and a finished event's stayed fully editable. A new guard (`app.action_status_guard`) handles both:
+  - a cancelled event's action points never change;
+  - a finished event's are ticked, have amounts recorded, or gain a cost with its amount.
+  An older check (F15) now uses an open project. Checks added.
+- **B05 (low, fixed).** Finance had no notice history on the notices card. Finance now reads it, and the caption is updated.
+- **B06 (informational, accepted).** The project name and the line's text (up to 200 characters) are copied into the notice and kept for 12 months. The anonymise scrub does not rewrite them. Line descriptions should not name members; the go-live reset removes all notices.
+
+Database checks: 1,989 of 1,989 pass.
