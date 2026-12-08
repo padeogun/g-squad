@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Migration 64: network foundation (decisions of 6 Dec 2026, Paul). Slice 1 of the
+-- Migration 65: network foundation (decisions of 6 Dec 2026, Paul). Slice 1 of the
 -- network platform, design "Option A2" in the review doc
 -- (https://claude.ai/artifact/D4f5GDzzG1a1Z8ejuFuaem).
 --

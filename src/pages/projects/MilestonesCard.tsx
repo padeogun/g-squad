@@ -7,6 +7,12 @@
 // Migration 43 (2 Dec 2026): a milestone can be given to a member of the project's planning
 // committee, and changed to another member even after approval. Members never sign in: the
 // project's managers or the member's own Team Lead mark it met for them.
+// Migration 64 (Paul, 8 Dec 2026): a milestone can carry a cost or an income. The estimate is
+// part of the plan (fixed once approved); the managers record the actual amount at any time
+// while the project is open. The totals are shown below the table (MoneyPanel).
+// Paul's follow-up (decision 9): an approved project may add a new cost (with its amount), and a
+// closed one may record actuals and add a cost that came up afterwards (already met); each new
+// cost is flagged to the Resident Pastor, the Operations Lead and Finance by the database.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +27,8 @@ import { useCommittee } from '../../data/attendance';
 import { usePeopleNames } from '../../data/people';
 import { useLedPeople } from '../../data/committeeTasks';
 import { AutoText } from '../../components/AutoText';
+import { moneyLine, parseGbp, type MoneyKind } from '../../data/money';
+import { ActualAmount, MoneyPanel } from './MoneyPanel';
 
 const { Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -28,7 +36,8 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
   const qc = useQueryClient();
   const ms = useMilestones(p.id);
   const [today] = useState(todayIso);
-  const [v, setV] = useState({ title: '', output: '', due_on: '', person_id: '' });
+  const blank = { title: '', output: '', due_on: '', person_id: '', kind: '' as MoneyKind | '', estimate: '', note: '' };
+  const [v, setV] = useState(blank);
   const committee = useCommittee(p.id);
   const people = usePeopleNames();
   const mayTickFor = useLedPeople();
@@ -46,22 +55,43 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
   // SECURITY REVIEW 30 (G01): the plan is changed only as a draft; once submitted or approved,
   // only whether each milestone is met (approved or under way).
   const editable = canManage && p.status === 'draft';
+  // Decision 9: after approval (and after closure) only money lines may be added.
+  const moneyOnly = canManage && ['approved', 'in_progress', 'done'].includes(p.status);
+  const closed = p.status === 'done';
+  // The kind in effect: after approval there is no "None", so the list starts on "A cost".
+  const kind: MoneyKind | '' = v.kind || (moneyOnly ? 'cost' : '');
   const canMark = canManage && open && p.status !== 'submitted';
 
   // Every change refreshes the list and the readiness (which counts open milestones).
   const done = () => {
     qc.invalidateQueries({ queryKey: ['milestones', p.id] });
     qc.invalidateQueries({ queryKey: ['readiness', p.id] });
+    // Migration 64: the totals and any budget alert follow the milestones.
+    qc.invalidateQueries({ queryKey: ['money', p.id] });
+    qc.invalidateQueries({ queryKey: ['budget_alerts'] });
   };
   const add = useMutation({
     mutationFn: async () => {
       const { error } = await supabase
         .from('project_milestones')
-        .insert({ project_id: p.id, title: v.title.trim(), output: v.output.trim() || null, due_on: v.due_on, person_id: v.person_id || null });
+        .insert({
+          project_id: p.id,
+          title: v.title.trim(),
+          output: v.output.trim() || null,
+          due_on: closed ? today : v.due_on,
+          // A line added after closure is already met, so the closed project has no open milestone.
+          done_on: closed ? today : null,
+          person_id: v.person_id || null,
+          money_kind: kind || null,
+          // After closure the amount is what was actually spent or received; before, the estimate.
+          estimated_gbp: kind && !closed ? (parseGbp(v.estimate) ?? null) : null,
+          actual_gbp: kind && closed ? (parseGbp(v.estimate) ?? null) : null,
+          money_note: kind && v.note.trim() ? v.note.trim() : null,
+        });
       if (error) throw error;
     },
     onSuccess: () => {
-      setV({ title: '', output: '', due_on: '', person_id: '' });
+      setV(blank);
       done();
     },
   });
@@ -83,7 +113,9 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
   function onAdd(e: FormEvent) {
     e.preventDefault();
     if (!v.title.trim()) return setErr('Name the milestone');
-    if (!v.due_on) return setErr('Choose when it is due');
+    if (!v.due_on && !closed) return setErr('Choose when it is due');
+    if (kind && parseGbp(v.estimate) === undefined) return setErr('Enter the amount in pounds, for example 150');
+    if (moneyOnly && !((parseGbp(v.estimate) ?? 0) > 0)) return setErr('Enter the amount of the new cost');
     setErr('');
     add.mutate();
   }
@@ -124,7 +156,19 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
             {list.map((m) => (
               <tr key={m.id} role="row">
                 <td role="cell" data-label="Milestone">{m.title}</td>
-                <td role="cell" data-label="Output" style={{ whiteSpace: 'pre-wrap' }}>{m.output ?? '—'}</td>
+                <td role="cell" data-label="Output" style={{ whiteSpace: 'pre-wrap' }}>
+                  {m.output ?? '—'}
+                  {m.money_kind && (
+                    <span className="type-caption" style={{ display: 'block' }}>
+                      {moneyLine(m.money_kind, m.estimated_gbp, m.actual_gbp)}
+                      {m.money_note ? ` · ${m.money_note}` : ''}
+                    </span>
+                  )}
+                  {/* Migration 64: the managers record the actual amount while the project is open. */}
+                  {m.money_kind && canManage && p.status !== 'cancelled' && (
+                    <ActualAmount table="project_milestones" id={m.id} label={m.title} kind={m.money_kind} value={m.actual_gbp} onSaved={done} />
+                  )}
+                </td>
                 <td role="cell" data-label="Who">
                   {/* Who does it may change while the project is open, even after approval. */}
                   {canManage && open && (committee.data ?? []).length > 0 ? (
@@ -192,13 +236,41 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
         </p>
       )}
       {failed && <Notice tone="danger">{friendlyError(failed)}</Notice>}
-      {editable && (
+      {/* Migration 64: show the totals once any milestone carries money. */}
+      {list.some((m) => m.money_kind) && <MoneyPanel projectId={p.id} />}
+      {moneyOnly && (
+        <p className="type-caption" style={{ margin: 0 }}>
+          {closed
+            ? 'This project has closed. You can still record what was spent or received, and add a cost that came up afterwards.'
+            : 'You can add a new cost.'}{' '}
+          A new cost is flagged to the Resident Pastor, the Operations Lead and Finance so the project can be reassessed.
+        </p>
+      )}
+      {(editable || moneyOnly) && (
         <form onSubmit={onAdd} noValidate className="app-form">
           <div className="tec-fields">
             <TextField id="ms-title" label="Milestone" hint={err ? `– ${err}` : undefined} maxLength={200} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} />
-            <TextField id="ms-due" label="Due on" type="date" value={v.due_on} onChange={(e) => setV({ ...v, due_on: e.target.value })} />
+            {!closed && <TextField id="ms-due" label="Due on" type="date" value={v.due_on} onChange={(e) => setV({ ...v, due_on: e.target.value })} />}
             {(committee.data ?? []).length > 0 && (
               <SelectField id="ms-who" label="Who (committee member)" value={v.person_id} onChange={(e) => setV({ ...v, person_id: e.target.value })} options={whoOptions} />
+            )}
+            <SelectField
+              id="ms-kind"
+              label="Money"
+              value={kind}
+              onChange={(e) => setV({ ...v, kind: e.target.value as MoneyKind | '' })}
+              options={[
+                // Review 75 (B02): after approval only a new cost (with its amount) is added.
+                ...(moneyOnly ? [] : [{ value: '', label: 'None' }]),
+                { value: 'cost', label: 'A cost' },
+                ...(moneyOnly ? [] : [{ value: 'income', label: 'Income' }]),
+              ]}
+            />
+            {kind && (
+              <>
+                <TextField id="ms-est" label={closed ? 'Amount (£)' : 'Estimate (£)'} inputMode="decimal" value={v.estimate} onChange={(e) => setV({ ...v, estimate: e.target.value })} />
+                <TextField id="ms-note" label="What for" hint="(optional)" maxLength={300} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
+              </>
             )}
             <label className="tec-field app-field-wide" htmlFor="ms-output">
               <span>
@@ -209,7 +281,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
           </div>
           <div>
             <Button type="submit" variant="secondary" disabled={add.isPending}>
-              {add.isPending ? 'Adding…' : 'Add milestone'}
+              {add.isPending ? 'Adding…' : moneyOnly ? 'Add cost' : 'Add milestone'}
             </Button>
           </div>
         </form>

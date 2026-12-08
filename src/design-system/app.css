@@ -1044,3 +1044,11 @@
   /* Selects and inputs inside a card use the card's width, not a desktop minimum. */
   .app-stack .app-cell-field, .app-stack .app-segment-form { min-width: 0; }
 }
+/* Migration 64: the budget build-up figures. A grid of equal columns so the figures line up
+   with each other and with the form fields above them (Paul's geometric-alignment rule). */
+.app-money { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--space-3); margin: 0; }
+.app-money > div { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-tint); }
+.app-money dt { margin: 0; color: var(--ink-muted); font: 400 13px/18px var(--font-sans); }
+.app-money dd { margin: var(--space-1) 0 0; color: var(--ink); }
+.app-money dd strong { font: 700 18px/24px var(--font-display); }
+.app-money dd .type-caption { display: block; }

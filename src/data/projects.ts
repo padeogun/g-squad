@@ -126,7 +126,8 @@ export const useReadiness = (projectId: string | undefined) =>
 export function useRefreshProject(id: string) {
   const qc = useQueryClient();
   return () => {
-    for (const k of [['projects'], ['readiness', id], ['event_plan', id], ['inputs'], ['plan_actions', id], ['demand', id]])
+    // Migration 64: money totals and budget alerts follow the plan and its action points.
+    for (const k of [['projects'], ['readiness', id], ['event_plan', id], ['inputs'], ['plan_actions', id], ['demand', id], ['money', id], ['budget_alerts']])
       qc.invalidateQueries({ queryKey: k });
   };
 }
@@ -415,6 +416,8 @@ export const PLAN_SECTIONS: PlanSection[] = [
         ],
       },
       area('Money-handling plan', 'money_handling_plan', 2000, 'Needed for a ticketed event'),
+      // Migration 64 (Paul, decision 5): an event that needs no budget says where its money comes from.
+      area('Where the funding comes from', 'funding_source_note', 1000, 'Needed if no budget is needed'),
     ],
   },
   {
