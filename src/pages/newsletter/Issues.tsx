@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { isoToLondon } from '../../data/projects';
@@ -33,7 +34,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { NewsletterTeam } from './NewsletterTeam';
 import { AutoText } from '../../components/AutoText';
 
-const { SectionHeading, Card, Notice, Button, DataTable, Chip, SelectField, Checkbox } = TEC;
+const { SectionHeading, Card, Notice, Button, Chip, SelectField, Checkbox } = TEC;
 
 export function Issues() {
   const me = useMe();

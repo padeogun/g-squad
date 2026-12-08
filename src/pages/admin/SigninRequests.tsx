@@ -6,13 +6,14 @@
 // The new address itself is never shown in the app. Empty for everyone else.
 // -------------------------------------------------------------------------------------
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import { byId, useLeaders } from '../../data/reference';
 import { useSigninDecision, useSigninRequests } from '../../data/leaderAccount';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { Card, Notice, Button, DataTable } = TEC;
+const { Card, Notice, Button } = TEC;
 
 export function SigninRequests() {
   const me = useMe();

@@ -9,6 +9,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, useTeciStages } from '../../data/reference';
 import { teciOrder, useAddGraduate, useTeciPeople, useVerifyTeci, type TeciPerson } from '../../data/teci';
@@ -16,7 +17,7 @@ import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, DataTable, StatTile, Chip, SelectField, TextField, Button } = TEC;
+const { SectionHeading, Card, Notice, StatTile, Chip, SelectField, TextField, Button } = TEC;
 
 // A timestamp's calendar day in London (YYYY-MM-DD), so a verification made just after
 // midnight in summer time is not shown as the day before.

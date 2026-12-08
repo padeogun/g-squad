@@ -14,6 +14,7 @@ import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { useChurchRoles, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
@@ -23,7 +24,7 @@ import { hasRole, useMe } from '../../auth/useMe';
 import type { Json } from '../../lib/database.types';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, DataTable, Button, Checkbox, StatTile } = TEC;
+const { SectionHeading, Card, Notice, Button, Checkbox, StatTile } = TEC;
 
 type Built = ReturnType<typeof buildImport>;
 

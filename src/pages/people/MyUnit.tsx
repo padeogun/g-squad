@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useLeadershipStages, useUnits } from '../../data/reference';
@@ -29,7 +30,7 @@ import { ProgrammesCard } from './ProgrammesCard';
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, SelectField, Notice, DataTable, StatTile, Chip } = TEC;
+const { SectionHeading, Card, SelectField, Notice, StatTile, Chip } = TEC;
 
 export function MyUnit() {
   const me = useMe();

@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { shortDate, todayIso } from '../../data/sundays';
@@ -15,7 +16,7 @@ import { quarterEnd, quarterStart, usePrompts } from '../../data/oneToOnes';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, Button, TextField, DataTable, Chip } = TEC;
+const { SectionHeading, Card, Notice, Button, TextField, Chip } = TEC;
 
 export function LeadershipQuestions() {
   const me = useMe();

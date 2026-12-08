@@ -12,12 +12,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, usePurposes, useUnits } from '../../data/reference';
-import { isoToLondon, STATUS_LABEL, STATUS_TONE, useProjects, type Project } from '../../data/projects';
+import { formatDatesShort, isoToLondon, STATUS_LABEL, STATUS_TONE, useProjects, type Project } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, DataTable, Chip, StatTile } = TEC;
+const { SectionHeading, Card, Notice, Chip, StatTile } = TEC;
 
 // Does a project run in this (London) year at all?
 const inYear = (p: Pick<Project, 'starts_at' | 'ends_at'>, year: number) =>
@@ -98,7 +99,8 @@ export function YearPlan() {
                   name: <Link to={`/projects/${p.id}`}>{p.name}</Link>,
                   where: where(p),
                   // A goal-based project runs for months: its dates, not times.
-                  when: `${isoToLondon(p.starts_at).date} to ${isoToLondon(p.ends_at).date}`,
+                  // Readable dates instead of ISO ("2026-10-01 to 2026-12-31"), short enough for a phone.
+                  when: formatDatesShort(p.starts_at, p.ends_at),
                   owner: leaderMap.get(p.owner_user_id)?.display_name ?? '',
                   status: status(p),
                 }))}
