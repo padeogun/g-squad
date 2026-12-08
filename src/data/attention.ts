@@ -3,6 +3,8 @@
 // that merges what used to be six cards on the Church Dashboard: serving approvals, deletion
 // requests, sign-in email changes, time off to decide (or cover), notices for the Resident
 // Pastor and Operations Lead, and new appointments.
+// Migration 64: budget alerts (a project's forecast cost over its budget by more than the
+// tolerance Finance set) for the project's managers, Finance and the Resident Pastor.
 //
 // This file only shapes rows that the database has already chosen to show. Who may see or
 // decide anything is still decided by row-level security and the database functions; the
@@ -16,6 +18,7 @@ import type { ServingApproval } from './dashboards';
 import { approvalSubject } from './dashboards';
 import type { AbsenceRow } from './absences';
 import { periodLabel } from './absences';
+import { gbp, type BudgetAlert } from './money';
 
 // Tabs, in the order shown. "all" is every row.
 export type AttentionTab = 'all' | 'approvals' | 'away' | 'notices';
@@ -68,6 +71,9 @@ export interface AttentionSources {
   signins?: SigninRequest[];
   absences?: AbsenceRow[];
   actingFor?: { user_id: string; display_name: string; ends_on: string }[];
+  // Migration 64: worked out live by public.budget_alerts(); `today` dates them for sorting.
+  budgetAlerts?: BudgetAlert[];
+  today?: string;
   // Leader names by id (requested_by and user_id are ids).
   leaderName: (id: string | null) => string;
 }
@@ -219,6 +225,24 @@ export function buildAttention(src: AttentionSources, me: AttentionViewer): Atte
       priority: 1,
       at: n.created_at,
       actions: [{ do: 'seen', source: 'appointment', id: n.id }],
+    });
+  }
+
+  // Migration 64: budget alerts. Nothing to tick: each goes away by itself once the figures
+  // are back within the tolerance (or the budget is decided again), so it links to the project.
+  for (const b of src.budgetAlerts ?? []) {
+    out.push({
+      key: `budget-${b.project_id}`,
+      tab: 'notices',
+      tag: 'Over budget',
+      tone: 'warn',
+      text: `${b.project_name}: forecast cost ${gbp(b.cost_forecast)}, ${gbp(b.over)} over ${b.kind === 'goal' ? 'its estimates' : 'its budget'}`,
+      subject: b.project_name,
+      meta: `Budget ${gbp(b.basis)}`,
+      link: `/projects/${b.project_id}`,
+      priority: 2,
+      at: src.today ?? '',
+      actions: [],
     });
   }
 

@@ -7,6 +7,9 @@
 // Migration 43 (2 Dec 2026): a milestone can be given to a member of the project's planning
 // committee, and changed to another member even after approval. Members never sign in: the
 // project's managers or the member's own Team Lead mark it met for them.
+// Migration 64 (Paul, 8 Dec 2026): a milestone can carry a cost or an income. The estimate is
+// part of the plan (fixed once approved); the managers record the actual amount at any time
+// while the project is open. The totals are shown below the table (MoneyPanel).
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +24,8 @@ import { useCommittee } from '../../data/attendance';
 import { usePeopleNames } from '../../data/people';
 import { useLedPeople } from '../../data/committeeTasks';
 import { AutoText } from '../../components/AutoText';
+import { moneyLine, parseGbp, type MoneyKind } from '../../data/money';
+import { ActualAmount, MoneyPanel } from './MoneyPanel';
 
 const { Card, Notice, Button, TextField, SelectField } = TEC;
 
@@ -28,7 +33,8 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
   const qc = useQueryClient();
   const ms = useMilestones(p.id);
   const [today] = useState(todayIso);
-  const [v, setV] = useState({ title: '', output: '', due_on: '', person_id: '' });
+  const blank = { title: '', output: '', due_on: '', person_id: '', kind: '' as MoneyKind | '', estimate: '', note: '' };
+  const [v, setV] = useState(blank);
   const committee = useCommittee(p.id);
   const people = usePeopleNames();
   const mayTickFor = useLedPeople();
@@ -52,16 +58,28 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
   const done = () => {
     qc.invalidateQueries({ queryKey: ['milestones', p.id] });
     qc.invalidateQueries({ queryKey: ['readiness', p.id] });
+    // Migration 64: the totals and any budget alert follow the milestones.
+    qc.invalidateQueries({ queryKey: ['money', p.id] });
+    qc.invalidateQueries({ queryKey: ['budget_alerts'] });
   };
   const add = useMutation({
     mutationFn: async () => {
       const { error } = await supabase
         .from('project_milestones')
-        .insert({ project_id: p.id, title: v.title.trim(), output: v.output.trim() || null, due_on: v.due_on, person_id: v.person_id || null });
+        .insert({
+          project_id: p.id,
+          title: v.title.trim(),
+          output: v.output.trim() || null,
+          due_on: v.due_on,
+          person_id: v.person_id || null,
+          money_kind: v.kind || null,
+          estimated_gbp: v.kind ? (parseGbp(v.estimate) ?? null) : null,
+          money_note: v.kind && v.note.trim() ? v.note.trim() : null,
+        });
       if (error) throw error;
     },
     onSuccess: () => {
-      setV({ title: '', output: '', due_on: '', person_id: '' });
+      setV(blank);
       done();
     },
   });
@@ -84,6 +102,7 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
     e.preventDefault();
     if (!v.title.trim()) return setErr('Name the milestone');
     if (!v.due_on) return setErr('Choose when it is due');
+    if (v.kind && parseGbp(v.estimate) === undefined) return setErr('Enter the estimate in pounds, for example 150');
     setErr('');
     add.mutate();
   }
@@ -121,7 +140,19 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
             {list.map((m) => (
               <tr key={m.id}>
                 <td>{m.title}</td>
-                <td style={{ whiteSpace: 'pre-wrap' }}>{m.output ?? '—'}</td>
+                <td style={{ whiteSpace: 'pre-wrap' }}>
+                  {m.output ?? '—'}
+                  {m.money_kind && (
+                    <span className="type-caption" style={{ display: 'block' }}>
+                      {moneyLine(m.money_kind, m.estimated_gbp, m.actual_gbp)}
+                      {m.money_note ? ` · ${m.money_note}` : ''}
+                    </span>
+                  )}
+                  {/* Migration 64: the managers record the actual amount while the project is open. */}
+                  {m.money_kind && canManage && open && (
+                    <ActualAmount table="project_milestones" id={m.id} label={m.title} kind={m.money_kind} value={m.actual_gbp} onSaved={done} />
+                  )}
+                </td>
                 <td>
                   {/* Who does it may change while the project is open, even after approval. */}
                   {canManage && open && (committee.data ?? []).length > 0 ? (
@@ -188,6 +219,8 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
         </p>
       )}
       {failed && <Notice tone="danger">{friendlyError(failed)}</Notice>}
+      {/* Migration 64: show the totals once any milestone carries money. */}
+      {list.some((m) => m.money_kind) && <MoneyPanel projectId={p.id} />}
       {editable && (
         <form onSubmit={onAdd} noValidate className="app-form">
           <div className="tec-fields">
@@ -195,6 +228,23 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
             <TextField id="ms-due" label="Due on" type="date" value={v.due_on} onChange={(e) => setV({ ...v, due_on: e.target.value })} />
             {(committee.data ?? []).length > 0 && (
               <SelectField id="ms-who" label="Who (committee member)" value={v.person_id} onChange={(e) => setV({ ...v, person_id: e.target.value })} options={whoOptions} />
+            )}
+            <SelectField
+              id="ms-kind"
+              label="Money"
+              value={v.kind}
+              onChange={(e) => setV({ ...v, kind: e.target.value as MoneyKind | '' })}
+              options={[
+                { value: '', label: 'None' },
+                { value: 'cost', label: 'A cost' },
+                { value: 'income', label: 'Income' },
+              ]}
+            />
+            {v.kind && (
+              <>
+                <TextField id="ms-est" label="Estimate (£)" inputMode="decimal" value={v.estimate} onChange={(e) => setV({ ...v, estimate: e.target.value })} />
+                <TextField id="ms-note" label="What for" hint="(optional)" maxLength={300} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
+              </>
             )}
             <label className="tec-field app-field-wide" htmlFor="ms-output">
               <span>

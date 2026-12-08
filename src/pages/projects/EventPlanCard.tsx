@@ -4,6 +4,10 @@
 // is decided by Finance or the Resident Pastor with Approve / Reject (R16); the database
 // records who decided and when, and a changed estimate needs a fresh decision.
 // Section chips are a guide to progress; what blocks approval is in "Before approval".
+// Migration 64 (Paul, 8 Dec 2026): action points can carry a cost or an income, with an
+// estimate and the actual amount; section 5 shows them added up beside the estimate
+// (MoneyPanel). Finance approves only once action points are costed, and an event that needs
+// no budget says where its funding comes from (both checked by the database).
 // -------------------------------------------------------------------------------------
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -29,6 +33,8 @@ import {
 import { hasRole, useMe } from '../../auth/useMe';
 import { AutoText } from '../../components/AutoText';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { mayRecordActual, moneyLine, parseGbp, useProjectMoney, type MoneyKind } from '../../data/money';
+import { ActualAmount, MoneyPanel } from './MoneyPanel';
 
 const { Card, Notice, Button, Chip, TextField, SelectField, Checkbox } = TEC;
 
@@ -84,6 +90,7 @@ export function EventPlanCard({
                 <div id={`plan-sec-${s.no}`} className="app-plan-body">
                   <SectionForm key={plan.updated_at} section={s} plan={plan} projectId={projectId} canManage={canManage} />
                   {s.no === 5 && <BudgetDecision plan={plan} projectId={projectId} canManage={canManage} />}
+                  {s.no === 5 && <MoneyPanel projectId={projectId} />}
                   {s.no === 8 && <SafeguardingPanel projectId={projectId} canManage={canManage} canApprove={canApprove && seesSafeguarding} />}
                   <ActionPoints section={s.no} projectId={projectId} canManage={canManage} items={(actions.data ?? []).filter((a) => a.section_no === s.no)} />
                 </div>
@@ -305,6 +312,10 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
     onSuccess: refresh,
   });
   const shown = budgetButtons(plan, { decider, canManage });
+  // Migration 64: mirror the database's rules so nobody presses a button that is refused.
+  const money = useProjectMoney(projectId);
+  const costed = (money.data?.cost_estimated ?? 0) > 0;
+  const fundingStated = !!plan.funding_source_note?.trim();
   const label = { pending: 'Waiting for a decision', approved: 'Approved', rejected: 'Rejected', not_needed: 'No budget needed' }[plan.budget_status];
   return (
     <div className="app-form">
@@ -315,7 +326,7 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
       </p>
       <div className="tec-row" style={{ padding: 0 }}>
         {shown.includes('approve') && (
-          <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate('approved')}>
+          <Button size="sm" variant="primary" disabled={decide.isPending || !costed} onClick={() => decide.mutate('approved')}>
             Approve budget
           </Button>
         )}
@@ -326,7 +337,7 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
         )}
         {/* "No budget needed" with no estimate is the owner's call; with an estimate it is Finance's (F11, U09). */}
         {shown.includes('not_needed') && (
-          <Button size="sm" variant="quiet" disabled={decide.isPending} onClick={() => decide.mutate('not_needed')}>
+          <Button size="sm" variant="quiet" disabled={decide.isPending || !fundingStated} onClick={() => decide.mutate('not_needed')}>
             No budget needed
           </Button>
         )}
@@ -336,6 +347,16 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
           </Button>
         )}
       </div>
+      {shown.includes('approve') && !costed && (
+        <p className="type-caption" style={{ margin: 0 }}>
+          A budget is approved once the action points are costed: at least one needs an estimated cost.
+        </p>
+      )}
+      {shown.includes('not_needed') && !fundingStated && (
+        <p className="type-caption" style={{ margin: 0 }}>
+          To say no budget is needed, first fill in where the funding comes from (above) and save.
+        </p>
+      )}
       {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
     </div>
   );
@@ -353,9 +374,13 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
   const refresh = useRefreshProject(projectId);
   const [today] = useState(todayIso);
   // owner: '' (no one), 'u:<leader id>' or 'p:<committee member id>'.
-  const [v, setV] = useState({ description: '', owner: '', due: '' });
+  // Migration 64: kind is '' (no money), 'cost' or 'income'; the estimate is typed in pounds.
+  const blank = { description: '', owner: '', due: '', kind: '' as MoneyKind | '', estimate: '', note: '' };
+  const [v, setV] = useState(blank);
   const add = useMutation({
     mutationFn: async () => {
+      const estimate = v.kind ? parseGbp(v.estimate) : null;
+      if (estimate === undefined) throw new Error('Enter the estimate in pounds, for example 150 or 149.99');
       const { error } = await supabase.from('event_plan_actions').insert({
         project_id: projectId,
         section_no: section,
@@ -363,11 +388,14 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
         owner_user_id: v.owner.startsWith('u:') ? v.owner.slice(2) : null,
         person_id: v.owner.startsWith('p:') ? v.owner.slice(2) : null,
         due_on: v.due || null,
+        money_kind: v.kind || null,
+        estimated_gbp: estimate,
+        money_note: v.kind && v.note.trim() ? v.note.trim() : null,
       });
       if (error) throw error;
     },
     onSuccess: () => {
-      setV({ description: '', owner: '', due: '' });
+      setV(blank);
       refresh();
     },
   });
@@ -410,6 +438,12 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
                     {a.due_on ? `, due ${shortDate(a.due_on)}` : ''}
                   </span>
                   {late && <Chip tone="danger">Overdue</Chip>}
+                  {a.money_kind && (
+                    <span className="type-caption" style={{ display: 'block' }}>
+                      {moneyLine(a.money_kind, a.estimated_gbp, a.actual_gbp)}
+                      {a.money_note ? ` · ${a.money_note}` : ''}
+                    </span>
+                  )}
                 </span>
                 <span className="app-inline-row">
                   {mayTick && (
@@ -421,6 +455,9 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
                       disabled={change.isPending}
                       onChange={(e) => change.mutate({ id: a.id, done: e.target.checked })}
                     />
+                  )}
+                  {a.money_kind && mayRecordActual(a, me.data?.id, canManage) && (
+                    <ActualAmount table="event_plan_actions" id={a.id} label={a.description} kind={a.money_kind} value={a.actual_gbp} onSaved={refresh} />
                   )}
                   {canManage && (
                     <button
@@ -456,6 +493,23 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
             ]}
           />
           <TextField id={`act-due-${section}`} label="Due" type="date" value={v.due} onChange={(e) => setV({ ...v, due: e.target.value })} />
+          <SelectField
+            id={`act-kind-${section}`}
+            label="Money"
+            value={v.kind}
+            onChange={(e) => setV({ ...v, kind: e.target.value as MoneyKind | '' })}
+            options={[
+              { value: '', label: 'None' },
+              { value: 'cost', label: 'A cost' },
+              { value: 'income', label: 'Income' },
+            ]}
+          />
+          {v.kind && (
+            <>
+              <TextField id={`act-est-${section}`} label="Estimate (£)" inputMode="decimal" value={v.estimate} onChange={(e) => setV({ ...v, estimate: e.target.value })} />
+              <TextField id={`act-note-${section}`} label="What for" hint="(optional)" maxLength={300} value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} />
+            </>
+          )}
           <div>
             <Button size="sm" variant="secondary" disabled={!v.description.trim() || add.isPending} onClick={() => add.mutate()}>
               Add action point
@@ -467,3 +521,4 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
     </div>
   );
 }
+
