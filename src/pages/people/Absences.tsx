@@ -29,6 +29,7 @@ import {
   useAbsenceList,
   useActingFor,
   useCancelAbsence,
+  useClearReason,
   useRevokeAbsence,
   useDecideAbsence,
   useProxyOptions,
@@ -129,7 +130,7 @@ export function Absences() {
               <label className="tec-field" htmlFor="abs-decline">
                 <span>
                   Why is {decliningRow.person_name}'s time off ({periodLabel(decliningRow.starts_on, decliningRow.ends_on)}) declined?{' '}
-                  <span className="tec-hint">(required; they see this and are emailed it)</span>
+                  <span className="tec-hint">(required; they see this and are emailed it, so do not repeat their reason)</span>
                 </span>
                 <AutoText id="abs-decline" required maxLength={NOTE_MAX} value={comment} onChange={(e) => setComment(e.target.value)} />
               </label>
@@ -241,10 +242,17 @@ function Period({ a }: { a: AbsenceRow }) {
 
 // The leader's own reason and the decider's comment (each only when there is one).
 function Notes({ a }: { a: AbsenceRow }) {
+  const clear = useClearReason();
   if (!a.reason && !a.decision_note) return <span className="type-caption">None</span>;
   return (
     <div>
       {a.reason && <span className="app-prewrap" style={{ display: 'block' }}>Reason: {a.reason}</span>}
+      {/* Review 76 (C02): the leader can take their reason back at any time. */}
+      {a.reason && a.mine && (
+        <Button size="sm" variant="quiet" disabled={clear.isPending} onClick={() => clear.mutate(a.id)}>
+          Remove reason
+        </Button>
+      )}
       {a.decision_note && <span className="app-prewrap" style={{ display: 'block' }}>Comment: {a.decision_note}</span>}
     </div>
   );
@@ -307,7 +315,7 @@ function BookTimeOff({ today }: { today: string }) {
         )}
         <label className="tec-field" htmlFor="abs-reason">
           <span>
-            Reason <span className="tec-hint">(optional; only you and the leader who decides it see it. It is not emailed, and it is deleted when your time off ends)</span>
+            Reason <span className="tec-hint">(optional; no medical details are needed. Only you and the leader who decides it see it. It is not emailed, and it is deleted when the request is declined or cancelled, or your time off ends)</span>
           </span>
           <AutoText id="abs-reason" minRows={2} maxLength={NOTE_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />
         </label>

@@ -5,7 +5,8 @@
 //     From the database's pg_cron job every 5 minutes, and from the app straight after a
 //     leader books, decides, cancels or ends time off (so emails go out at once). Needs no
 //     sign-in: it only sends what the database has queued (public.absence_email_claim, which
-//     only the service role may call), each email once. The answer is counts only.
+//     only the service role may call), each email once. SECURITY REVIEW 76 (C04): the answer
+//     says nothing (no counts), so polling it reveals nothing about time-off activity.
 //
 // Who gets which email is decided in the database, in the same transaction as the change.
 // What each says is in ../_shared/absence.ts; emails never carry the leader's reason.
@@ -33,6 +34,8 @@ const ALLOWED = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUP
 const APP_URL = parseOrigins(Deno.env.get('APP_URL'), PRODUCTION_ORIGINS)[0];
 // Emails per run: well inside the function's time limit; the next run carries on.
 const PER_RUN = 40;
+// C07: stop starting new sends after this long, well inside the function's time limit.
+const RUN_BUDGET_MS = 90_000;
 
 function json(status: number, body: unknown, cors: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -67,22 +70,21 @@ async function send(row: AbsenceEmailRow): Promise<string | null> {
 }
 
 async function tick(admin: SupabaseClient): Promise<Response> {
+  const started = Date.now();
   const { data, error } = await admin.rpc('absence_email_claim', { p_limit: PER_RUN });
   if (error) return json(500, { error: 'Could not read the queue' });
-  const results = { sent: 0, retry: 0, skipped: 0 };
   for (const row of (data ?? []) as AbsenceEmailRow[]) {
+    // Rows left claimed are tried again by a later run (after 15 minutes).
+    if (Date.now() - started > RUN_BUDGET_MS) break;
     // An address that can never receive email is closed for good, not retried.
     if (!validEmail(row.to_email ?? '') || undeliverable(row.to_email)) {
       await admin.rpc('absence_email_finish', { p_id: row.id, p_error: 'No deliverable address', p_final: true });
-      results.skipped += 1;
       continue;
     }
     const failure = await send(row);
     await admin.rpc('absence_email_finish', { p_id: row.id, p_error: failure });
-    if (failure) results.retry += 1;
-    else results.sent += 1;
   }
-  return json(200, results);
+  return json(200, { ok: true });
 }
 
 Deno.serve(async (req) => {

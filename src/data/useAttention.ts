@@ -122,7 +122,7 @@ export function useAttention() {
         // Migration 65: a decline says why (the leader sees it and is emailed it).
         let comment: string | undefined;
         if (a.do === 'decline') {
-          comment = window.prompt('Why is this time off declined? The leader sees this. (Up to 500 characters)')?.trim().slice(0, 500);
+          comment = window.prompt('Why is this time off declined? The leader sees this and is emailed it, so do not repeat their reason. (Up to 500 characters)')?.trim().slice(0, 500);
           if (!comment) return null;
         }
         await decideAbsence.mutateAsync({ id: a.id, approve: a.do === 'approve', comment });

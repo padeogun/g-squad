@@ -166,3 +166,10 @@ export const useCancelAbsence = () =>
     const { error } = await supabase.rpc('cancel_absence', { p_id: id });
     if (error) throw error;
   });
+
+// Review 76 (C02): the leader removes their own reason (the database checks it is theirs).
+export const useClearReason = () =>
+  useAbsenceMutation(async (id: string) => {
+    const { error } = await supabase.rpc('clear_absence_reason', { p_id: id });
+    if (error) throw error;
+  });

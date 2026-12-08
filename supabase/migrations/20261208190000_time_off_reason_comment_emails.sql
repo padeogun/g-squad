@@ -6,12 +6,16 @@
 -- chose its best parts for the app:
 --   1. The leader may give a reason for their time off (optional, at most 500 characters).
 --      This reverses the "no reason" decision of 3 Dec 2026, so the reason is kept narrow:
---        * only the leader, the leaders who can decide it, and the leader who decided it see it
---          (never the proxy, never the rest of the leadership, never in an email);
+--        * only the leader, the leaders on its route who decide it (the Resident Pastor only
+--          when the route has nobody; the Operations Lead for the Resident Pastor's share while
+--          the Resident Pastor is away) and the leader who decided it see it. Never a proxy as
+--          such (a Team Lead covering their own Deputy sees it as their decider), never the rest
+--          of the leadership, never in an email (SECURITY REVIEW 76, C01);
 --        * the column is not readable through the table at all (column grants); the screens
 --          read it through absence_list(), which applies the rule above;
---        * it is cleared the night after the time off ends (it could be health information;
---          its job is done once the leader is back). Add it to the DPIA.
+--        * it is cleared when the request is declined or cancelled, the night after the time off
+--          ends, and whenever the leader removes it (clear_absence_reason); the screen asks for
+--          no medical details (C02). Add it to the DPIA.
 --   2. Declining needs a comment (at most 500 characters). The leader sees it; approving may
 --      carry one too.
 --   3. Emails: the leader's approvers when they book, the leader when it is decided or ended
@@ -60,17 +64,20 @@ revoke all on function app.clean_note(text) from public, anon, authenticated;
 create table public.absence_emails (
   id          uuid primary key default gen_random_uuid(),
   church_id   uuid not null references public.churches(id) on delete cascade,
-  absence_id  uuid not null references public.absences(id) on delete cascade,
+  absence_id  uuid not null,
   kind        text not null check (kind in ('approval_needed', 'withdrawn', 'approved', 'declined', 'ended_early',
                                             'proxy_start', 'proxy_released', 'recorded')),
-  recipient   uuid not null references public.app_users(id) on delete cascade,
+  recipient   uuid not null,
   created_at  timestamptz not null default now(),
   claimed_at  timestamptz,
   attempts    integer not null default 0,
   sent_at     timestamptz,
   -- Why it was not sent (a short sentence, never an address or a key).
   outcome     text check (outcome is null or char_length(outcome) <= 200),
-  unique (absence_id, kind, recipient, created_at)
+  unique (absence_id, kind, recipient, created_at),
+  -- C05: two-part (church, row) links, as elsewhere (P10), so a row can never cross churches.
+  foreign key (church_id, absence_id) references public.absences (church_id, id) on delete cascade,
+  foreign key (church_id, recipient) references public.app_users (church_id, id) on delete cascade
 );
 create index absence_emails_due on public.absence_emails (created_at) where sent_at is null;
 alter table public.absence_emails enable row level security;
@@ -159,6 +166,11 @@ begin
   end if;
   if char_length(v_reason) > 500 then
     raise exception 'Keep the reason to 500 characters or fewer' using errcode = '22023';
+  end if;
+  -- SECURITY REVIEW 76 (C03): each booking emails the leader's approvers, so at most 10
+  -- bookings a day (cancelled ones included).
+  if (select count(*) from public.absences where user_id = v_me and created_at > now() - interval '1 day') >= 10 then
+    raise exception 'You have booked time off 10 times today; please try again tomorrow' using errcode = '54000';
   end if;
   if p_proxy is null or p_proxy = v_me
      or not exists (select 1 from public.app_users where id = p_proxy and church_id = v_church and is_active) then
@@ -257,6 +269,8 @@ begin
      set status = case when p_approve then 'approved' else 'declined' end,
          decided_by = (select auth.uid()), decided_at = now(),
          decision_note = v_note,
+         -- C02: a declined request no longer needs its reason.
+         reason = case when p_approve then a.reason end,
          handed_roles = case when p_approve then app.absence_snapshot(a.user_id) else '[]'::jsonb end
    where id = p_id;
   if p_approve then perform app.absence_holiday(p_id); end if;
@@ -294,7 +308,8 @@ begin
       perform app.queue_absence_email(p_id, 'withdrawn', v_to);
     end loop;
   end if;
-  update public.absences set status = 'cancelled', cancelled_at = now() where id = p_id;
+  -- C02: a cancelled request no longer needs its reason.
+  update public.absences set status = 'cancelled', cancelled_at = now(), reason = null where id = p_id;
   perform app.absence_end_holiday(p_id);
   -- Migration 65: a proxy whose hand-over was set hears it is no longer needed.
   if a.status = 'approved' then perform app.queue_absence_email(p_id, 'proxy_released', a.proxy_user_id); end if;
@@ -355,7 +370,10 @@ as $$
     a.user_id <> (select auth.uid()) and a.status = 'approved' and a.ends_on >= app.london_today()
       and (app.has_role('resident_pastor') or a.decided_by = (select auth.uid())),
     -- Migration 65: the reason, narrowly (see the header).
-    case when a.user_id = (select auth.uid()) or a.decided_by = (select auth.uid()) or app.can_decide_absence(a.id)
+    -- C01: the route's deciders only (app.absence_deciders), not everyone who may decide.
+    case when a.user_id = (select auth.uid()) or a.decided_by = (select auth.uid())
+              or (a.status = 'pending' and a.reason is not null
+                  and (select auth.uid()) in (select app.absence_deciders(a.id)))
          then a.reason end,
     case when a.user_id = (select auth.uid()) or a.decided_by = (select auth.uid()) then a.decision_note end
   from public.absences a
@@ -397,6 +415,19 @@ revoke all on function public.request_absence(date, date, uuid, text), public.de
 grant execute on function public.request_absence(date, date, uuid, text), public.decide_absence(uuid, boolean, text),
   public.absence_list(date), public.absence_counts() to authenticated;
 
+-- C02: the leader removes their own reason at any time (it is optional, so they may take it back).
+create or replace function public.clear_absence_reason(p_id uuid)
+returns void
+language plpgsql volatile security definer set search_path = ''
+as $$
+begin
+  update public.absences set reason = null
+   where id = p_id and church_id = app.current_church_id() and user_id = (select auth.uid());
+  if not found then raise exception 'You can remove only your own reason' using errcode = '42501'; end if;
+end $$;
+revoke all on function public.clear_absence_reason(uuid) from public, anon;
+grant execute on function public.clear_absence_reason(uuid) to authenticated;
+
 -- ---------------------------------------------------------------- 7. the server's side of the queue
 -- Claims emails to send now (at most p_limit), with what each needs. Only the server calls it
 -- (service role). An email is retried up to 5 times, 15 minutes apart, and given up after
@@ -416,7 +447,11 @@ begin
    where e.sent_at is null and a.id = e.absence_id and r.id = e.recipient
      and (not r.is_active
           or (e.kind = 'approval_needed' and a.status <> 'pending')
-          or (e.kind = 'proxy_start' and a.status <> 'approved'));
+          or (e.kind = 'proxy_start' and a.status <> 'approved')
+          -- C03: no "withdrawn" to someone never told of the request.
+          or (e.kind = 'withdrawn' and not exists (
+                select 1 from public.absence_emails x where x.absence_id = e.absence_id and x.recipient = e.recipient
+                  and x.kind = 'approval_needed' and x.sent_at is not null and x.outcome is null)));
   return query
     with due as (
       select e.id from public.absence_emails e
@@ -473,7 +508,8 @@ language plpgsql security definer set search_path = ''
 as $$
 declare n integer;
 begin
-  update public.absences set reason = null where reason is not null and ends_on < app.london_today();
+  update public.absences set reason = null
+   where reason is not null and (ends_on < app.london_today() or status in ('declined', 'cancelled'));
   delete from public.absence_emails where created_at < now() - interval '30 days';
   delete from public.absences where ends_on < app.london_today() - interval '12 months';
   get diagnostics n = row_count;

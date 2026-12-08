@@ -19,11 +19,11 @@ export type Database = {
                   }
                   Relationships: [
                     {
-      foreignKeyName: "absence_emails_absence_id_fkey"
-      columns: ["absence_id"]
+      foreignKeyName: "absence_emails_church_id_absence_id_fkey"
+      columns: ["church_id","absence_id"]
 isOneToOne: false
       referencedRelation: "absences"
-      referencedColumns: ["id"]
+      referencedColumns: ["church_id","id"]
     },{
       foreignKeyName: "absence_emails_church_id_fkey"
       columns: ["church_id"]
@@ -31,11 +31,11 @@ isOneToOne: false
       referencedRelation: "churches"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "absence_emails_recipient_fkey"
-      columns: ["recipient"]
+      foreignKeyName: "absence_emails_church_id_recipient_fkey"
+      columns: ["church_id","recipient"]
 isOneToOne: false
       referencedRelation: "app_users"
-      referencedColumns: ["id"]
+      referencedColumns: ["church_id","id"]
     }
                   ]
                 },"absences": {
@@ -2704,6 +2704,9 @@ isOneToOne: false
 { Args: { "p_id": string }; Returns: {
               "new_email": string,"user_id": string
             }[]
+                           },
+"clear_absence_reason":
+{ Args: { "p_id": string }; Returns: undefined
                            },
 "combined_senior_roles":
 { Args: Record<PropertyKey, never>; Returns: {
