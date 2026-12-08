@@ -28,6 +28,11 @@
 --   7. Goal-based projects: their milestones carry money in the same way.
 --   8. A suggested top-down estimate from the actual costs of past events of the same type
 --      and size (median plus 10%, once at least three such events have actual costs).
+--   9. (Paul, 8 Dec 2026, follow-up) A cost that comes up after a project has closed is still
+--      recorded, for full reporting. An approved project may add new costs; each new or
+--      increased cost on an approved, under-way or finished project is flagged to the
+--      leadership (the Resident Pastor, the Operations Lead and Finance) as a notice, so the
+--      project can be reassessed.
 --
 -- Access lives here (CLAUDE.md): the new table has row-level security, guards on each change,
 -- an audit trigger, and checks in supabase/tests/10_access_and_rules.sql (section M64).
@@ -244,14 +249,26 @@ begin
       raise exception 'Only the project''s owner or the Operations Lead changes its milestones' using errcode = '42501';
     end if;
   end if;
-  if p.status in ('done', 'cancelled') then
+  if p.status = 'cancelled' then
     raise exception 'This project has closed' using errcode = '23514';
+  end if;
+  -- Migration 64 (decision 9): after closure the managers may still record what was spent or
+  -- received, and add a cost or income that came up afterwards (already met, so the closed
+  -- project does not gain an open milestone). Nothing else changes.
+  if p.status = 'done' then
+    if not (app.can_manage_project(p.id)
+            and ((tg_op = 'UPDATE' and (to_jsonb(new) - array['actual_gbp','updated_at']) = (to_jsonb(old) - array['actual_gbp','updated_at']))
+                 or (tg_op = 'INSERT' and new.money_kind is not null and new.done_on is not null))) then
+      raise exception 'This project has closed: only amounts spent or received can still be recorded' using errcode = '23514';
+    end if;
   end if;
   -- SECURITY REVIEW 30 (G01): the Resident Pastor approved this plan. While it is approved or
   -- under way only whether each milestone is met changes; to change the plan, move the project
   -- back to draft and submit it again. Before, an owner could delete every milestone and close.
   if p.status in ('submitted', 'approved', 'in_progress') then
-    if tg_op <> 'UPDATE'
+    if tg_op = 'INSERT' and new.money_kind is not null and p.status <> 'submitted' then
+      null;  -- Migration 64 (decision 9): a new cost or income on an approved plan; flagged below.
+    elsif tg_op <> 'UPDATE'
        -- Migration 43: who does the work (person_id) may change without re-approval.
        -- Migration 64: and the actual amount spent or received (actual_gbp).
        or (to_jsonb(new) - array['done_on','updated_at','person_id','actual_gbp'])
@@ -434,3 +451,54 @@ begin
 end $$;
 revoke all on function public.budget_alerts() from public, anon;
 grant execute on function public.budget_alerts() to authenticated;
+
+-- ---------- 9. New costs on approved projects are flagged (decision 9) ------------------
+-- Notices go to the Resident Pastor, the Operations Lead and, new here, Finance.
+alter table public.leader_notices drop constraint if exists leader_notices_audience_check;
+alter table public.leader_notices add constraint leader_notices_audience_check
+  check (audience in ('resident_pastor', 'operations_lead', 'finance'));
+alter table public.leader_notices drop constraint if exists leader_notices_kind_check;
+alter table public.leader_notices add constraint leader_notices_kind_check check (kind in (
+  'member_linked', 'member_unlinked',
+  'restore_requested', 'restore_declined', 'restore_applied', 'restore_withdrawn',
+  'attendance_deleted',
+  'deletion_requested', 'deletion_declined', 'member_deleted', 'leader_deleted',
+  'signin_email_changed', 'signin_email_requested',
+  'unplanned_cost'));
+
+-- A cost line added to, or increased on, a project that is approved, under way or finished.
+-- The notice names the project and the line, and how much it adds. Lines added while the
+-- plan is still a draft (or waiting for approval) are part of the plan and are not flagged.
+create or replace function app.flag_unplanned_cost() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+declare
+  p public.projects;
+  v_add numeric;
+  r public.app_role;
+begin
+  if app.is_system() or new.money_kind is distinct from 'cost' then return null; end if;
+  if tg_op = 'INSERT' then
+    -- A line added after closure may carry only its actual amount.
+    v_add := greatest(coalesce(new.estimated_gbp, 0), coalesce(new.actual_gbp, 0));
+  else
+    v_add := coalesce(new.estimated_gbp, 0)
+             - case when old.money_kind = 'cost' then coalesce(old.estimated_gbp, 0) else 0 end;
+  end if;
+  if v_add <= 0 then return null; end if;
+  select * into p from public.projects x where x.id = new.project_id;
+  if not found or p.status not in ('approved', 'in_progress', 'done') then return null; end if;
+  foreach r in array array['resident_pastor', 'operations_lead', 'finance']::public.app_role[] loop
+    perform app.write_leader_notice(p.church_id, r, 'unplanned_cost', null, jsonb_build_object(
+      'project', p.id, 'project_name', p.name,
+      'line', left(coalesce(to_jsonb(new) ->> 'description', to_jsonb(new) ->> 'title'), 200),
+      'amount', v_add, 'closed', p.status = 'done'));
+  end loop;
+  return null;
+end $$;
+revoke all on function app.flag_unplanned_cost() from public, anon, authenticated;
+grant execute on function app.flag_unplanned_cost() to service_role;
+create trigger event_plan_actions_flag_cost after insert or update of money_kind, estimated_gbp on public.event_plan_actions
+  for each row execute function app.flag_unplanned_cost();
+create trigger project_milestones_flag_cost after insert or update of money_kind, estimated_gbp on public.project_milestones
+  for each row execute function app.flag_unplanned_cost();

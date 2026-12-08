@@ -1,13 +1,18 @@
 // -------------------------------------------------------------------------------------
 // Notices for the Resident Pastor and the Operations Lead (migration 53): the plain-English
 // line for each kind. Kept apart from the card so it can be unit-tested.
+// Migration 64: Finance reads them too, for one kind: a new cost on an approved project.
 // -------------------------------------------------------------------------------------
+import { gbp } from './money';
+
 export interface LeaderNotice {
   id: string;
   kind: string;
   subject_name: string | null;
   changed_by_name: string | null;
-  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number; service_date?: string; section?: string; kind?: string; reason?: string | null } | null;
+  detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number; service_date?: string; section?: string; kind?: string; reason?: string | null;
+    // Migration 64 (unplanned_cost): the project, the line and what it adds, in pounds.
+    project?: string; project_name?: string; line?: string; amount?: number; closed?: boolean } | null;
   created_at: string;
   seen_at: string | null;
 }
@@ -55,6 +60,12 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
     case 'signin_email_requested':
       return { tag: 'Sign-in email', tone: 'warn', link: '/admin/leaders',
         text: `${n.changed_by_name ?? 'The G-Squad Coordinator'} asked to change ${who}'s sign-in email. The Deputy Resident Pastor approves; the Resident Pastor may decline; ${who} then makes the change themselves.` };
+    case 'unplanned_cost':
+      // The link is only made from an id that looks like one, so a value that reached the
+      // table some other way never becomes a link elsewhere.
+      return { tag: 'New cost', tone: 'warn',
+        link: d.project && /^[0-9a-f-]{36}$/i.test(d.project) ? `/projects/${d.project}` : undefined,
+        text: `${d.project_name ?? 'A project'}${d.closed ? ' (closed)' : ''}: a new cost of ${gbp(d.amount ?? null)} was added${by}${d.line ? ` ("${d.line}")` : ''}. Reassess the project's budget if needed.` };
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }

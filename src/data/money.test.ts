@@ -73,3 +73,14 @@ describe('budget alerts in the attention list', () => {
     expect(items[0].text).toBe('Gala: forecast cost £250, £50 over its budget');
   });
 });
+
+describe('new-cost notices (decision 9)', () => {
+  it('names the project, the amount and the line, and links only to a real project id', async () => {
+    const { leaderNoticeText } = await import('./leaderNotices');
+    const base = { id: 'n1', kind: 'unplanned_cost', subject_name: null, changed_by_name: 'Femi', created_at: '2026-12-08T10:00:00Z', seen_at: null };
+    const t = leaderNoticeText({ ...base, detail: { project: '11111111-2222-3333-4444-555555555555', project_name: 'Gala', line: 'Extra chairs', amount: 35, closed: false } });
+    expect(t.text).toBe('Gala: a new cost of £35 was added by Femi ("Extra chairs"). Reassess the project\'s budget if needed.');
+    expect(t.link).toBe('/projects/11111111-2222-3333-4444-555555555555');
+    expect(leaderNoticeText({ ...base, detail: { project: 'javascript:alert(1)', amount: 5 } }).link).toBeUndefined();
+  });
+});

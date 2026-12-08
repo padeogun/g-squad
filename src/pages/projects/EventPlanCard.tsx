@@ -92,7 +92,7 @@ export function EventPlanCard({
                   {s.no === 5 && <BudgetDecision plan={plan} projectId={projectId} canManage={canManage} />}
                   {s.no === 5 && <MoneyPanel projectId={projectId} />}
                   {s.no === 8 && <SafeguardingPanel projectId={projectId} canManage={canManage} canApprove={canApprove && seesSafeguarding} />}
-                  <ActionPoints section={s.no} projectId={projectId} canManage={canManage} items={(actions.data ?? []).filter((a) => a.section_no === s.no)} />
+                  <ActionPoints section={s.no} projectId={projectId} canManage={canManage} status={status} items={(actions.data ?? []).filter((a) => a.section_no === s.no)} />
                 </div>
               )}
             </li>
@@ -368,7 +368,7 @@ function BudgetDecision({ plan, projectId, canManage }: { plan: EventPlan; proje
 }
 
 // ---------- Action points for one section ----------
-function ActionPoints({ section, projectId, canManage, items }: { section: number; projectId: string; canManage: boolean; items: PlanAction[] }) {
+function ActionPoints({ section, projectId, canManage, status, items }: { section: number; projectId: string; canManage: boolean; status: ProjectStatus; items: PlanAction[] }) {
   const me = useMe();
   const leaders = useLeaders();
   // Migration 43: an action point can also go to a member of this project's committee
@@ -509,6 +509,12 @@ function ActionPoints({ section, projectId, canManage, items }: { section: numbe
               { value: 'income', label: 'Income' },
             ]}
           />
+          {v.kind === 'cost' && ['approved', 'in_progress', 'done'].includes(status) && (
+            // Decision 9: the database flags it; this tells the manager before they add it.
+            <p className="type-caption app-field-wide" style={{ margin: 0 }}>
+              This project is approved: a new cost is flagged to the Resident Pastor, the Operations Lead and Finance so it can be reassessed.
+            </p>
+          )}
           {v.kind && (
             <>
               <TextField id={`act-est-${section}`} label="Estimate (£)" inputMode="decimal" value={v.estimate} onChange={(e) => setV({ ...v, estimate: e.target.value })} />

@@ -23,6 +23,7 @@ export function useAttention() {
   const isRp = hasRole(me.data, 'resident_pastor');
   const isOps = hasRole(me.data, 'operations_lead');
   const isCoordinator = hasRole(me.data, 'gsquad_coordinator');
+  const isFinance = hasRole(me.data, 'finance');
   const readsServing = hasRole(me.data, ...APPROVAL_READERS);
 
   const leaders = useLeaders();
@@ -40,10 +41,11 @@ export function useAttention() {
       return data ?? [];
     },
   });
-  // Notices for the Resident Pastor and the Operations Lead (migration 53).
+  // Notices for the Resident Pastor and the Operations Lead (migration 53), and Finance
+  // (migration 64: new costs on approved projects).
   const notices = useQuery({
     queryKey: ['leader-notices', false],
-    enabled: isRp || isOps,
+    enabled: isRp || isOps || isFinance,
     queryFn: async () => {
       const { data, error } = await supabase.from('leader_notices')
         .select('id, kind, subject_name, changed_by_name, detail, created_at, seen_at')

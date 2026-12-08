@@ -8366,6 +8366,61 @@ select test.ok(exists (select 1 from public.audit_log where table_name = 'event_
                and exists (select 1 from public.audit_log where table_name = 'project_milestones'),
                'M64: who entered or changed money on action points and milestones is in the audit log');
 
+-- Decision 9 (Paul, 8 Dec 2026): new costs on approved projects are allowed and flagged to the
+-- Resident Pastor, the Operations Lead and Finance; costs after closure are still recorded.
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'Extra chairs', 'cost', 35)$q$, test.id('m64ev')),
+                  'M64: an approved event adds a new cost');
+reset role;
+select test.login('finance'); set role authenticated;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'finance'
+                       and (n.detail->>'project')::uuid = test.id('m64ev') and (n.detail->>'amount')::numeric = 35
+                       and n.detail->>'line' = 'Extra chairs' and n.seen_at is null),
+               'M64: Finance is told of the new cost on an approved project');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and (n.detail->>'project')::uuid = test.id('m64ev')),
+               'M64: ... and so is the Resident Pastor');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.ok(not exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost'),
+               'M64: other leaders do not read these notices');
+select test.lives(format($q$insert into public.event_plan_actions (church_id, project_id, section_no, description, money_kind, estimated_gbp) values (app.current_church_id(), %L, 6, 'Draft spend', 'cost', 10)$q$, test.id('m64waive')),
+                  'M64: a cost on a project not yet approved ...');
+reset role;
+select test.ok(not exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Draft spend'),
+               'M64: ... is part of the plan and is not flagged');
+
+-- Goal project, approved: a new money milestone is allowed and flagged; a plain one is not.
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, money_kind, estimated_gbp) values (%L, 'Extra cabling', current_date + 10, 'cost', 120)$q$, test.id('m64goal')),
+                  'M64: an approved goal project adds a new cost');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on) values (%L, 'New scope', current_date + 10)$q$, test.id('m64goal')),
+                   'M64: ... but not a new milestone without money (the plan stays fixed)');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.audience = 'operations_lead'
+                       and n.detail->>'line' = 'Extra cabling'),
+               'M64: the new cost on the goal project is flagged');
+
+-- Goal project, closed: actuals and after-the-fact costs only.
+select test.login('');
+update public.projects set status = 'done' where id = test.id('m64goal');
+select test.login('ul_a'); set role authenticated;
+select test.lives(format($q$update public.project_milestones set actual_gbp = 130 where project_id = %L and title = 'Extra cabling'$q$, test.id('m64goal')),
+                  'M64: after closure the manager still records what was spent');
+select test.lives(format($q$insert into public.project_milestones (project_id, title, due_on, done_on, money_kind, actual_gbp) values (%L, 'Late invoice', current_date, current_date, 'cost', 45)$q$, test.id('m64goal')),
+                  'M64: ... and adds a cost that came up after closure');
+select test.throws(format($q$insert into public.project_milestones (project_id, title, due_on, money_kind, actual_gbp) values (%L, 'Open line', current_date, 'cost', 45)$q$, test.id('m64goal')),
+                   'M64: ... already met, so the closed project gains no open milestone');
+select test.throws(format($q$update public.project_milestones set title = 'Renamed' where project_id = %L and title = 'Late invoice'$q$, test.id('m64goal')),
+                   'M64: ... and nothing else changes');
+reset role;
+select test.ok(exists (select 1 from public.leader_notices n where n.kind = 'unplanned_cost' and n.detail->>'line' = 'Late invoice'
+                       and (n.detail->>'closed')::boolean and (n.detail->>'amount')::numeric = 45),
+               'M64: a cost after closure is flagged too');
+select test.ok(not has_function_privilege('authenticated', 'app.flag_unplanned_cost()', 'execute'),
+               'M64: the flagging function is not callable directly');
+
 -- Nothing for anyone not signed in.
 select test.ok(not has_function_privilege('anon', 'public.project_money(uuid)', 'execute')
                and not has_function_privilege('anon', 'public.budget_alerts()', 'execute')
