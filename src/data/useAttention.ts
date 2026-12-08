@@ -118,9 +118,16 @@ export function useAttention() {
         }
         await signin.decline.mutateAsync(a.id);
         return 'Declined.';
-      case 'absence':
-        await decideAbsence.mutateAsync({ id: a.id, approve: a.do === 'approve' });
+      case 'absence': {
+        // Migration 65: a decline says why (the leader sees it and is emailed it).
+        let comment: string | undefined;
+        if (a.do === 'decline') {
+          comment = window.prompt('Why is this time off declined? The leader sees this. (Up to 500 characters)')?.trim().slice(0, 500);
+          if (!comment) return null;
+        }
+        await decideAbsence.mutateAsync({ id: a.id, approve: a.do === 'approve', comment });
         return a.do === 'approve' ? 'Time off approved.' : 'Time off declined.';
+      }
     }
   }
   const markAllSeen = (items: AttentionItem[]) => {

@@ -6,12 +6,19 @@
 //     once. The database works out the route and checks every decision.
 //   * Every booking names a proxy. While approved time off runs, the proxy makes the absent
 //     leader's decisions (never their reading rights).
-//   * All leaders see all time off. No reason is recorded, only dates.
+//   * All leaders see all time off. Migration 65 (Paul, 8 Dec 2026): the leader may give a
+//     reason (at most 500 characters), seen only by them and by whoever decides it; a decline
+//     needs a comment; each change queues emails, sent by the send-absence-emails function.
 // Every call goes through the database functions; nothing here decides who may do what.
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import type { Database } from '../lib/database.types';
+// One Sunday count for the screens and the emails (migration 65).
+export { lengthWords, sundaysBetween } from '../../supabase/functions/_shared/absence.ts';
+
+// Longest reason or comment the database accepts (migration 65).
+export const NOTE_MAX = 500;
 
 export type AbsenceRow = Database['public']['Functions']['absence_list']['Returns'][number];
 
@@ -75,7 +82,7 @@ export const useAbsenceCounts = () =>
     queryFn: async () => {
       const { data, error } = await supabase.rpc('absence_counts');
       if (error) throw error;
-      return data?.[0] ?? { away_today: 0, starting_soon: 0, waiting_for_me: 0 };
+      return data?.[0] ?? { away_today: 0, starting_soon: 0, waiting_for_me: 0, taken_this_year: 0 };
     },
   });
 
@@ -104,12 +111,20 @@ export const useProxyOptions = () =>
 
 // ---- changes --------------------------------------------------------------------------
 
+// Migration 65: asks the send-absence-emails function to send what the change just queued,
+// so emails go out at once rather than at the next 5-minute run. It sends only what the
+// database queued; a failure here is harmless (the scheduled run sends it), so it is ignored.
+function sendQueuedEmails() {
+  void supabase.functions.invoke('send-absence-emails', { body: { action: 'tick' } }).catch(() => undefined);
+}
+
 function useAbsenceMutation<T>(fn: (v: T) => Promise<void>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     // Approvals change what the proxy may decide elsewhere, so refresh broadly.
     onSuccess: () => {
+      sendQueuedEmails();
       void qc.invalidateQueries({ queryKey: ['absences'] });
       void qc.invalidateQueries({ queryKey: ['projects'] });
     },
@@ -117,14 +132,25 @@ function useAbsenceMutation<T>(fn: (v: T) => Promise<void>) {
 }
 
 export const useRequestAbsence = () =>
-  useAbsenceMutation(async (v: { starts: string; ends: string; proxy: string }) => {
-    const { error } = await supabase.rpc('request_absence', { p_starts: v.starts, p_ends: v.ends, p_proxy: v.proxy });
+  useAbsenceMutation(async (v: { starts: string; ends: string; proxy: string; reason?: string }) => {
+    const { error } = await supabase.rpc('request_absence', {
+      p_starts: v.starts,
+      p_ends: v.ends,
+      p_proxy: v.proxy,
+      // Blank means no reason (the database also trims it).
+      ...(v.reason?.trim() ? { p_reason: v.reason.trim() } : {}),
+    });
     if (error) throw error;
   });
 
 export const useDecideAbsence = () =>
-  useAbsenceMutation(async (v: { id: string; approve: boolean }) => {
-    const { error } = await supabase.rpc('decide_absence', { p_id: v.id, p_approve: v.approve });
+  // A decline needs a comment (migration 65); approving may carry one.
+  useAbsenceMutation(async (v: { id: string; approve: boolean; comment?: string }) => {
+    const { error } = await supabase.rpc('decide_absence', {
+      p_id: v.id,
+      p_approve: v.approve,
+      ...(v.comment?.trim() ? { p_comment: v.comment.trim() } : {}),
+    });
     if (error) throw error;
   });
 
