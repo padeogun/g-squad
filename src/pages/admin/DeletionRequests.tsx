@@ -6,13 +6,14 @@
 // others only their own; the card shows nothing when there is nothing to see.
 // -------------------------------------------------------------------------------------
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import { byId, useLeaders } from '../../data/reference';
 import { useDeletionActions, useDeletionRequests, type DeletionRequest } from '../../data/leaderAccount';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { Card, Notice, Button, Chip, DataTable } = TEC;
+const { Card, Notice, Button, Chip } = TEC;
 
 const STATUS: Record<DeletionRequest['status'], { label: string; tone: 'warn' | 'ok' | 'neutral' | 'danger' }> = {
   pending: { label: 'Waiting for the Operations Lead', tone: 'warn' },

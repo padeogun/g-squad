@@ -10,6 +10,7 @@
 // -------------------------------------------------------------------------------------
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
 import { LoadingState } from '../../components/LoadingState';
@@ -29,7 +30,7 @@ import {
 } from '../../data/absences';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, Notice, Button, TextField, SelectField, DataTable, Chip, Segmented } = TEC;
+const { SectionHeading, Card, Notice, Button, TextField, SelectField, Chip, Segmented } = TEC;
 
 const VIEWS = ['Away now and coming up', 'Waiting for approval', 'Past 30 days'] as const;
 type View = (typeof VIEWS)[number];

@@ -215,6 +215,11 @@ export function shortDate(isoDate: string): string {
   return `${part({ weekday: 'short' })} ${part({ day: 'numeric' })} ${part({ month: 'short' })}`;
 }
 
+// "Sun 25 Oct 2026": for table columns, where longDate wrapped over several lines on a phone.
+export function mediumDate(isoDate: string): string {
+  return `${shortDate(isoDate)} ${new Date(`${isoDate}T12:00:00Z`).toLocaleDateString('en-GB', { year: 'numeric', timeZone: 'UTC' })}`;
+}
+
 // Sub-points are typed one per line; blank lines dropped, each trimmed, at most 20 (database limit).
 export function parsePoints(text: string): string[] {
   return text

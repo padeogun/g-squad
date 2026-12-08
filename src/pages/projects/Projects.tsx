@@ -8,15 +8,16 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, useUnits } from '../../data/reference';
-import { formatWhen, isoToLondon, isPastProject, PROJECT_CREATORS, STATUS_LABEL, STATUS_TONE, useMyInputs, useProjects, useProjectTypes, type Project } from '../../data/projects';
+import { formatWhenShort, isoToLondon, isPastProject, PROJECT_CREATORS, STATUS_LABEL, STATUS_TONE, useMyInputs, useProjects, useProjectTypes, type Project } from '../../data/projects';
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, Notice, DataTable, Chip, SelectField } = TEC;
+const { SectionHeading, Card, Notice, Chip, SelectField } = TEC;
 
 export function Projects() {
   const me = useMe();
@@ -74,7 +75,8 @@ export function Projects() {
             {p.type_id && <span className="type-caption"> · {typeMap.get(p.type_id)?.name}</span>}
           </span>
         ),
-        when: formatWhen(p.starts_at, p.ends_at),
+        // Short form: the long one wrapped over a dozen lines on phones (8 Dec 2026).
+        when: formatWhenShort(p.starts_at, p.ends_at),
         level: p.level === 'church' ? 'Whole church' : unitMap.get(p.unit_id ?? '')?.name ?? 'A unit',
         owner: leaderMap.get(p.owner_user_id)?.display_name ?? '–',
         status: <Chip tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Chip>,

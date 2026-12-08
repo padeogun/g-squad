@@ -281,6 +281,33 @@ export function formatWhen(startIso: string, endIso: string): string {
   return s.date === e.date ? `${day(startIso)}, ${s.time} – ${e.time}` : `${day(startIso)}, ${s.time} – ${day(endIso)}, ${e.time}`;
 }
 
+// Short forms for tables and lists (Paul, 8 Dec 2026): the long form above broke over a dozen
+// lines in a phone's When column. Built from London date parts (as longDate in sundays.ts) so
+// every browser shows the same words, with no comma after the weekday.
+//   same day:          "Sat 9 Jan 2027, 11:00–15:00"
+//   across days:       "Thu 1 Oct, 19:00 – Thu 31 Dec 2026, 21:00" (start year only if it differs)
+function shortDay(londonDate: string, withYear: boolean): string {
+  const d = new Date(`${londonDate}T12:00:00Z`);
+  const part = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+  return [part({ weekday: 'short' }), part({ day: 'numeric' }), part({ month: 'short' }), withYear ? part({ year: 'numeric' }) : null]
+    .filter(Boolean)
+    .join(' ');
+}
+export function formatWhenShort(startIso: string, endIso: string): string {
+  const s = isoToLondon(startIso);
+  const e = isoToLondon(endIso);
+  if (s.date === e.date) return `${shortDay(s.date, true)}, ${s.time}–${e.time}`;
+  const sameYear = s.date.slice(0, 4) === e.date.slice(0, 4);
+  return `${shortDay(s.date, !sameYear)}, ${s.time} – ${shortDay(e.date, true)}, ${e.time}`;
+}
+// Dates only, for the Year plan: "Thu 1 Oct – Thu 31 Dec 2026", or one day "Sat 9 Jan 2027".
+export function formatDatesShort(startIso: string, endIso: string): string {
+  const s = isoToLondon(startIso).date;
+  const e = isoToLondon(endIso).date;
+  if (s === e) return shortDay(s, true);
+  return `${shortDay(s, s.slice(0, 4) !== e.slice(0, 4))} – ${shortDay(e, true)}`;
+}
+
 // ---------- High-level Event Planning: sections and their status ----------
 export interface PlanField {
   key: keyof EventPlan;

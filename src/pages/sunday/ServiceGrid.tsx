@@ -13,6 +13,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
@@ -51,7 +52,7 @@ import { hasRole, useMe, viewedUnitIds } from '../../auth/useMe';
 import { AutoText } from '../../components/AutoText';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, DataTable, Chip } = TEC;
+const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip } = TEC;
 
 export function ServiceGrid() {
   const { gridId } = useParams();

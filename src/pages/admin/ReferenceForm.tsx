@@ -8,6 +8,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { formById, toRow, validate, type FieldDef, type FormDef, type LookupName } from '../../data/forms';
@@ -16,7 +17,7 @@ import { NotFound } from '../NotFound';
 import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip, DataTable } = TEC;
+const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip } = TEC;
 
 type Row = Record<string, unknown> & { id: string };
 type Values = Record<string, string | boolean>;
