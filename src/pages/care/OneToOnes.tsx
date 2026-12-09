@@ -186,7 +186,15 @@ function TeamQuarter({
                   </span>
                   <span className="app-oto-meta">
                     <span className="app-oto-when">{o ? `Held ${shortDate(o.held_on)}` : 'Not yet'}</span>
-                    <span>{o && <Chip tone={FEEL_TONE[o.feeling]}>{FEELINGS.find((f) => f.value === o.feeling)?.label ?? o.feeling}</Chip>}</span>
+                    <span>
+                      {/* The headings are hidden from screen readers, so each value says what it is (security review 82, O01). */}
+                      {o && (
+                        <>
+                          <span className="app-visually-hidden">Serving: </span>
+                          <Chip tone={FEEL_TONE[o.feeling]}>{FEELINGS.find((f) => f.value === o.feeling)?.label ?? o.feeling}</Chip>
+                        </>
+                      )}
+                    </span>
                     <span className="app-oto-support">
                       {o && (
                         <>

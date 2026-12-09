@@ -2648,3 +2648,26 @@ Database checks: 2,157 of 2,157 pass.
 **To tell Paul:** a Network Pastor who also has a church sign-in needs a separate network-only sign-in to make these decisions.
 
 Database checks: 2,184 of 2,184 pass.
+
+## Security review 82 — One-to-ones page redesign (UI only, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** commit 3599c28 ("quarter pulse", design option A): `src/pages/care/OneToOnes.tsx`, the new `.app-oto-*` styles in `src/design-system/app.css`, and the new colour tokens (`signal-amber`, `value-1` to `value-6`, `on-value`) in `tokens.json` / `tokens.css`. No database change. Independent review by a separate reviewer agent, compared with the page at HEAD~1.
+
+**Checked and sound:**
+- **What is fetched is unchanged.** The same hooks (`useMemberships`, `useOneToOnes`, `useValueCounts`, `usePersonNames`, `useUnits`) with the same arguments; team scope (`led`, Purpose Head's purposes, or Coordinator / Resident Pastor) is the same; RLS still decides what returns.
+- **What is shown is not wider.** Per member: name, date held, feeling, support needed, as before. The new "How serving feels" line counts feelings across the current team only (`team`, not every one-to-one row returned), from data the same viewer already sees per person. No faith or pastoral fields are read or shown; "walk with God" appears only in the fixed intro sentence, never as data.
+- **Record** shows only when `canWrite && isCurrent` (viewer leads the unit, current quarter), unchanged; the database still enforces writes.
+- **No unsafe HTML or links.** No `dangerouslySetInnerHTML`; links are router `Link`s built from ids (`o.id`, `unitId`, `person_id`) exactly as before. Inline styles come only from a computed percentage and a fixed feeling-to-token map, never from free text.
+- **R20.** Values in Action stays counted by value (`values_in_action_counts`, ordered by `sort_order`); no per-person values, ranking or comparison. Tile colours follow list position and the token notes say they rank nothing.
+- **Accessibility.** Progress bar has a text label; feeling dots are decorative beside their words; "Support needed" keeps a visually hidden label; Values tiles read count then name.
+- **No secrets.** No key or service-role value in the change. `npm run check` passes.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| O01 | Low | Member rows replaced the table; the visual column headings are `aria-hidden`, so a screen-reader user hears the feeling chip ("Finding it hard") with no "Serving" context. Support needed kept its hidden label; feeling did not. | Add `<span className="app-visually-hidden">Serving: </span>` before the feeling `Chip` (inside the `o &&` branch). | Fixed. | `OneToOnes.tsx` member row |
+| O02 | Info | Tile colours and the lime letter (`is-lime`) are by list position, while `tokens.json` names each colour after a value. If a value is switched off or reordered, colours shift and the lime tile could get a white letter. Cosmetic only. | Key the colour on `c.letter` (A, S, H, L, I, E), or reword the token notes to say "position". | Fixed: token notes now say the colours follow each value's position in the church's list (values can differ by church, so position is the stable key); the lime letter follows the same position. | `tokens.json` |
+| O03 | Info | The new feeling counts can point to one person in a very small team; the same viewer already sees each person's feeling in the list, so nothing new is revealed. | None. | Accepted | `OneToOnes.tsx` pulse band |
+
+`npm run check` passes after the fixes.
