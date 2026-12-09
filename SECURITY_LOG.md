@@ -2648,3 +2648,14 @@ Database checks: 2,157 of 2,157 pass.
 **To tell Paul:** a Network Pastor who also has a church sign-in needs a separate network-only sign-in to make these decisions.
 
 Database checks: 2,184 of 2,184 pass.
+
+## Security review 82 — Long labels in phone table cards (9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** `src/design-system/app.css` ("Responsive tables"). On phones, the label of a right-aligned figure column inherited `white-space: nowrap` from `td.num`, so long labels ("One-to-ones this quarter" on the dashboard's Units card, "Hours this month" on My unit) ran over their values. The label pseudo-element now wraps inside its own column; the value still stays on one line. Independent review by a separate reviewer agent. No High or Medium findings.
+
+- **R82-01 (info).** No security effect: only `white-space` on a pseudo-element; `attr(data-label)` is plain text from fixed, React-escaped column labels. No data path, RLS, migration or secret touched.
+- **R82-02 (info).** Nothing hidden becomes visible: `td.is-empty` keeps its visually-hidden clip (R73-01 still holds); the card title and action cells still show no label.
+- **R82-03 (info).** Accessibility improves: labels no longer cover values; the hidden header row is unchanged.
+- **R82-04 (low, done).** Checked in a browser at 412px with before/after screenshots of the Units and My unit cards (in the pull request).
+
+Database checks: 2,184 of 2,184 pass.
