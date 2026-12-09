@@ -8607,9 +8607,10 @@ reset role;
 -- Network Admin: gives and ends roles, never their own; everything is logged.
 select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok(test.visible_church_rows() = 0, 'M65: a Network Admin sees no church rows');
-select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_admin'), 'network_pastor'))
+-- (Migration 67: Network Admins give portfolio roles only, so these use one.)
+select test.ok(test.err(format('select public.grant_network_role(%L, %L, %L)', test.id('net_admin'), 'network_portfolio', 'Maturity'))
                  like 'You cannot change your own%', 'M65: a Network Admin cannot give themselves a role');
-select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('netb_pastor'), 'network_pastor'))
+select test.ok(test.err(format('select public.grant_network_role(%L, %L, %L)', test.id('netb_pastor'), 'network_portfolio', 'Maturity'))
                  like 'That person has no active network sign-in%', 'M65: ... nor give a role in another network');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_none'), 'network_portfolio'))
                  <> '', 'M65: a portfolio role must name its portfolio');
@@ -8639,7 +8640,7 @@ select test.ok(test.err('select public.rename_network(''X'')') like 'Only a Netw
 reset role;
 select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok(test.err(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and is_active))',
-                               test.id('net_admin'))) like 'You cannot change your own%',
+                               test.id('net_admin'))) ~ 'You cannot change your own|appointed by the host|changed by the host',
                'N05: a Network Admin cannot end their own role');
 select test.ok(test.err(format('select public.end_network_role(%L)',
                                (select id from public.network_role_assignments where user_id = test.id('netb_pastor'))))
@@ -8678,65 +8679,65 @@ select test.login('');
 reset role;
 select test.login('abs_dep'); set role authenticated;
 select test.lives(format($q$select public.request_absence(app.london_today() + 200, app.london_today() + 201, %L, '  Family matter  ')$q$, test.id('abs_tl')),
-                  'M66: a leader books time off with a reason');
+                  'M67: a leader books time off with a reason');
 select test.throws(format($q$select public.request_absence(app.london_today() + 205, app.london_today() + 206, %L, repeat('x', 501))$q$, test.id('abs_tl')),
-                   'M66: a reason over 500 characters is refused');
+                   'M67: a reason over 500 characters is refused');
 select test.ok((select reason = 'Family matter' from public.absence_list() where mine and starts_on = app.london_today() + 200),
-               'M66: the leader sees their own reason (trimmed)');
+               'M67: the leader sees their own reason (trimmed)');
 reset role;
 select test.login('abs_ph'); set role authenticated;
 select test.ok((select reason is null from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
-               'M66: another leader sees the time off but not the reason');
-select test.throws($q$select reason from public.absences limit 1$q$, 'M66: the reason cannot be read from the table');
-select test.throws($q$select decision_note from public.absences limit 1$q$, 'M66: nor the decision note');
-select test.lives($q$select id, starts_on, status, cancelled_at from public.absences limit 1$q$, 'M66: ... the other columns still can');
+               'M67: another leader sees the time off but not the reason');
+select test.throws($q$select reason from public.absences limit 1$q$, 'M67: the reason cannot be read from the table');
+select test.throws($q$select decision_note from public.absences limit 1$q$, 'M67: nor the decision note');
+select test.lives($q$select id, starts_on, status, cancelled_at from public.absences limit 1$q$, 'M67: ... the other columns still can');
 select test.ok(not has_table_privilege('authenticated', 'public.absence_emails', 'select')
                and not has_table_privilege('authenticated', 'public.absence_emails', 'insert')
                and not has_table_privilege('anon', 'public.absence_emails', 'select'),
-               'M66: nobody signed in reads or writes the email queue');
-select test.throws($q$select * from public.absence_email_claim(10)$q$, 'M66: a leader cannot claim the queue');
-select test.throws(format($q$select public.absence_email_finish(%L)$q$, gen_random_uuid()), 'M66: ... nor mark an email sent');
+               'M67: nobody signed in reads or writes the email queue');
+select test.throws($q$select * from public.absence_email_claim(10)$q$, 'M67: a leader cannot claim the queue');
+select test.throws(format($q$select public.absence_email_finish(%L)$q$, gen_random_uuid()), 'M67: ... nor mark an email sent');
 reset role;
 select test.ok((select count(*) = 1 from public.absence_emails e join public.absences a on a.id = e.absence_id
                 where a.starts_on = app.london_today() + 200 and e.kind = 'approval_needed' and e.recipient = test.id('abs_tl')),
-               'M66: the Team Lead who decides is emailed (and only them)');
+               'M67: the Team Lead who decides is emailed (and only them)');
 select test.login('rp'); set role authenticated;
 select test.ok((select reason is null and can_decide from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
                'R77 C01: the Resident Pastor may decide it but, off its route, does not see the reason');
 reset role;
 select test.login('abs_tl'); set role authenticated;
 select test.ok((select reason = 'Family matter' and can_decide from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
-               'M66: the leader who decides sees the reason');
+               'M67: the leader who decides sees the reason');
 select test.throws(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 200), false)$q$, test.id('abs_dep')),
-                   'M66: declining needs a comment');
+                   'M67: declining needs a comment');
 select test.throws(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 200), false, '   ')$q$, test.id('abs_dep')),
-                   'M66: ... a blank one does not count');
+                   'M67: ... a blank one does not count');
 select test.lives(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 200), false, 'Christmas services need you')$q$, test.id('abs_dep')),
-                  'M66: declined with a comment');
+                  'M67: declined with a comment');
 select test.ok((select reason is null and decision_note = 'Christmas services need you' from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
                'R77 C02: declining clears the reason; the decider sees their comment');
 reset role;
 select test.login('abs_dep'); set role authenticated;
 select test.ok((select decision_note = 'Christmas services need you' from public.absence_list() where mine and starts_on = app.london_today() + 200),
-               'M66: the leader sees why it was declined');
+               'M67: the leader sees why it was declined');
 reset role;
 select test.login('abs_ph'); set role authenticated;
 select test.ok((select decision_note is null from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
-               'M66: other leaders do not see the comment');
+               'M67: other leaders do not see the comment');
 reset role;
 select test.ok((select count(*) = 1 from public.absence_emails e join public.absences a on a.id = e.absence_id
                 where a.starts_on = app.london_today() + 200 and e.kind = 'declined' and e.recipient = test.id('abs_dep')),
-               'M66: the leader is emailed the decision');
+               'M67: the leader is emailed the decision');
 
 -- Approved with a comment: the leader and the proxy are told; cancelled while waiting: the
 -- decider is told it was withdrawn.
 select test.login('abs_dep'); set role authenticated;
 select test.lives(format($q$select public.request_absence(app.london_today() + 210, app.london_today() + 211, %L)$q$, test.id('abs_tl')),
-                  'M66: a reason is optional');
+                  'M67: a reason is optional');
 select test.lives(format($q$select public.request_absence(app.london_today() + 220, app.london_today() + 221, %L, 'Course')$q$, test.id('abs_tl')),
-                  'M66: another booking');
+                  'M67: another booking');
 select test.lives($q$select public.cancel_absence((select id from public.absences where user_id = auth.uid() and starts_on = app.london_today() + 220))$q$,
-                  'M66: withdrawn while waiting');
+                  'M67: withdrawn while waiting');
 select test.lives(format($q$select public.request_absence(app.london_today() + 230, app.london_today() + 231, %L, 'Appointment')$q$, test.id('abs_tl')),
                   'R77 C02: one more booking with a reason');
 select test.lives($q$select public.clear_absence_reason((select id from public.absences where user_id = auth.uid() and starts_on = app.london_today() + 230))$q$,
@@ -8755,15 +8756,15 @@ select test.lives($q$select public.cancel_absence((select id from public.absence
 reset role;
 select test.login('abs_tl'); set role authenticated;
 select test.lives(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 210), true, 'Enjoy it')$q$, test.id('abs_dep')),
-                  'M66: approved with a comment');
+                  'M67: approved with a comment');
 reset role;
 select test.ok((select array_agg(e.kind || ':' || case e.recipient when test.id('abs_dep') then 'leader' when test.id('abs_tl') then 'tl' else 'other' end order by e.kind)
                   = array['approval_needed:tl', 'approved:leader', 'proxy_start:tl']
                 from public.absence_emails e join public.absences a on a.id = e.absence_id where a.starts_on = app.london_today() + 210),
-               'M66: approval emails the leader and the proxy');
+               'M67: approval emails the leader and the proxy');
 select test.ok((select array_agg(e.kind order by e.kind) = array['approval_needed', 'withdrawn']
                 from public.absence_emails e join public.absences a on a.id = e.absence_id where a.starts_on = app.london_today() + 220),
-               'M66: a withdrawn request tells the decider');
+               'M67: a withdrawn request tells the decider');
 
 -- The server's side: claim closes what no longer applies, gives what to send (never the
 -- reason), and records the outcome.
@@ -8771,41 +8772,41 @@ select test.login('');
 create temp table m65_claim as select * from public.absence_email_claim(100);
 select test.ok((select bool_and(e.outcome = 'No longer needed') from public.absence_emails e join public.absences a on a.id = e.absence_id
                 where e.kind = 'approval_needed' and a.starts_on in (app.london_today() + 200, app.london_today() + 220)),
-               'M66: emails for requests already decided or withdrawn are closed unsent');
+               'M67: emails for requests already decided or withdrawn are closed unsent');
 select test.ok((select bool_and(e.outcome = 'No longer needed') from public.absence_emails e join public.absences a on a.id = e.absence_id
                 where e.kind = 'withdrawn' and a.starts_on = app.london_today() + 220),
                'R77 C03: no "withdrawn" email to a decider never told of the request');
 select test.ok(not exists (select 1 from m65_claim where kind = 'withdrawn'), 'R77 C03: ... so none is handed out');
-select test.ok((select count(*) > 0 and bool_and(to_email like '%@%') from m65_claim), 'M66: the server gets the addresses to send to');
+select test.ok((select count(*) > 0 and bool_and(to_email like '%@%') from m65_claim), 'M67: the server gets the addresses to send to');
 select test.ok((select decision_note = 'Christmas services need you' from m65_claim where kind = 'declined' and starts_on = app.london_today() + 200),
-               'M66: the decline email carries the comment');
+               'M67: the decline email carries the comment');
 select test.ok((select bool_and(decision_note is null) from m65_claim where kind not in ('approved', 'declined')),
-               'M66: ... no other email does');
+               'M67: ... no other email does');
 select test.ok(not exists (select 1 from information_schema.routines r join information_schema.parameters p on p.specific_name = r.specific_name
                            where r.routine_schema = 'public' and r.routine_name = 'absence_email_claim' and p.parameter_name = 'reason'),
-               'M66: the email queue never hands out the reason');
-select test.lives(format($q$select public.absence_email_finish(%L)$q$, (select id from m65_claim limit 1)), 'M66: the server marks an email sent');
+               'M67: the email queue never hands out the reason');
+select test.lives(format($q$select public.absence_email_finish(%L)$q$, (select id from m65_claim limit 1)), 'M67: the server marks an email sent');
 select test.ok((select sent_at is not null and outcome is null from public.absence_emails where id = (select id from m65_claim limit 1)),
-               'M66: ... recorded');
+               'M67: ... recorded');
 select test.ok(not exists (select 1 from public.absence_email_claim(100) c where c.id = (select id from m65_claim limit 1)),
-               'M66: ... and never claimed again');
+               'M67: ... and never claimed again');
 drop table m65_claim;
 
 -- Leaders off this year, and the reason is cleared once the time off has ended.
 update public.absences set starts_on = app.london_today(), ends_on = app.london_today(), reason = 'Rest'
  where user_id = test.id('abs_dep') and starts_on = app.london_today() + 210;
 select test.login('abs_ph'); set role authenticated;
-select test.ok((select taken_this_year >= 1 from public.absence_counts()), 'M66: the Dashboard counts leaders who have taken time off this year');
+select test.ok((select taken_this_year >= 1 from public.absence_counts()), 'M67: the Dashboard counts leaders who have taken time off this year');
 reset role; select test.login('');
 update public.absences set starts_on = app.london_today() - 3, ends_on = app.london_today() - 1
  where user_id = test.id('abs_dep') and reason = 'Rest';
 select app.absence_retention();
 select test.ok(not exists (select 1 from public.absences where user_id = test.id('abs_dep') and reason is not null and ends_on < app.london_today()),
-               'M66: the reason is cleared once the time off has ended');
+               'M67: the reason is cleared once the time off has ended');
 select test.ok(not has_function_privilege('authenticated', 'app.absence_deciders(uuid)', 'execute')
                and not has_function_privilege('authenticated', 'app.queue_absence_email(uuid, text, uuid)', 'execute')
                and not has_function_privilege('anon', 'public.request_absence(date, date, uuid, text)', 'execute'),
-               'M66: the helper functions are not callable directly');
+               'M67: the helper functions are not callable directly');
 -- C03: at most 10 bookings a day per leader.
 select test.login('abs_dep'); set role authenticated;
 do $$ begin
@@ -8823,6 +8824,246 @@ reset role;
 select test.ok(exists (select 1 from information_schema.table_constraints where table_name = 'absence_emails' and constraint_type = 'FOREIGN KEY'
                        and constraint_name like '%church_id_absence_id%'),
                'R77 C05: the queue''s links are two-part (church, row)');
+
+-- ---------- Migration 67: adding a church and its first Resident Pastor -------------------
+-- Uses the network fixture from migration 65's checks (net_admin, net_pastor in network A).
+do $$
+declare v uuid;
+begin
+  -- A second Network Admin in network A, to check "someone else decides".
+  v := gen_random_uuid();
+  insert into auth.users (id, email) values (v, 'net_admin2@example.org');
+  insert into test.ids values ('net_admin2', v);
+  perform app.add_network_user(v, test.id('netA'), 'Net Admin2');
+  insert into public.network_role_assignments (network_id, user_id, role) values (test.id('netA'), v, 'network_admin');
+  update auth.users set email = 'net_admin@example.org' where id = test.id('net_admin');
+end $$;
+
+select test.ok(not has_function_privilege('authenticated', 'public.server_complete_first_pastor(uuid, uuid, uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'public.server_user_id_by_email(text)', 'execute')
+               and not has_function_privilege('authenticated', 'public.server_create_church(uuid, text, text)', 'execute')
+               and not has_function_privilege('authenticated', 'public.server_add_network_user(uuid, uuid, text)', 'execute')
+               and not has_function_privilege('authenticated', 'app.add_starter_lists(uuid)', 'execute'),
+               'M67: the server-only functions are closed to signed-in users');
+select test.ok(not has_function_privilege('anon', 'public.can_add_church()', 'execute'),
+               'M67: anon cannot ask to add a church');
+
+-- A Network Pastor cannot add a church; a Network Admin may (two-step sign-in), and the
+-- server then adds it to their own network.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err('select public.can_add_church()') like 'Only a Network Admin%',
+               'M67: a Network Pastor cannot add a church');
+reset role;
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+select test.ok(test.err('select public.can_add_church()') like 'Only a Network Admin%',
+               'M67: adding a church needs two-step sign-in');
+reset role;
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(public.can_add_church() = test.id('netA'), 'M67: a Network Admin may add a church to their own network');
+reset role;
+select set_config('request.jwt.claim.aal', '', false); select test.login('');
+-- As the server (the Edge Function), naming the actor.
+select test.ok(test.err(format('select public.server_create_church(%L, %L, %L)', test.id('net_pastor'), 'X', 'tec-x'))
+                 like 'Only a Network Admin%', 'M67: the server refuses an actor who is not a Network Admin');
+select test.ok(test.err(format('select public.server_create_church(%L, %L, %L)', test.id('net_admin'), 'X', 'Bad Slug!'))
+                 like 'The short name can use only%', 'M67: short names are checked');
+select test.lives(format('select public.server_create_church(%L, %L, %L)', test.id('net_admin'), 'TEC Leeds', 'tec-leeds'),
+                  'M67: a Network Admin adds a church');
+select test.ok(test.err(format('select public.server_create_church(%L, %L, %L)', test.id('net_admin'), 'Another', 'tec-leeds'))
+                 like 'That short name is already in use%', 'M67: short names are unique');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) from public.churches where slug = 'tec-leeds') = 1,
+               'M67: the Network Admin sees the new church in their network');
+select test.ok(test.visible_church_rows() = 0, 'M67: ... but still no row of its church tables');
+reset role;
+select set_config('request.jwt.claim.aal', '', false); select test.login('');
+insert into test.ids select 'leeds', id from public.churches where slug = 'tec-leeds';
+select test.ok((select network_id from public.churches where id = test.id('leeds')) = test.id('netA'),
+               'M67: the new church joins the Network Admin''s own network');
+select test.ok((select count(*) from public.teci_stages where church_id = test.id('leeds')) = 5
+               and (select count(*) from public.core_values where church_id = test.id('leeds')) = 6
+               and (select count(*) from public.pathway_stages where church_id = test.id('leeds')) = 5
+               and (select count(*) from public.project_types where church_id = test.id('leeds') and name = 'Bible study' and maturity_habit) = 1
+               and exists (select 1 from public.church_settings where church_id = test.id('leeds'))
+               and exists (select 1 from public.units where church_id = test.id('leeds') and is_leadership),
+               'M67: the new church gets its settings, starting lists and Leadership team');
+select test.ok((select count(*) from public.network_audit_log where action = 'create_church' and record_id = test.id('leeds')) = 1,
+               'M67: adding a church is in the network log');
+
+-- First Resident Pastor: asked by one Network Admin, decided by someone else.
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('leeds'), 'Self', 'Me', 'NET_ADMIN@example.org'))
+                 like 'You cannot ask for yourself%', 'M67: a Network Admin cannot ask for themselves');
+select test.ok(test.err(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('churchB'), 'A', 'B', 'x@example.org'))
+                 like 'That church is not in your network%', 'M67: ... nor for a church outside their network');
+select test.ok(test.err(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('churchA'), 'A', 'B', 'x@example.org'))
+                 like 'This church already has a Resident Pastor%', 'M67: ... nor for a church that has a Resident Pastor');
+select test.lives(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('leeds'), 'Grace', 'Okafor', 'grace@example.org'),
+                  'M67: a Network Admin asks for a first Resident Pastor');
+select test.ok(test.err(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('leeds'), 'Other', 'One', 'other@example.org'))
+                 like 'This church already has a request waiting%', 'M67: one open request per church');
+reset role;
+insert into test.ids select 'fp_req', id from public.first_pastor_requests where church_id = test.id('leeds');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.decide_first_pastor(%L, true)', test.id('fp_req')))
+                 like 'Someone other than the person who asked%', 'M67: the person who asked cannot approve');
+select test.ok((select count(*) from public.first_pastor_to_send(test.id('fp_req'))) = 0,
+               'M67: nothing can be sent before approval');
+reset role;
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) from public.first_pastor_requests) = 0, 'M67: portfolio leaders do not see requests');
+reset role;
+select test.login('netb_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.decide_first_pastor(%L, true)', test.id('fp_req'))) like 'No such request%',
+               'M67: another network''s pastor cannot decide');
+reset role;
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) from public.first_pastor_requests) = 1, 'M67: the Network Pastor sees the request');
+select test.lives(format('select public.decide_first_pastor(%L, true)', test.id('fp_req')),
+                  'M67: the Network Pastor approves it');
+select test.ok(test.err(format('select public.first_pastor_to_send(%L)', test.id('fp_req'))) like 'Only a Network Admin%',
+               'M67: only a Network Admin sends the invitation');
+reset role;
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select email from public.first_pastor_to_send(test.id('fp_req'))) = 'grace@example.org',
+               'M67: once approved, the Network Admin may send it');
+reset role;
+select set_config('request.jwt.claim.aal', '', false);
+select test.login('');
+
+-- Completion (as the server, after the invitation): the email must match.
+do $$
+declare v uuid := gen_random_uuid(); w uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (v, 'grace@example.org'), (w, 'someone@example.org');
+  insert into test.ids values ('grace', v), ('someone', w);
+end $$;
+select test.ok(test.err(format('select public.server_complete_first_pastor(%L, %L, %L)', test.id('net_admin'), test.id('fp_req'), test.id('someone')))
+                 like 'The sign-in does not match%', 'M67: completion needs the approved email''s sign-in');
+select test.ok(test.err(format('select public.server_complete_first_pastor(%L, %L, %L)', test.id('netb_pastor'), test.id('fp_req'), test.id('grace')))
+                 like 'Only a Network Admin of that network%', 'M67: only a Network Admin of that network completes it');
+select test.lives(format('select public.server_complete_first_pastor(%L, %L, %L)', test.id('net_admin'), test.id('fp_req'), test.id('grace')),
+                  'M67: the server completes an approved request');
+select test.ok(app.church_has_pastor(test.id('leeds'))
+               and (select church_id from public.app_users where id = test.id('grace')) = test.id('leeds')
+               and (select person_id is not null from public.app_users where id = test.id('grace')),
+               'M67: the new church has its Resident Pastor, with a member record');
+select test.ok(test.err(format('select public.server_complete_first_pastor(%L, %L, %L)', test.id('net_admin'), test.id('fp_req'), test.id('grace')))
+                 like 'This request is not approved%', 'M67: a request completes once');
+select test.ok((select count(*) from public.network_audit_log
+                where action in ('request_first_pastor','approve_first_pastor','complete_first_pastor')) = 3,
+               'M67: each step is in the network log');
+
+-- The new Resident Pastor sees their own church only.
+select test.login('grace'); set role authenticated;
+select test.ok((select count(*) from public.churches) = 1 and app.current_church_id() = test.id('leeds')
+               and (select count(*) from public.people where church_id = test.id('churchA')) = 0,
+               'M67: the new Resident Pastor sees only their own church');
+reset role;
+select test.login('');
+
+-- Network leader sign-ins through the server.
+select test.ok(test.err(format('select public.server_add_network_user(%L, %L, %L)', test.id('net_pastor'), test.id('someone'), 'S'))
+                 like 'Only a Network Admin%', 'M67: only a Network Admin adds network sign-ins');
+select test.ok(test.err(format('select public.server_add_network_user(%L, %L, %L)', test.id('net_admin'), test.id('net_admin'), 'S'))
+                 like 'You cannot invite yourself%', 'M67: a Network Admin cannot invite themselves');
+select test.lives(format('select public.server_add_network_user(%L, %L, %L)', test.id('net_admin'), test.id('someone'), 'Someone'),
+                  'M67: a Network Admin adds a network sign-in');
+select test.ok((select network_id from public.network_users where id = test.id('someone')) = test.id('netA')
+               and exists (select 1 from public.network_audit_log where action = 'invite_network_user'
+                           and record_id = test.id('someone') and actor_id = test.id('net_admin')),
+               'M67: ... in their own network, logged with who did it');
+select test.ok(public.server_user_id_by_email('GRACE@example.org') = test.id('grace'),
+               'M67: the server finds an existing sign-in by email');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(public.can_invite_network_leader() = test.id('netA'), 'M67: a Network Admin may invite network leaders');
+reset role;
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err('select public.can_invite_network_leader()') like 'Only a Network Admin%',
+               'M67: a Network Pastor may not');
+reset role;
+select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+-- ---------- Migration 67 security review 78 (P01-P07) ---------------------------------------
+select test.ok(not has_function_privilege('anon', 'public.request_first_pastor(uuid, text, text, text)', 'execute')
+               and not has_function_privilege('anon', 'public.decide_first_pastor(uuid, boolean)', 'execute')
+               and not has_function_privilege('anon', 'public.withdraw_first_pastor(uuid)', 'execute')
+               and not has_function_privilege('anon', 'public.first_pastor_to_send(uuid)', 'execute')
+               and not has_function_privilege('anon', 'public.can_invite_network_leader()', 'execute')
+               and not has_function_privilege('authenticated', 'app.church_has_pastor(uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.network_audit_as(uuid, uuid, text, text, uuid, jsonb)', 'execute')
+               and not has_function_privilege('authenticated', 'app.admin_network_of(uuid)', 'execute')
+               and not has_table_privilege('authenticated', 'public.first_pastor_requests', 'insert')
+               and not has_table_privilege('authenticated', 'public.first_pastor_requests', 'update')
+               and not has_table_privilege('authenticated', 'public.first_pastor_requests', 'delete')
+               and not has_table_privilege('anon', 'public.first_pastor_requests', 'select'),
+               'M66 P07: request functions closed to anon; helpers and direct table writes closed to signed-in users');
+-- P06: a church name is one line.
+select test.ok(test.err(format('select public.server_create_church(%L, %L, %L)', test.id('net_admin'), E'TEC\nClick here', 'tec-nl'))
+                 like 'Give the church a name on one line%', 'M66 P06: a church name with a line break is refused');
+select test.lives(format('select public.server_create_church(%L, %L, %L)', test.id('net_admin'), 'TEC York', 'tec-york'),
+                  'M66 P06: a second new church for the checks below');
+insert into test.ids select 'york', id from public.churches where slug = 'tec-york';
+-- P02: the nominee cannot approve their own appointment.
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.lives(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('york'), 'Net', 'Two', ' Net_Admin2@Example.org '),
+                  'M66 P02: a Network Admin names another network leader (email trimmed and lower-cased)');
+reset role;
+insert into test.ids select 'fp_york1', id from public.first_pastor_requests where church_id = test.id('york') and status = 'waiting';
+select test.login('net_admin2'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.decide_first_pastor(%L, true)', test.id('fp_york1')))
+                 like 'You cannot approve your own appointment%', 'M66 P02: the nominee cannot approve their own appointment');
+reset role;
+-- Withdrawn requests can never be completed.
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.lives(format('select public.withdraw_first_pastor(%L)', test.id('fp_york1')), 'M67: a request is withdrawn');
+reset role;
+select set_config('request.jwt.claim.aal', '', false); select test.login('');
+do $$
+declare v uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (v, 'net_admin2+fp@example.org');
+  insert into test.ids values ('fp_alias', v);
+end $$;
+select test.ok(test.err(format('select public.server_complete_first_pastor(%L, %L, %L)', test.id('net_admin'), test.id('fp_york1'), test.id('net_admin2')))
+                 like 'This request is not approved%', 'M67: a withdrawn request cannot be completed');
+-- P01: an approver whose role the requester granted is flagged in the network log.
+update public.network_role_assignments set granted_by = test.id('net_admin')
+ where user_id = test.id('net_admin2') and role = 'network_admin';
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.lives(format('select public.request_first_pastor(%L, %L, %L, %L)', test.id('york'), 'Alias', 'Person', 'net_admin2+fp@example.org'),
+                  'M66 P01: a second request for the church');
+reset role;
+insert into test.ids select 'fp_york2', id from public.first_pastor_requests where church_id = test.id('york') and status = 'waiting';
+select test.login('net_admin2'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.lives(format('select public.decide_first_pastor(%L, true)', test.id('fp_york2')), 'M66 P01: approved by a leader the requester appointed');
+reset role;
+select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok((select (detail ->> 'approver_appointed_by_requester')::boolean from public.network_audit_log
+                where action = 'approve_first_pastor' and record_id = test.id('fp_york2')) is true
+               and (select (detail ->> 'approver_appointed_by_requester')::boolean from public.network_audit_log
+                    where action = 'approve_first_pastor' and record_id = test.id('fp_req')) is false,
+               'M66 P01: the log says when the approver was appointed by the requester');
+-- P05: a sign-in of another network never becomes this church's Resident Pastor.
+insert into public.network_users (id, network_id, display_name)
+  select test.id('fp_alias'), network_id, 'Other network' from public.network_users where id = test.id('netb_pastor');
+select test.ok(test.err(format('select public.server_complete_first_pastor(%L, %L, %L)', test.id('net_admin'), test.id('fp_york2'), test.id('fp_alias')))
+                 like 'That sign-in belongs to another network%', 'M66 P05: another network''s sign-in cannot complete a request');
+select test.ok(not app.church_has_pastor(test.id('york')), 'M66 P05: ... and the church still has no Resident Pastor');
+
+-- ---------- Security review 78 P01: senior network roles are appointed by the host -------
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('someone'), 'network_pastor'))
+                 like '%appointed by the host%', 'P01: a Network Admin cannot appoint a Network Pastor');
+select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('someone'), 'network_admin'))
+                 like '%appointed by the host%', 'P01: ... nor another Network Admin');
+select test.ok(test.err(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and role = %L and is_active))',
+                               test.id('net_pastor'), 'network_pastor')) like '%changed by the host%',
+               'P01: a Network Admin cannot remove the Network Pastor''s role');
+select test.ok(test.err(format('select public.deactivate_network_user(%L)', test.id('net_pastor'))) like '%switched off by the host%',
+               'P01: ... nor switch off the Network Pastor''s sign-in');
+reset role;
+select set_config('request.jwt.claim.aal', '', false); select test.login('');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

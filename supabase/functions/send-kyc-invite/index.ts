@@ -72,6 +72,7 @@ async function sendEmail(
   name: string,
   projectName: string,
   projectStartsAt: string | null,
+  churchName: string,
 ): Promise<string | null> {
   const C = { blue: '#1B4F93', lime: '#BFD000', ink: '#0E1E3A', muted: '#4A5B73', line: '#D9E3EF', page: '#F3F6FA' };
   const FONT = "Inter,'Segoe UI',Helvetica,Arial,sans-serif";
@@ -85,7 +86,7 @@ async function sendEmail(
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${C.page};"><tr><td align="center" style="padding:24px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${C.line};border-radius:16px;overflow:hidden;">
 <tr><td style="padding:28px 32px;background:${C.blue};">
-  <p style="margin:0;font:700 12px ${HEAD};letter-spacing:.18em;color:${C.lime};">THE ELEVATION CHURCH MANCHESTER</p>
+  <p style="margin:0;font:700 12px ${HEAD};letter-spacing:.18em;color:${C.lime};">${esc(churchName.toUpperCase())}</p>
   <p style="margin:6px 0 0 0;font:600 13px ${FONT};color:#DCE7F5;">Know Your Church</p>
 </td></tr>
 <tr><td style="padding:28px 32px;">
@@ -93,7 +94,7 @@ async function sendEmail(
   <p style="margin:0 0 14px 0;font:400 15px/1.6 ${FONT};color:${C.ink};">You are invited to <strong>${esc(projectName)}</strong>${when ? ` on <strong>${esc(when)}</strong>` : ''}.</p>
   <p style="margin:0 0 14px 0;font:400 15px/1.6 ${FONT};color:${C.ink};">Know Your Church is a session for people who are new to or exploring the G-Squad family, where you will find out more about who we are and how we serve together.</p>
   <p style="margin:0 0 24px 0;font:400 15px/1.6 ${FONT};color:${C.ink};">We look forward to seeing you there. If you have any questions, please reply to this email.</p>
-  <p style="margin:0;font:400 14px/1.6 ${FONT};color:${C.muted};">With love,<br>The TEC Manchester G-Squad team</p>
+  <p style="margin:0;font:400 14px/1.6 ${FONT};color:${C.muted};">With love,<br>The G-Squad team at ${esc(churchName)}</p>
 </td></tr>
 </table></td></tr></table></body></html>`;
 
@@ -107,7 +108,7 @@ async function sendEmail(
     'We look forward to seeing you there. If you have any questions, please reply to this email.',
     '',
     'With love,',
-    'The TEC Manchester G-Squad team',
+    `The G-Squad team at ${churchName}`,
   ].join('\n');
 
   let res: Response;
@@ -218,6 +219,9 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   const projectName    = (project as { name?: string } | null)?.name ?? 'Know Your Church';
+  // The invitation's own church, so each church in the network sends in its own name.
+  const { data: church } = await admin.from('churches').select('name').eq('id', inv.church_id).maybeSingle();
+  const churchName = (church as { name?: string } | null)?.name ?? 'The Elevation Church Manchester';
   const projectStartsAt: string | null = (project as { starts_at?: string } | null)?.starts_at ?? null;
   // Only the channels the claim allowed; channels held back in test mode are not attempted.
   const channels: string[] = Array.isArray(claim.channels) ? claim.channels : [];
@@ -230,7 +234,7 @@ Deno.serve(async (req) => {
       ? 'Email service is not configured on this server'
       : !inv.invitee_email
       ? 'No email address on this invitation'
-      : await sendEmail(inv.invitee_email, inv.invitee_name, projectName, projectStartsAt);
+      : await sendEmail(inv.invitee_email, inv.invitee_name, projectName, projectStartsAt, churchName);
     if (err) errors.push(`email: ${err}`); else sentNow.push('email');
   }
 
@@ -238,7 +242,7 @@ Deno.serve(async (req) => {
     const err = !inv.invitee_phone
       ? 'No phone number on this invitation'
       : await sendWhatsApp(WHATSAPP, inv.invitee_phone,
-                           { name: inv.invitee_name, session: projectName, date: dateLabel(projectStartsAt) });
+                           { name: inv.invitee_name, session: projectName, date: dateLabel(projectStartsAt), church: churchName });
     if (err) errors.push(`whatsapp: ${err}`); else sentNow.push('whatsapp');
   }
   for (const h of held) errors.push(`${h}: held back (test mode)`);

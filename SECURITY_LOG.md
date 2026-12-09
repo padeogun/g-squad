@@ -2570,3 +2570,24 @@ Checked and fine:
 Function secrets: `ABSENCE_FROM` (optional; falls back to `ACCOUNT_FROM`, then `NEWSLETTER_FROM`). No new key in the browser.
 
 Database checks: 2,081 of 2,081 pass (after merging main). Unit tests: 397 of 397 pass.
+
+## Security review 78 — Adding a church and its first Resident Pastor (migration 67, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** migration 67 (`20261209140000_network_church_setup.sql`), slice 2 of the network platform: `app.add_starter_lists`, `can_add_church` / `server_create_church`, `first_pastor_requests` with `request_first_pastor`, `decide_first_pastor`, `withdraw_first_pastor`, `first_pastor_to_send`, `server_complete_first_pastor`, `can_invite_network_leader` / `server_add_network_user` / `server_user_id_by_email`, and stricter `grant_network_role`, `end_network_role`, `deactivate_network_user`; the new `network-admin` Edge Function; each church's own name in the Greatness Brief and KYC email and WhatsApp texts.
+
+**Checked and found sound:** the actor named to the `server_*` functions comes from the verified token and is checked again in the database; every Edge Function action is checked AS THE CALLER (role, two-step sign-in, own network) before the server key is used; server-only functions are executable by service_role alone; CORS, origin and body limits as invite-leader; no email addresses in logs; a request completes once and never after withdrawal; the new pastor's member record and role pass the existing guards; the church name comes from the database, never the caller, and is escaped in email.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| P01 | High | One Network Admin could invite a second address of their own as Network Pastor or Admin and approve their own first-Resident-Pastor request with it, gaining a church's faith and pastoral data. | Make the approver genuinely separate. | Fixed: Network Admin and Network Pastor roles are appointed, ended and switched off by the host only (TEC Manchester, on the server); Network Admins give portfolio roles only; approvals are also logged with whether the approver was appointed by the requester. 4 checks, 1 unit test. | migration 67, `network-admin` |
+| P02 | Medium | The person named as pastor could approve their own appointment. | Refuse when the approver's email matches. | Fixed. 1 check. | migration 67 |
+| P03 | Medium | A church whose Resident Pastor left or was switched off can get a new "first" pastor through the network, including one with real member data. | Owner decision. | Accepted for now: this is the recovery route when a church loses its only Resident Pastor; it always needs a second, host-appointed approver and is logged. To be confirmed with Paul. | migration 67 |
+| P04 | Medium | If giving the network role failed, a newly invited sign-in stayed with network access but no role. | Delete the sign-in this request created. | Fixed. | `network-admin/index.ts` |
+| P05 | Low | `server_complete_first_pastor` did not refuse a sign-in from another network. | Refuse it. | Fixed. 1 check. | migration 67 |
+| P06 | Low | Church names could hold line breaks or control characters, sent in WhatsApp and email. | Refuse them. | Fixed. 1 check. | migration 67 |
+| P07 | Low | Some revokes were untested. | Add checks. | Fixed. | tests |
+| P08 | Low | `invite_leader` shows a Network Admin whether an address already has a sign-in, and adds network access to an existing login without emailing it. | Notify the login. | Accepted: Network Admins only (two-step sign-in); needed so church leaders keep one login. Notification to follow with the network screens. | `network-admin/index.ts` |
+| P09 | Low | An approved request has no expiry. | Add one. | Accepted for now; can be withdrawn. | migration 67 |
+| P10 | Info | The "not yourself" check can be avoided with a mail alias. | — | Accepted: the separate, host-appointed approver is the real control (P01). | migration 67 |
+
+**Checks:** `npm run db:test`: 2138 of 2138 (after merging migration 66 from main; this migration numbered 67). `npm run check` passes (unit tests include the new request checks and church names in WhatsApp text).

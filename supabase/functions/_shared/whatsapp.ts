@@ -75,12 +75,14 @@ export interface KycMessage {
   name: string;
   session: string;
   date: string; // e.g. "Saturday 14 June 2026", may be ''
+  church?: string; // the church's own name (network platform: each church sends as itself)
 }
 
 // The plain text used when no approved template is set.
 export function plainText(m: KycMessage): string {
   const when = m.date ? ` on ${m.date}` : '';
-  return `Hi ${m.name}, you're invited to ${m.session}${when}: Know Your Church at TEC Manchester. We look forward to seeing you!`;
+  // Each church in the network sends in its own name; TEC Manchester's short name otherwise.
+  return `Hi ${m.name}, you're invited to ${m.session}${when}: Know Your Church at ${m.church || 'TEC Manchester'}. We look forward to seeing you!`;
 }
 
 // The Twilio Messages API request (form-encoded, Basic auth).
