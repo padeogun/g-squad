@@ -7,7 +7,7 @@
 //   * cancel their own time off.
 // The database decides every step (routes, who decides, acting as proxy); this screen only
 // shows what it allows.
-// Migration 65 (Paul, 8 Dec 2026): an optional reason (at most 500 characters), shown only to
+// Migration 66 (Paul, 8 Dec 2026): an optional reason (at most 500 characters), shown only to
 // the leader and to whoever decides it, and cleared once the time off ends (it could be health
 // information); a decline needs a comment, which the leader sees; the number of days and
 // Sundays is shown beside each period; each change is emailed (see data/absences.ts).
@@ -50,7 +50,7 @@ export function Absences() {
   const cancel = useCancelAbsence();
   const revoke = useRevokeAbsence();
   const [view, setView] = useState<View>(VIEWS[0]);
-  // Migration 65: the request being declined (its comment is asked for below the table).
+  // Migration 66: the request being declined (its comment is asked for below the table).
   const [declining, setDeclining] = useState<string | null>(null);
   const [comment, setComment] = useState('');
   const decliningRow = (list.data ?? []).find((a) => a.id === declining && a.can_decide) ?? null;
@@ -102,7 +102,7 @@ export function Absences() {
               who: <Who a={a} />,
               when: <Period a={a} />,
               proxy: a.proxy_name ?? 'No proxy',
-              // Seen only by the leader and whoever decides it (migration 65).
+              // Seen only by the leader and whoever decides it (migration 66).
               reason: a.reason ? <span className="app-prewrap">{a.reason}</span> : <span className="type-caption">None given</span>,
               act: (
                 <div className="app-inline-row">
@@ -117,7 +117,7 @@ export function Absences() {
             }))}
           />
           {bWait.foot}
-          {/* Migration 65: a decline says why; the leader sees it and is emailed it. */}
+          {/* Migration 66: a decline says why; the leader sees it and is emailed it. */}
           {decliningRow && (
             <form
               className="app-form"
@@ -230,7 +230,7 @@ function Who({ a }: { a: AbsenceRow }) {
   );
 }
 
-// The period, with its length and Sundays underneath (Sunday cover matters most; migration 65).
+// The period, with its length and Sundays underneath (Sunday cover matters most; migration 66).
 function Period({ a }: { a: AbsenceRow }) {
   return (
     <div>
@@ -247,7 +247,7 @@ function Notes({ a }: { a: AbsenceRow }) {
   return (
     <div>
       {a.reason && <span className="app-prewrap" style={{ display: 'block' }}>Reason: {a.reason}</span>}
-      {/* Review 76 (C02): the leader can take their reason back at any time. */}
+      {/* Review 77 (C02): the leader can take their reason back at any time. */}
       {a.reason && a.mine && (
         <Button size="sm" variant="quiet" disabled={clear.isPending} onClick={() => clear.mutate(a.id)}>
           Remove reason
@@ -309,7 +309,7 @@ function BookTimeOff({ today }: { today: string }) {
             ]}
           />
         </div>
-        {/* Migration 65: the length and Sundays, as soon as both days are chosen. */}
+        {/* Migration 66: the length and Sundays, as soon as both days are chosen. */}
         {starts && ends && ends >= starts && (
           <p className="type-caption" style={{ margin: 0 }}>{lengthWords(starts, ends)}</p>
         )}

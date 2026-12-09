@@ -1,5 +1,5 @@
 // Tests for the time off emails and the Sunday count (supabase/functions/_shared/absence.ts),
-// used by the send-absence-emails Edge Function and by the Time off page (migration 65).
+// used by the send-absence-emails Edge Function and by the Time off page (migration 66).
 import { describe, expect, it } from 'vitest';
 import {
   daysBetween,

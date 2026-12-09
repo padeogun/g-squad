@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Migration 65: Time off reasons, decline comments, emails and the leaders-off count
+-- Migration 66: Time off reasons, decline comments, emails and the leaders-off count
 -- (Paul, 8 Dec 2026).
 --
 -- Why: Paul compared the app's Time off with a "Leadership Absence Manager" specification and
@@ -10,7 +10,7 @@
 --          when the route has nobody; the Operations Lead for the Resident Pastor's share while
 --          the Resident Pastor is away) and the leader who decided it see it. Never a proxy as
 --          such (a Team Lead covering their own Deputy sees it as their decider), never the rest
---          of the leadership, never in an email (SECURITY REVIEW 76, C01);
+--          of the leadership, never in an email (SECURITY REVIEW 77, C01);
 --        * the column is not readable through the table at all (column grants); the screens
 --          read it through absence_list(), which applies the rule above;
 --        * it is cleared when the request is declined or cancelled, the night after the time off
@@ -30,7 +30,7 @@
 --   Covers are the existing proxies (Paul, 8 Dec 2026), so nothing changes there.
 --
 -- Access lives here (CLAUDE.md): absence_emails has row-level security and no grants to
--- signed-in users; checks are in supabase/tests/10_access_and_rules.sql (section M65).
+-- signed-in users; checks are in supabase/tests/10_access_and_rules.sql (section M66).
 -- =====================================================================================
 
 -- ---------------------------------------------------------------- 1. new columns
@@ -137,7 +137,7 @@ revoke all on function app.queue_absence_email(uuid, text, uuid) from public, an
 
 -- ---------------------------------------------------------------- 3. booking with a reason
 -- request_absence, re-created whole from migration 60. Changes: the optional reason, and the
--- emails (marked "Migration 65").
+-- emails (marked "Migration 66").
 drop function public.request_absence(date, date, uuid);
 create function public.request_absence(p_starts date, p_ends date, p_proxy uuid, p_reason text default null)
 returns uuid
@@ -146,7 +146,7 @@ as $$
 declare
   v_church uuid := app.current_church_id();
   v_me uuid := (select auth.uid());
-  -- Migration 65: the reason, cleaned (null when blank).
+  -- Migration 66: the reason, cleaned (null when blank).
   v_reason text := app.clean_note(p_reason);
   r record;
   v_id uuid;
@@ -167,7 +167,7 @@ begin
   if char_length(v_reason) > 500 then
     raise exception 'Keep the reason to 500 characters or fewer' using errcode = '22023';
   end if;
-  -- SECURITY REVIEW 76 (C03): each booking emails the leader's approvers, so at most 10
+  -- SECURITY REVIEW 77 (C03): each booking emails the leader's approvers, so at most 10
   -- bookings a day (cancelled ones included).
   if (select count(*) from public.absences where user_id = v_me and created_at > now() - interval '1 day') >= 10 then
     raise exception 'You have booked time off 10 times today; please try again tomorrow' using errcode = '54000';
@@ -208,7 +208,7 @@ begin
     raise exception 'You already have time off booked for some of these days' using errcode = '23P01';
   end;
   if r.approver_role = 'none' then perform app.absence_holiday(v_id); end if;
-  -- Migration 65: emails. Waiting: the leaders who can decide it. Recorded at once (the
+  -- Migration 66: emails. Waiting: the leaders who can decide it. Recorded at once (the
   -- Resident Pastor): the proxy, whose hand-over is set, and the Operations Lead (the Deputy
   -- Resident Pastor, who decides in the Resident Pastor's place while they are away).
   if r.approver_role = 'none' then
@@ -233,7 +233,7 @@ end $$;
 
 -- ---------------------------------------------------------------- 4. deciding with a comment
 -- decide_absence, re-created whole from migration 51. Changes: the comment (required to
--- decline) and the emails (marked "Migration 65").
+-- decline) and the emails (marked "Migration 66").
 drop function public.decide_absence(uuid, boolean);
 create function public.decide_absence(p_id uuid, p_approve boolean, p_comment text default null)
 returns void
@@ -246,7 +246,7 @@ declare
   r record;
 begin
   if p_approve is null then raise exception 'Say whether it is approved' using errcode = '22023'; end if;
-  -- Migration 65: a decline says why; any comment is at most 500 characters.
+  -- Migration 66: a decline says why; any comment is at most 500 characters.
   if not p_approve and v_note is null then
     raise exception 'Say why it is declined' using errcode = '22023';
   end if;
@@ -274,7 +274,7 @@ begin
          handed_roles = case when p_approve then app.absence_snapshot(a.user_id) else '[]'::jsonb end
    where id = p_id;
   if p_approve then perform app.absence_holiday(p_id); end if;
-  -- Migration 65: the leader hears the decision; the proxy hears their hand-over is set.
+  -- Migration 66: the leader hears the decision; the proxy hears their hand-over is set.
   perform app.queue_absence_email(p_id, case when p_approve then 'approved' else 'declined' end, a.user_id);
   if p_approve then perform app.queue_absence_email(p_id, 'proxy_start', a.proxy_user_id); end if;
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
@@ -286,7 +286,7 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- 5. cancelling and ending early
--- Re-created whole from migration 50; the only change is the emails (marked "Migration 65").
+-- Re-created whole from migration 50; the only change is the emails (marked "Migration 66").
 create or replace function public.cancel_absence(p_id uuid)
 returns void
 language plpgsql volatile security definer set search_path = ''
@@ -302,7 +302,7 @@ begin
   if a.status not in ('pending', 'approved') or a.ends_on < app.london_today() then
     raise exception 'This time off can no longer be cancelled' using errcode = '22023';
   end if;
-  -- Migration 65: listed before the change, while the request is still waiting.
+  -- Migration 66: listed before the change, while the request is still waiting.
   if a.status = 'pending' then
     for v_to in select * from app.absence_deciders(p_id) loop
       perform app.queue_absence_email(p_id, 'withdrawn', v_to);
@@ -311,7 +311,7 @@ begin
   -- C02: a cancelled request no longer needs its reason.
   update public.absences set status = 'cancelled', cancelled_at = now(), reason = null where id = p_id;
   perform app.absence_end_holiday(p_id);
-  -- Migration 65: a proxy whose hand-over was set hears it is no longer needed.
+  -- Migration 66: a proxy whose hand-over was set hears it is no longer needed.
   if a.status = 'approved' then perform app.queue_absence_email(p_id, 'proxy_released', a.proxy_user_id); end if;
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
   values (a.church_id, (select auth.uid()), 'absence_cancelled', 'absences', p_id, '{}'::jsonb);
@@ -334,7 +334,7 @@ begin
   end if;
   update public.absences set status = 'cancelled', cancelled_at = now() where id = p_id;
   perform app.absence_end_holiday(p_id);
-  -- Migration 65: the leader and the proxy are told.
+  -- Migration 66: the leader and the proxy are told.
   perform app.queue_absence_email(p_id, 'ended_early', a.user_id);
   perform app.queue_absence_email(p_id, 'proxy_released', a.proxy_user_id);
   insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
@@ -369,7 +369,7 @@ as $$
     a.user_id = (select auth.uid()) and a.status in ('pending','approved') and a.ends_on >= app.london_today(),
     a.user_id <> (select auth.uid()) and a.status = 'approved' and a.ends_on >= app.london_today()
       and (app.has_role('resident_pastor') or a.decided_by = (select auth.uid())),
-    -- Migration 65: the reason, narrowly (see the header).
+    -- Migration 66: the reason, narrowly (see the header).
     -- C01: the route's deciders only (app.absence_deciders), not everyone who may decide.
     case when a.user_id = (select auth.uid()) or a.decided_by = (select auth.uid())
               or (a.status = 'pending' and a.reason is not null
@@ -399,7 +399,7 @@ as $$
        and a.starts_on > app.london_today() and a.starts_on <= app.london_today() + 14),
     (select count(*)::int from public.absences a where a.church_id = app.current_church_id() and a.status = 'pending'
        and app.can_decide_absence(a.id)),
-    -- Migration 65 (Paul, 8 Dec 2026): distinct leaders, so two bookings count once. Time off
+    -- Migration 66 (Paul, 8 Dec 2026): distinct leaders, so two bookings count once. Time off
     -- ended early still counts (it was taken); cancelled before it began does not.
     (select count(distinct a.user_id)::int from public.absences a where a.church_id = app.current_church_id()
        and a.starts_on <= app.london_today()
@@ -501,7 +501,7 @@ revoke all on function public.absence_email_claim(integer), public.absence_email
 grant execute on function public.absence_email_claim(integer), public.absence_email_finish(uuid, text, boolean) to service_role;
 
 -- ---------------------------------------------------------------- 8. keeping less
--- absence_retention, re-created from migration 50. Migration 65: the reason is cleared once
+-- absence_retention, re-created from migration 50. Migration 66: the reason is cleared once
 -- the time off has ended, and the email queue keeps 30 days (both for the DPIA).
 create or replace function app.absence_retention() returns integer
 language plpgsql security definer set search_path = ''

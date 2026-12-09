@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// Time off emails (migration 65, Paul 8 Dec 2026), shared by the send-absence-emails Edge
+// Time off emails (migration 66, Paul 8 Dec 2026), shared by the send-absence-emails Edge
 // Function and the app (the Sunday count). Pure TypeScript: no Deno or network code, so
 // Vitest tests it from src/lib/absence-email.test.ts.
 //

@@ -1,11 +1,11 @@
 // -------------------------------------------------------------------------------------
-// Edge Function: send-absence-emails (migration 65, Paul 8 Dec 2026)
+// Edge Function: send-absence-emails (migration 66, Paul 8 Dec 2026)
 //
 //   POST { "action": "tick" }
 //     From the database's pg_cron job every 5 minutes, and from the app straight after a
 //     leader books, decides, cancels or ends time off (so emails go out at once). Needs no
 //     sign-in: it only sends what the database has queued (public.absence_email_claim, which
-//     only the service role may call), each email once. SECURITY REVIEW 76 (C04): the answer
+//     only the service role may call), each email once. SECURITY REVIEW 77 (C04): the answer
 //     says nothing (no counts), so polling it reveals nothing about time-off activity.
 //
 // Who gets which email is decided in the database, in the same transaction as the change.

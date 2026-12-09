@@ -6,7 +6,7 @@
 //     once. The database works out the route and checks every decision.
 //   * Every booking names a proxy. While approved time off runs, the proxy makes the absent
 //     leader's decisions (never their reading rights).
-//   * All leaders see all time off. Migration 65 (Paul, 8 Dec 2026): the leader may give a
+//   * All leaders see all time off. Migration 66 (Paul, 8 Dec 2026): the leader may give a
 //     reason (at most 500 characters), seen only by them and by whoever decides it; a decline
 //     needs a comment; each change queues emails, sent by the send-absence-emails function.
 // Every call goes through the database functions; nothing here decides who may do what.
@@ -14,10 +14,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import type { Database } from '../lib/database.types';
-// One Sunday count for the screens and the emails (migration 65).
+// One Sunday count for the screens and the emails (migration 66).
 export { lengthWords, sundaysBetween } from '../../supabase/functions/_shared/absence.ts';
 
-// Longest reason or comment the database accepts (migration 65).
+// Longest reason or comment the database accepts (migration 66).
 export const NOTE_MAX = 500;
 
 export type AbsenceRow = Database['public']['Functions']['absence_list']['Returns'][number];
@@ -111,7 +111,7 @@ export const useProxyOptions = () =>
 
 // ---- changes --------------------------------------------------------------------------
 
-// Migration 65: asks the send-absence-emails function to send what the change just queued,
+// Migration 66: asks the send-absence-emails function to send what the change just queued,
 // so emails go out at once rather than at the next 5-minute run. It sends only what the
 // database queued; a failure here is harmless (the scheduled run sends it), so it is ignored.
 function sendQueuedEmails() {
@@ -144,7 +144,7 @@ export const useRequestAbsence = () =>
   });
 
 export const useDecideAbsence = () =>
-  // A decline needs a comment (migration 65); approving may carry one.
+  // A decline needs a comment (migration 66); approving may carry one.
   useAbsenceMutation(async (v: { id: string; approve: boolean; comment?: string }) => {
     const { error } = await supabase.rpc('decide_absence', {
       p_id: v.id,
@@ -167,7 +167,7 @@ export const useCancelAbsence = () =>
     if (error) throw error;
   });
 
-// Review 76 (C02): the leader removes their own reason (the database checks it is theirs).
+// Review 77 (C02): the leader removes their own reason (the database checks it is theirs).
 export const useClearReason = () =>
   useAbsenceMutation(async (id: string) => {
     const { error } = await supabase.rpc('clear_absence_reason', { p_id: id });

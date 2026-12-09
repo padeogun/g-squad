@@ -3,7 +3,7 @@
 // approved time off starting in the next 14 days, and how many requests wait for the
 // signed-in leader (or a leader they cover). Links to /absences for purpose / team, person
 // and period. Every leader sees it (Paul, 3 Dec 2026: all leaders see all absences).
-// Migration 65 (Paul, 8 Dec 2026): also how many leaders have taken time off this year
+// Migration 66 (Paul, 8 Dec 2026): also how many leaders have taken time off this year
 // (distinct leaders whose approved time off has started since 1 January).
 // -------------------------------------------------------------------------------------
 import { Link } from 'react-router-dom';

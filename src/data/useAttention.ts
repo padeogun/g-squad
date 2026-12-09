@@ -119,7 +119,7 @@ export function useAttention() {
         await signin.decline.mutateAsync(a.id);
         return 'Declined.';
       case 'absence': {
-        // Migration 65: a decline says why (the leader sees it and is emailed it).
+        // Migration 66: a decline says why (the leader sees it and is emailed it).
         let comment: string | undefined;
         if (a.do === 'decline') {
           comment = window.prompt('Why is this time off declined? The leader sees this and is emailed it, so do not repeat their reason. (Up to 500 characters)')?.trim().slice(0, 500);
