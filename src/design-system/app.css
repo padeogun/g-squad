@@ -1098,11 +1098,12 @@
 .app-oto-values { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
 .app-oto-values li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px var(--space-3); border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--v) 14%, var(--surface-raised)); }
-.app-oto-values .app-oto-letter { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+.app-oto-letter { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
   font: 700 15px var(--font-display); background: var(--v); color: var(--on-value); }
-.app-oto-values li.is-lime .app-oto-letter { color: var(--on-lime); }
-.app-oto-values .v1 { --v: var(--value-1); } .app-oto-values .v2 { --v: var(--value-2); } .app-oto-values .v3 { --v: var(--value-3); }
-.app-oto-values .v4 { --v: var(--value-4); } .app-oto-values .v5 { --v: var(--value-5); } .app-oto-values .v6 { --v: var(--value-6); }
+/* Value colours by the value's place in the church's list (tile backgrounds and letters). */
+.app-oto-v1 { --v: var(--value-1); } .app-oto-v2 { --v: var(--value-2); } .app-oto-v3 { --v: var(--value-3); }
+.app-oto-v4 { --v: var(--value-4); } .app-oto-v5 { --v: var(--value-5); } .app-oto-v6 { --v: var(--value-6); }
+.app-oto-v2 .app-oto-letter { color: var(--on-lime); }
 .app-oto-values li > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .app-oto-values strong { font: 700 20px/22px var(--font-display); }
 .app-oto-values small { font: 500 12px/16px var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1114,4 +1115,43 @@
   .app-oto-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; grid-column: 1; grid-row: 2; padding-left: 48px; }
   .app-oto-act { grid-column: 2; grid-row: 1 / span 2; }
   .app-oto-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ---------- One member's one-to-one: the story view (9 Dec 2026, design option C) ----------
+   A saved one-to-one opens read-first: a navy header with the quick answers as pills, then
+   compact cards that read as text (not greyed-out fields). Edit switches to the form. */
+.app-oto-back { font-weight: 600; }
+.app-oto-hero { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--navy); color: var(--on-navy); }
+.app-oto-hero-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; }
+.app-oto-hero .app-oto-avatar { width: 56px; height: 56px; font: 700 20px var(--font-display); background: var(--lime); color: var(--on-lime); }
+.app-oto-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--on-navy-muted); }
+.app-oto-hero h2 { margin: 2px 0 0; font: 700 26px/32px var(--font-display); color: var(--on-navy); }
+.app-oto-pills { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.app-oto-pills li { padding: 5px var(--space-3); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--on-navy) 12%, transparent); font: 600 13px var(--font-sans); }
+/* The serving pill takes the feeling's colour, with ink text (5:1 or more in both themes). */
+.app-oto-pills li.is-thriving { background: var(--lime); color: var(--on-lime); }
+.app-oto-pills li.is-doing_well { background: var(--data-2); color: var(--on-lime); }
+.app-oto-pills li.is-finding_it_hard { background: var(--signal-amber); color: var(--on-lime); }
+.app-oto-pills li.is-overstretched { background: var(--data-4); color: var(--on-lime); }
+.app-oto-story { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+.app-oto-story > .app-oto-wide { grid-column: 1 / -1; }
+.app-oto-story dl { margin: 0; }
+.app-oto-story dt { font: 600 12px/16px var(--font-sans); color: var(--ink-muted); }
+.app-oto-story dd { margin: 2px 0 var(--space-3); white-space: pre-wrap; overflow-wrap: break-word; }
+.app-oto-story dd:last-child { margin-bottom: 0; }
+.app-oto-empty { color: var(--ink-muted); }
+.app-oto-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.app-oto-pair li { display: flex; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: color-mix(in srgb, var(--v, var(--line)) 14%, var(--surface-raised)); min-width: 0; }
+.app-oto-pair li > div { min-width: 0; overflow-wrap: break-word; }
+.app-oto-pair .app-oto-letter { background: var(--v); }
+.app-oto-pair strong { display: block; font: 600 12px/16px var(--font-sans); }
+.app-oto-step { padding: 10px var(--space-3); border-radius: var(--radius-md); background: var(--surface-tint); overflow-wrap: break-word; }
+.app-oto-step strong { display: block; font: 600 12px/16px var(--font-sans); color: var(--link); }
+.app-oto-walk { border-style: dashed; border-color: var(--navy); background: var(--surface-tint); }
+@media (max-width: 640px) {
+  .app-oto-hero { padding: var(--space-4); }
+  .app-oto-hero-top { grid-template-columns: auto minmax(0, 1fr); }
+  .app-oto-hero-top > :last-child:not(:nth-child(2)) { grid-column: 1 / -1; justify-self: start; }
+  .app-oto-hero h2 { font-size: 22px; line-height: 28px; }
+  .app-oto-story, .app-oto-pair { grid-template-columns: 1fr; }
 }

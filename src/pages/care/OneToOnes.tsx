@@ -232,7 +232,7 @@ function TeamQuarter({
           <ul className="app-oto-values">
             {counts.data.map((c, i) => (
               // Colours follow each value's place in the list: they tell values apart, never rank them (R20).
-              <li key={c.letter} className={`v${(i % 6) + 1}${i % 6 === 1 ? ' is-lime' : ''}`}>
+              <li key={c.letter} className={`app-oto-v${(i % 6) + 1}`}>
                 <span className="app-oto-letter" aria-hidden="true">
                   {c.letter}
                 </span>
