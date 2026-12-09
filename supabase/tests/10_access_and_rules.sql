@@ -9065,6 +9065,89 @@ select test.ok(test.err(format('select public.deactivate_network_user(%L)', test
 reset role;
 select set_config('request.jwt.claim.aal', '', false); select test.login('');
 
+-- ---------- Migration 68: the Operations Lead is Interim Resident Pastor -------------------
+-- While churchA has a Resident Pastor the Operations Lead is not interim.
+select test.login('ops'); set role authenticated;
+select test.ok(not app.is_interim_resident_pastor(), 'M68: no interim while the church has a Resident Pastor');
+select test.ok(not app.acting_has_role('resident_pastor'), 'M68: ... so the Operations Lead makes no Resident Pastor decisions');
+select test.ok((select has_resident_pastor and interim_name is null from public.church_resident_pastor_cover()),
+               'M68: the church screen shows a Resident Pastor in post');
+reset role; select test.login('');
+
+-- The Resident Pastor's account is switched off (as the system): the church has none.
+update public.app_users set is_active = false where id = test.id('rp');
+
+select test.login('ops'); set role authenticated;
+select test.ok(app.is_interim_resident_pastor(), 'M68: the Operations Lead becomes interim at once');
+select test.ok(app.acting_has_role('resident_pastor') and not app.has_role('resident_pastor'),
+               'M68: ... acting as Resident Pastor without holding the role');
+select test.ok(app.can_decide_goal_acting(test.id('A1')), 'M68: the interim decides team goals');
+-- The Operations Lead keeps church goals, so deciding them would be approving their own (P01):
+-- they wait for the new Resident Pastor.
+select test.ok(not app.can_decide_goal_acting(null), 'M68: ... but not church goals, which the Operations Lead keeps');
+-- I01: the Operations Lead manages every project, so goal-based projects wait.
+select test.ok(not app.can_approve_project_acting(test.id('goal')),
+               'I01: the interim does not approve goal-based projects (they manage them all)');
+-- I02: the Operations Lead edits every Sunday run of show, so it waits too.
+select test.ok(not app.can_approve_run_of_show_acting((select id from public.service_grids where is_sunday limit 1)),
+               'I02: the interim does not approve a Sunday run of show they edit');
+select test.ok(not app.has_role('resident_pastor') and not app.has_any_role(array['resident_pastor','pastoral_lead']::public.app_role[]),
+               'M68: decisions only: the read checks (by held role) do not see a Resident Pastor');
+reset role; select test.login('');
+
+-- Other leaders are not interim, and can see who is.
+select test.login('coord'); set role authenticated;
+select test.ok(not app.is_interim_resident_pastor() and not app.acting_has_role('resident_pastor'),
+               'M68: only the Operations Lead is interim');
+select test.ok((select not has_resident_pastor and interim_name = (select display_name from public.app_users where id = test.id('ops'))
+                from public.church_resident_pastor_cover()),
+               'M68: leaders see that the Operations Lead is interim');
+reset role; select test.login('');
+
+-- I03: a sign-in with no leader role gets nothing from the church view.
+do $$
+declare v uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (v, 'm68_member@example.org');
+  insert into test.ids values ('m68_member', v);
+  insert into public.app_users (id, church_id, display_name) values (v, test.id('churchA'), 'M68 Member');
+end $$;
+select test.login('m68_member'); set role authenticated;
+select test.ok(not exists (select 1 from public.church_resident_pastor_cover()), 'I03: a member sign-in without a role sees nothing');
+reset role; select test.login('');
+
+-- An interim decision is logged and marked as interim.
+select test.login('ops'); set role authenticated;
+select app.log_acting('goals', test.id('goal'), 'approved');
+reset role; select test.login('');
+select test.ok((select (detail->>'interim_resident_pastor')::boolean and detail->'for' = '[]'::jsonb
+                from public.audit_log where action = 'acting_decision' and actor_id = test.id('ops')
+                order by id desc limit 1),
+               'M68: an interim decision is logged as interim');
+
+-- The network sees the gap and the interim's name (two-step sign-in), and nothing without it.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select not has_resident_pastor and interim_name is not null
+                from public.network_resident_pastor_cover() where church_id = test.id('churchA')),
+               'M68: the network sees the church has no Resident Pastor and who is interim');
+select test.ok(not exists (select 1 from public.church_resident_pastor_cover()),
+               'M68: a network-only sign-in gets nothing from the church view');
+reset role;
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+select test.ok(not exists (select 1 from public.network_resident_pastor_cover()), 'M68: ... and nothing without two-step sign-in');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('netb_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(not exists (select 1 from public.network_resident_pastor_cover() where church_id = test.id('churchA')),
+               'M68: another network does not see the church');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+-- The Resident Pastor is back: the interim ends by itself.
+update public.app_users set is_active = true where id = test.id('rp');
+select test.login('ops'); set role authenticated;
+select test.ok(not app.is_interim_resident_pastor() and not app.acting_has_role('resident_pastor'),
+               'M68: the interim ends when a Resident Pastor is in post');
+reset role; select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

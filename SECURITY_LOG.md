@@ -2613,3 +2613,20 @@ Unit and guard tests: 57 of 57 security-guard checks pass.
 | P10 | Info | The "not yourself" check can be avoided with a mail alias. | — | Accepted: the separate, host-appointed approver is the real control (P01). | migration 67 |
 
 **Checks:** `npm run db:test`: 2138 of 2138 (after merging migration 66 from main; this migration numbered 67). `npm run check` passes (unit tests include the new request checks and church names in WhatsApp text).
+
+## Security review 80 — Interim Resident Pastor (migration 68, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** migration 68 (`20261209150000_interim_resident_pastor.sql`). Paul chose "Automatic, decisions only": while a church has no Resident Pastor in post, its Operations Lead makes the Resident Pastor's decisions through `app.acting_assignments()`, like a proxy on time off. Independent review by a separate reviewer agent.
+
+- **I01 (medium, fixed).** The Operations Lead manages every project and can change its owner, so they could set up a goal-based project and then approve it as interim (the gap already existed for an Operations Lead covering the Resident Pastor as proxy). `can_approve_project_acting` now never approves a goal-based project through acting for an Operations Lead, nor one in a team the caller leads. Tested.
+- **I02 (low, fixed in the header).** The Operations Lead edits every Sunday run of show, so P01 already stops the interim approving it; the header claimed otherwise. Sunday approval, church goals and goal-based projects wait for the new Resident Pastor. Tested.
+- **I03 (low, fixed).** `church_resident_pastor_cover` was open to member sign-ins with no role and returned the interim's account id. Now leaders only, name only. Tested.
+- **I04 (low, fixed).** An Operations Lead still holding the Coordinator role (accounts from before migration 42) is not made interim, so no one holds three senior roles.
+- **I05 (low, fixed).** "Has a Resident Pastor" now uses `app.church_has_pastor` (migration 67) everywhere.
+- **I06 (info).** The "no Resident Pastor" state cannot be created on purpose: only the Resident Pastor can end their role or switch off their account; deletion refuses them. The only other route is the system sample-data removal; noted for the go-live checklist.
+- **I07 (info, to confirm with Paul).** No read access widens: every caller of `acting_has_role` / `acting_assignments` is a decision check or an update policy. Time off that the Resident Pastor would decide (including the Operations Lead's own) waits while there is none, as P02.
+- **I08 (info).** `log_acting` keeps everything and now marks interim decisions.
+- **I09 (info).** `network_resident_pastor_cover` is limited to two-step sign-in and the caller's own network; names only.
+- **I10 (info, partly done).** Tests added for I01 to I03; remaining suggestions (cross-church Operations Lead, faith and pastoral functions) are covered by existing read checks that this migration does not change.
+
+Database checks: 2,157 of 2,157 pass.

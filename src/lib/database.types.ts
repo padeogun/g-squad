@@ -2815,6 +2815,11 @@ isOneToOne: false
 "church_dashboard":
 { Args: Record<PropertyKey, never>; Returns: Json
                            },
+"church_resident_pastor_cover":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "has_resident_pastor": boolean,"interim_name": string
+            }[]
+                           },
 "claim_invitation_email":
 { Args: { "p_limit": number,"p_user": string }; Returns: string
                            },
@@ -2996,6 +3001,11 @@ isOneToOne: false
 "my_acting_for":
 { Args: Record<PropertyKey, never>; Returns: {
               "display_name": string,"ends_on": string,"user_id": string
+            }[]
+                           },
+"network_resident_pastor_cover":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "church_id": string,"church_name": string,"has_resident_pastor": boolean,"interim_name": string
             }[]
                            },
 "newsletter_celebrations":
