@@ -443,6 +443,12 @@ verify_jwt = true
 enabled = true
 verify_jwt = false
 
+# Migration 66 (8 Dec 2026): time off emails. Called by the database's pg_cron job (no user)
+# and by the app after a change; it only sends what the database has queued, each email once.
+[functions.send-absence-emails]
+enabled = true
+verify_jwt = false
+
 # G-Squad slice 6: members' personal newsletter links (RSVP, reactions, unsubscribe). Members
 # do not sign in; the random token in the link is checked by the database.
 [functions.email-link]

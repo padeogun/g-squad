@@ -221,6 +221,8 @@
 .app-issue-list > li > span:first-child { flex: 1 1 220px; min-width: 0; overflow-wrap: break-word; }
 .app-issue-list > li.is-out > span:first-child { color: var(--ink-muted); text-decoration: line-through; }
 .app-issue-body { white-space: pre-line; overflow-wrap: break-word; }
+/* Migration 66: a leader's own words (time off reason, decline comment) keep their line breaks. */
+.app-prewrap { white-space: pre-line; overflow-wrap: anywhere; }
 .app-issue-item { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius-md); background: var(--lime-soft); color: var(--on-lime-soft); min-width: 0; }
 .app-issue-item-kind { font: 700 11px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; }
 .app-issue-stats { display: flex; flex-wrap: wrap; gap: var(--space-4); }

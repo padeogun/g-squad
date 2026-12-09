@@ -6,7 +6,11 @@
 //   * decide time off waiting for them, or for a leader they are covering;
 //   * cancel their own time off.
 // The database decides every step (routes, who decides, acting as proxy); this screen only
-// shows what it allows. No reason is asked for: only dates (it could be health information).
+// shows what it allows.
+// Migration 66 (Paul, 8 Dec 2026): an optional reason (at most 500 characters), shown only to
+// the leader and to whoever decides it, and cleared once the time off ends (it could be health
+// information); a decline needs a comment, which the leader sees; the number of days and
+// Sundays is shown beside each period; each change is emailed (see data/absences.ts).
 // -------------------------------------------------------------------------------------
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { TEC } from '../../design-system';
@@ -14,14 +18,18 @@ import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
 import { LoadingState } from '../../components/LoadingState';
+import { AutoText } from '../../components/AutoText';
 import {
+  NOTE_MAX,
   STATUS_WORDS,
   isAwayOn,
+  lengthWords,
   periodLabel,
   roleWords,
   useAbsenceList,
   useActingFor,
   useCancelAbsence,
+  useClearReason,
   useRevokeAbsence,
   useDecideAbsence,
   useProxyOptions,
@@ -42,6 +50,10 @@ export function Absences() {
   const cancel = useCancelAbsence();
   const revoke = useRevokeAbsence();
   const [view, setView] = useState<View>(VIEWS[0]);
+  // Migration 66: the request being declined (its comment is asked for below the table).
+  const [declining, setDeclining] = useState<string | null>(null);
+  const [comment, setComment] = useState('');
+  const decliningRow = (list.data ?? []).find((a) => a.id === declining && a.can_decide) ?? null;
   // Today in the browser, read once (render must not read the clock).
   const [today] = useState(() => todayIso());
 
@@ -82,19 +94,22 @@ export function Absences() {
               { key: 'who', label: 'Leader' },
               { key: 'when', label: 'Period' },
               { key: 'proxy', label: 'Proxy' },
+              { key: 'reason', label: 'Reason' },
               { key: 'act', label: '' },
             ]}
             rows={bWait.shown.map((a) => ({
               id: a.id,
               who: <Who a={a} />,
-              when: periodLabel(a.starts_on, a.ends_on),
+              when: <Period a={a} />,
               proxy: a.proxy_name ?? 'No proxy',
+              // Seen only by the leader and whoever decides it (migration 66).
+              reason: a.reason ? <span className="app-prewrap">{a.reason}</span> : <span className="type-caption">None given</span>,
               act: (
                 <div className="app-inline-row">
                   <Button size="sm" variant="primary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, approve: true })}>
                     Approve
                   </Button>
-                  <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.id, approve: false })}>
+                  <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => { setDeclining(a.id); setComment(''); }}>
                     Decline
                   </Button>
                 </div>
@@ -102,6 +117,34 @@ export function Absences() {
             }))}
           />
           {bWait.foot}
+          {/* Migration 66: a decline says why; the leader sees it and is emailed it. */}
+          {decliningRow && (
+            <form
+              className="app-form"
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                if (!comment.trim()) return;
+                decide.mutate({ id: decliningRow.id, approve: false, comment }, { onSuccess: () => { setDeclining(null); setComment(''); } });
+              }}
+            >
+              <label className="tec-field" htmlFor="abs-decline">
+                <span>
+                  Why is {decliningRow.person_name}'s time off ({periodLabel(decliningRow.starts_on, decliningRow.ends_on)}) declined?{' '}
+                  <span className="tec-hint">(required; they see this and are emailed it, so do not repeat their reason)</span>
+                </span>
+                <AutoText id="abs-decline" required maxLength={NOTE_MAX} value={comment} onChange={(e) => setComment(e.target.value)} />
+              </label>
+              <p className="type-caption" style={{ margin: 0 }}>{comment.length} of {NOTE_MAX} characters</p>
+              <div className="app-inline-row">
+                <Button type="submit" size="sm" variant="secondary" disabled={decide.isPending || !comment.trim()}>
+                  Decline
+                </Button>
+                <Button type="button" size="sm" variant="quiet" onClick={() => setDeclining(null)}>
+                  Keep it waiting
+                </Button>
+              </div>
+            </form>
+          )}
           {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
         </Card>
       )}
@@ -115,13 +158,15 @@ export function Absences() {
               { key: 'when', label: 'Period' },
               { key: 'proxy', label: 'Proxy' },
               { key: 'status', label: 'Status' },
+              { key: 'note', label: 'Reason and comment' },
               { key: 'act', label: '' },
             ]}
             rows={bMine.shown.map((a) => ({
               id: a.id,
-              when: periodLabel(a.starts_on, a.ends_on),
+              when: <Period a={a} />,
               proxy: a.proxy_name ?? 'No proxy',
               status: <StatusChip a={a} today={today} />,
+              note: <Notes a={a} />,
               act: a.can_cancel ? (
                 <Button size="sm" variant="quiet" disabled={cancel.isPending} onClick={() => cancel.mutate(a.id)}>
                   Cancel
@@ -154,7 +199,7 @@ export function Absences() {
                 id: a.id,
                 place: [a.purposes, a.teams].filter(Boolean).join(' / ') || 'Church-wide',
                 who: <Who a={a} />,
-                when: periodLabel(a.starts_on, a.ends_on),
+                when: <Period a={a} />,
                 // The proxy's account may since have been deleted (the link is cleared).
                 proxy: !a.proxy_name ? 'No proxy' : a.i_am_proxy ? `${a.proxy_name} (you)` : a.proxy_name,
                 status: <StatusChip a={a} today={today} />,
@@ -185,6 +230,34 @@ function Who({ a }: { a: AbsenceRow }) {
   );
 }
 
+// The period, with its length and Sundays underneath (Sunday cover matters most; migration 66).
+function Period({ a }: { a: AbsenceRow }) {
+  return (
+    <div>
+      <span>{periodLabel(a.starts_on, a.ends_on)}</span>
+      <span className="type-caption" style={{ display: 'block' }}>{lengthWords(a.starts_on, a.ends_on)}</span>
+    </div>
+  );
+}
+
+// The leader's own reason and the decider's comment (each only when there is one).
+function Notes({ a }: { a: AbsenceRow }) {
+  const clear = useClearReason();
+  if (!a.reason && !a.decision_note) return <span className="type-caption">None</span>;
+  return (
+    <div>
+      {a.reason && <span className="app-prewrap" style={{ display: 'block' }}>Reason: {a.reason}</span>}
+      {/* Review 77 (C02): the leader can take their reason back at any time. */}
+      {a.reason && a.mine && (
+        <Button size="sm" variant="quiet" disabled={clear.isPending} onClick={() => clear.mutate(a.id)}>
+          Remove reason
+        </Button>
+      )}
+      {a.decision_note && <span className="app-prewrap" style={{ display: 'block' }}>Comment: {a.decision_note}</span>}
+    </div>
+  );
+}
+
 // Status in words (never colour alone); "Away now" while approved time off is running.
 function StatusChip({ a, today }: { a: AbsenceRow; today: string }) {
   if (isAwayOn(a, today)) return <Chip tone="warn">Away now</Chip>;
@@ -205,6 +278,7 @@ function BookTimeOff({ today }: { today: string }) {
   const [starts, setStarts] = useState('');
   const [ends, setEnds] = useState('');
   const [proxy, setProxy] = useState('');
+  const [reason, setReason] = useState('');
   const options = proxies.data ?? [];
   // Default proxy: the Team Lead's deputy (Paul, 3 Dec 2026), or a Deputy's Team Lead (migration 60).
   const chosen = proxy || options.find((o) => o.is_my_deputy)?.user_id || '';
@@ -212,7 +286,7 @@ function BookTimeOff({ today }: { today: string }) {
   function submit(e: FormEvent) {
     e.preventDefault();
     if (!starts || !ends || !chosen) return;
-    book.mutate({ starts, ends, proxy: chosen }, { onSuccess: () => { setStarts(''); setEnds(''); setProxy(''); } });
+    book.mutate({ starts, ends, proxy: chosen, reason }, { onSuccess: () => { setStarts(''); setEnds(''); setProxy(''); setReason(''); } });
   }
 
   return (
@@ -235,6 +309,17 @@ function BookTimeOff({ today }: { today: string }) {
             ]}
           />
         </div>
+        {/* Migration 66: the length and Sundays, as soon as both days are chosen. */}
+        {starts && ends && ends >= starts && (
+          <p className="type-caption" style={{ margin: 0 }}>{lengthWords(starts, ends)}</p>
+        )}
+        <label className="tec-field" htmlFor="abs-reason">
+          <span>
+            Reason <span className="tec-hint">(optional; no medical details are needed. Only you and the leader who decides it see it. It is not emailed, and it is deleted when the request is declined or cancelled, or your time off ends)</span>
+          </span>
+          <AutoText id="abs-reason" minRows={2} maxLength={NOTE_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {reason.length > 0 && <p className="type-caption" style={{ margin: 0 }}>{reason.length} of {NOTE_MAX} characters</p>}
         {/* Migration 60: a Team Lead or Deputy with nobody else from their team who signs in. */}
         {proxies.isSuccess && options.length === 0 && (
           <Notice tone="warn" title="No one from your team can cover yet">
@@ -243,7 +328,7 @@ function BookTimeOff({ today }: { today: string }) {
           </Notice>
         )}
         <p className="type-caption" style={{ margin: 0 }}>
-          No reason is needed. Your own lead approves it; approved time off keeps you off the rota.
+          Your own lead approves it and is emailed; approved time off keeps you off the rota, and your proxy is emailed.
         </p>
         <div>
           <Button type="submit" variant="primary" disabled={book.isPending || !starts || !ends || !chosen}>

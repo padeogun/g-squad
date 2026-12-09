@@ -64,7 +64,7 @@ describe('buildAttention', () => {
   it('lists time off only where the database says this leader decides it', () => {
     const row = (id: string, can_decide: boolean, status = 'pending') => ({
       id, can_decide, status, person_name: 'Kemi R.', proxy_name: 'Femi L.', starts_on: '2026-12-20', ends_on: '2026-12-27',
-      can_cancel: false, can_revoke: false, decider: '', i_am_proxy: false, mine: false, purposes: '', roles: '', teams: '',
+      can_cancel: false, can_revoke: false, decider: '', i_am_proxy: false, mine: false, purposes: '', roles: '', teams: '', reason: '', decision_note: '',
     });
     const items = buildAttention({ ...base, absences: [row('a1', true), row('a2', false), row('a3', true, 'approved')] }, viewer({}));
     expect(items.map((i) => i.key)).toEqual(['absence-a1']);

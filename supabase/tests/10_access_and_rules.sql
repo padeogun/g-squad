@@ -8673,6 +8673,156 @@ select test.ok((select count(*) from public.networks) = 1, 'M65: ... but can rea
 reset role;
 select set_config('request.jwt.claim.aal', '', false);
 select test.login('');
+-- ---------- M66: time off reasons, decline comments, emails, leaders off this year ------
+-- abs_dep (Deputy) books for their Team Lead abs_tl (also the proxy, the allowed case).
+reset role;
+select test.login('abs_dep'); set role authenticated;
+select test.lives(format($q$select public.request_absence(app.london_today() + 200, app.london_today() + 201, %L, '  Family matter  ')$q$, test.id('abs_tl')),
+                  'M66: a leader books time off with a reason');
+select test.throws(format($q$select public.request_absence(app.london_today() + 205, app.london_today() + 206, %L, repeat('x', 501))$q$, test.id('abs_tl')),
+                   'M66: a reason over 500 characters is refused');
+select test.ok((select reason = 'Family matter' from public.absence_list() where mine and starts_on = app.london_today() + 200),
+               'M66: the leader sees their own reason (trimmed)');
+reset role;
+select test.login('abs_ph'); set role authenticated;
+select test.ok((select reason is null from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
+               'M66: another leader sees the time off but not the reason');
+select test.throws($q$select reason from public.absences limit 1$q$, 'M66: the reason cannot be read from the table');
+select test.throws($q$select decision_note from public.absences limit 1$q$, 'M66: nor the decision note');
+select test.lives($q$select id, starts_on, status, cancelled_at from public.absences limit 1$q$, 'M66: ... the other columns still can');
+select test.ok(not has_table_privilege('authenticated', 'public.absence_emails', 'select')
+               and not has_table_privilege('authenticated', 'public.absence_emails', 'insert')
+               and not has_table_privilege('anon', 'public.absence_emails', 'select'),
+               'M66: nobody signed in reads or writes the email queue');
+select test.throws($q$select * from public.absence_email_claim(10)$q$, 'M66: a leader cannot claim the queue');
+select test.throws(format($q$select public.absence_email_finish(%L)$q$, gen_random_uuid()), 'M66: ... nor mark an email sent');
+reset role;
+select test.ok((select count(*) = 1 from public.absence_emails e join public.absences a on a.id = e.absence_id
+                where a.starts_on = app.london_today() + 200 and e.kind = 'approval_needed' and e.recipient = test.id('abs_tl')),
+               'M66: the Team Lead who decides is emailed (and only them)');
+select test.login('rp'); set role authenticated;
+select test.ok((select reason is null and can_decide from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
+               'R77 C01: the Resident Pastor may decide it but, off its route, does not see the reason');
+reset role;
+select test.login('abs_tl'); set role authenticated;
+select test.ok((select reason = 'Family matter' and can_decide from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
+               'M66: the leader who decides sees the reason');
+select test.throws(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 200), false)$q$, test.id('abs_dep')),
+                   'M66: declining needs a comment');
+select test.throws(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 200), false, '   ')$q$, test.id('abs_dep')),
+                   'M66: ... a blank one does not count');
+select test.lives(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 200), false, 'Christmas services need you')$q$, test.id('abs_dep')),
+                  'M66: declined with a comment');
+select test.ok((select reason is null and decision_note = 'Christmas services need you' from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
+               'R77 C02: declining clears the reason; the decider sees their comment');
+reset role;
+select test.login('abs_dep'); set role authenticated;
+select test.ok((select decision_note = 'Christmas services need you' from public.absence_list() where mine and starts_on = app.london_today() + 200),
+               'M66: the leader sees why it was declined');
+reset role;
+select test.login('abs_ph'); set role authenticated;
+select test.ok((select decision_note is null from public.absence_list() where starts_on = app.london_today() + 200 and person_name = 'Abs_Dep'),
+               'M66: other leaders do not see the comment');
+reset role;
+select test.ok((select count(*) = 1 from public.absence_emails e join public.absences a on a.id = e.absence_id
+                where a.starts_on = app.london_today() + 200 and e.kind = 'declined' and e.recipient = test.id('abs_dep')),
+               'M66: the leader is emailed the decision');
+
+-- Approved with a comment: the leader and the proxy are told; cancelled while waiting: the
+-- decider is told it was withdrawn.
+select test.login('abs_dep'); set role authenticated;
+select test.lives(format($q$select public.request_absence(app.london_today() + 210, app.london_today() + 211, %L)$q$, test.id('abs_tl')),
+                  'M66: a reason is optional');
+select test.lives(format($q$select public.request_absence(app.london_today() + 220, app.london_today() + 221, %L, 'Course')$q$, test.id('abs_tl')),
+                  'M66: another booking');
+select test.lives($q$select public.cancel_absence((select id from public.absences where user_id = auth.uid() and starts_on = app.london_today() + 220))$q$,
+                  'M66: withdrawn while waiting');
+select test.lives(format($q$select public.request_absence(app.london_today() + 230, app.london_today() + 231, %L, 'Appointment')$q$, test.id('abs_tl')),
+                  'R77 C02: one more booking with a reason');
+select test.lives($q$select public.clear_absence_reason((select id from public.absences where user_id = auth.uid() and starts_on = app.london_today() + 230))$q$,
+                  'R77 C02: the leader removes their own reason');
+reset role;
+select test.ok((select reason is null from public.absences where user_id = test.id('abs_dep') and starts_on = app.london_today() + 230)
+               and (select reason is null from public.absences where user_id = test.id('abs_dep') and starts_on = app.london_today() + 220),
+               'R77 C02: ... and a cancelled request keeps no reason');
+select test.login('abs_tl'); set role authenticated;
+select test.throws($q$select public.clear_absence_reason((select id from public.absences where starts_on = app.london_today() + 230))$q$,
+                   'R77 C02: nobody else removes it');
+reset role;
+select test.login('abs_dep'); set role authenticated;
+select test.lives($q$select public.cancel_absence((select id from public.absences where user_id = auth.uid() and starts_on = app.london_today() + 230))$q$,
+                  'R77: tidy up');
+reset role;
+select test.login('abs_tl'); set role authenticated;
+select test.lives(format($q$select public.decide_absence((select id from public.absences where user_id = %L and starts_on = app.london_today() + 210), true, 'Enjoy it')$q$, test.id('abs_dep')),
+                  'M66: approved with a comment');
+reset role;
+select test.ok((select array_agg(e.kind || ':' || case e.recipient when test.id('abs_dep') then 'leader' when test.id('abs_tl') then 'tl' else 'other' end order by e.kind)
+                  = array['approval_needed:tl', 'approved:leader', 'proxy_start:tl']
+                from public.absence_emails e join public.absences a on a.id = e.absence_id where a.starts_on = app.london_today() + 210),
+               'M66: approval emails the leader and the proxy');
+select test.ok((select array_agg(e.kind order by e.kind) = array['approval_needed', 'withdrawn']
+                from public.absence_emails e join public.absences a on a.id = e.absence_id where a.starts_on = app.london_today() + 220),
+               'M66: a withdrawn request tells the decider');
+
+-- The server's side: claim closes what no longer applies, gives what to send (never the
+-- reason), and records the outcome.
+select test.login('');
+create temp table m65_claim as select * from public.absence_email_claim(100);
+select test.ok((select bool_and(e.outcome = 'No longer needed') from public.absence_emails e join public.absences a on a.id = e.absence_id
+                where e.kind = 'approval_needed' and a.starts_on in (app.london_today() + 200, app.london_today() + 220)),
+               'M66: emails for requests already decided or withdrawn are closed unsent');
+select test.ok((select bool_and(e.outcome = 'No longer needed') from public.absence_emails e join public.absences a on a.id = e.absence_id
+                where e.kind = 'withdrawn' and a.starts_on = app.london_today() + 220),
+               'R77 C03: no "withdrawn" email to a decider never told of the request');
+select test.ok(not exists (select 1 from m65_claim where kind = 'withdrawn'), 'R77 C03: ... so none is handed out');
+select test.ok((select count(*) > 0 and bool_and(to_email like '%@%') from m65_claim), 'M66: the server gets the addresses to send to');
+select test.ok((select decision_note = 'Christmas services need you' from m65_claim where kind = 'declined' and starts_on = app.london_today() + 200),
+               'M66: the decline email carries the comment');
+select test.ok((select bool_and(decision_note is null) from m65_claim where kind not in ('approved', 'declined')),
+               'M66: ... no other email does');
+select test.ok(not exists (select 1 from information_schema.routines r join information_schema.parameters p on p.specific_name = r.specific_name
+                           where r.routine_schema = 'public' and r.routine_name = 'absence_email_claim' and p.parameter_name = 'reason'),
+               'M66: the email queue never hands out the reason');
+select test.lives(format($q$select public.absence_email_finish(%L)$q$, (select id from m65_claim limit 1)), 'M66: the server marks an email sent');
+select test.ok((select sent_at is not null and outcome is null from public.absence_emails where id = (select id from m65_claim limit 1)),
+               'M66: ... recorded');
+select test.ok(not exists (select 1 from public.absence_email_claim(100) c where c.id = (select id from m65_claim limit 1)),
+               'M66: ... and never claimed again');
+drop table m65_claim;
+
+-- Leaders off this year, and the reason is cleared once the time off has ended.
+update public.absences set starts_on = app.london_today(), ends_on = app.london_today(), reason = 'Rest'
+ where user_id = test.id('abs_dep') and starts_on = app.london_today() + 210;
+select test.login('abs_ph'); set role authenticated;
+select test.ok((select taken_this_year >= 1 from public.absence_counts()), 'M66: the Dashboard counts leaders who have taken time off this year');
+reset role; select test.login('');
+update public.absences set starts_on = app.london_today() - 3, ends_on = app.london_today() - 1
+ where user_id = test.id('abs_dep') and reason = 'Rest';
+select app.absence_retention();
+select test.ok(not exists (select 1 from public.absences where user_id = test.id('abs_dep') and reason is not null and ends_on < app.london_today()),
+               'M66: the reason is cleared once the time off has ended');
+select test.ok(not has_function_privilege('authenticated', 'app.absence_deciders(uuid)', 'execute')
+               and not has_function_privilege('authenticated', 'app.queue_absence_email(uuid, text, uuid)', 'execute')
+               and not has_function_privilege('anon', 'public.request_absence(date, date, uuid, text)', 'execute'),
+               'M66: the helper functions are not callable directly');
+-- C03: at most 10 bookings a day per leader.
+select test.login('abs_dep'); set role authenticated;
+do $$ begin
+  for i in 1..12 loop
+    begin
+      perform public.request_absence(app.london_today() + 300 + i * 2, app.london_today() + 300 + i * 2, test.id('abs_tl'));
+      perform public.cancel_absence((select id from public.absences where user_id = auth.uid() and starts_on = app.london_today() + 300 + i * 2 and status = 'pending'));
+    exception when others then null;
+    end;
+  end loop;
+end $$;
+select test.ok((select count(*) <= 10 from public.absences where user_id = auth.uid() and created_at > now() - interval '1 day'),
+               'R77 C03: at most 10 bookings a day');
+reset role;
+select test.ok(exists (select 1 from information_schema.table_constraints where table_name = 'absence_emails' and constraint_type = 'FOREIGN KEY'
+                       and constraint_name like '%church_id_absence_id%'),
+               'R77 C05: the queue''s links are two-part (church, row)');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
