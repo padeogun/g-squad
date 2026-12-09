@@ -17,7 +17,7 @@
 // A saved one opens as the story view (design option C, 9 Dec 2026): a navy header with the
 // quick answers, then cards that read as text; the writer's Edit button shows the form.
 // -------------------------------------------------------------------------------------
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
@@ -101,6 +101,14 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
   const ro = !canWrite;
   // Option C (9 Dec 2026): a saved one-to-one opens as the story view; Edit shows the form.
   const [editing, setEditing] = useState(!oto);
+  // Security review 83 (V03): moving between the story and the form keeps keyboard focus
+  // in place: on the first field when editing starts, on Edit when it ends.
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current === editing) return; // first render (and React's dev re-run): no move
+    wasEditing.current = editing;
+    document.getElementById(editing ? 'o-held' : 'oto-edit')?.focus();
+  }, [editing]);
 
   const s = (x: string | null | undefined) => x ?? '';
   // The saved values (or a new one's defaults); Cancel on a saved one goes back to these.
@@ -215,6 +223,10 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       }
       return otoId!;
     },
+    // Security review 83 (V02): refresh even after a partial failure, so Cancel shows what was saved.
+    onError: () => {
+      for (const k of [['one_to_ones'], ['one_to_one_answers']]) qc.invalidateQueries({ queryKey: k });
+    },
     onSuccess: (otoId) => {
       setFlag(false);   // W04: a check-in is asked for once, not again on the next save
       setWalkTouched(false);
@@ -259,7 +271,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
     return (
       <>
         <Link to="/one-to-ones" className="app-oto-back">
-          ‹ All one-to-ones
+          <span aria-hidden="true">‹ </span>All one-to-ones
         </Link>
         {/* The header: who and when, then the quick answers as pills. */}
         <section className="app-oto-hero" aria-label={`One-to-one with ${name}`}>
@@ -274,7 +286,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
               <h2>One-to-one with {name}</h2>
             </div>
             {canWrite && (
-              <Button variant="lime" onClick={() => setEditing(true)}>
+              <Button id="oto-edit" variant="lime" onClick={() => setEditing(true)}>
                 Edit
               </Button>
             )}
@@ -314,21 +326,23 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
 
           {/* Values are named with a note, never scored (R20). */}
           <Card title="ASHLIE values" className="app-oto-wide">
-            {lived || grow ? (
+            {!values.data ? (
+              <LoadingState />
+            ) : v.value_lived_id || v.value_to_grow_id ? (
               <ul className="app-oto-pair">
                 {[
-                  { label: 'Lived out', val: lived, note: v.value_lived_note },
-                  { label: 'To grow in', val: grow, note: v.value_to_grow_note },
+                  { label: 'Lived out', id: v.value_lived_id, val: lived, note: v.value_lived_note },
+                  { label: 'To grow in', id: v.value_to_grow_id, val: grow, note: v.value_to_grow_note },
                 ]
-                  .filter((x) => x.val)
+                  .filter((x) => x.id) // V04: a value no longer in the list still shows, with its note
                   .map((x) => (
-                    <li key={x.label} className={x.val!.cls}>
+                    <li key={x.label} className={x.val?.cls}>
                       <span className="app-oto-letter" aria-hidden="true">
-                        {x.val!.letter}
+                        {x.val?.letter ?? '?'}
                       </span>
                       <div>
                         <strong>
-                          {x.label} · {x.val!.name}
+                          {x.label} · {x.val?.name ?? 'a value no longer in the list'}
                         </strong>
                         {x.note.trim() ? x.note : <span className="app-oto-empty">No note.</span>}
                       </div>
@@ -494,7 +508,10 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
               <Button
                 type="button"
                 variant="quiet"
+                disabled={save.isPending}
                 onClick={() => {
+                  // V02: clear a failed save's message; the record was refreshed when it settled.
+                  save.reset();
                   // Drop unsaved changes so the story view shows what is saved.
                   setV(initial());
                   setTyped({});
