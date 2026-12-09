@@ -40,6 +40,7 @@ import {
   useOneToOne,
   usePrompts,
   walkAccess,
+  type Feeling,
   type OneToOne,
 } from '../../data/oneToOnes';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
@@ -51,7 +52,7 @@ import { AutoText } from '../../components/AutoText';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
-const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox, Chip } = TEC;
+const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox, Chip, StoryHeader, Answers, ValuePair } = TEC;
 
 export function OneToOneForm() {
   const { id } = useParams();
@@ -260,44 +261,39 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
 
   // ---------- Story view: a saved one-to-one, read-first ----------
   if (oto && !editing) {
-    const said = (x: string) => (x.trim() ? x : <span className="app-oto-empty">Not written.</span>);
+    // Value position in the church's list sets its colour in TEC ValuePair (never a rank).
     const valueOf = (vid: string) => {
       const i = (values.data ?? []).findIndex((x) => x.id === vid);
-      return i < 0 ? null : { ...(values.data ?? [])[i], cls: `app-oto-v${(i % 6) + 1}` };
+      return i < 0 ? null : { ...(values.data ?? [])[i], position: i };
     };
     const lived = valueOf(v.value_lived_id);
     const grow = valueOf(v.value_to_grow_id);
     const answered = asked.filter((p) => answerFor(p.id).trim());
+    const FEEL_PILL = { thriving: 'lime', doing_well: 'sky', finding_it_hard: 'amber', overstretched: 'coral' } as const;
     return (
       <>
         <Link to="/one-to-ones" className="app-oto-back">
           <span aria-hidden="true">‹ </span>All one-to-ones
         </Link>
-        {/* The header: who and when, then the quick answers as pills. */}
-        <section className="app-oto-hero" aria-label={`One-to-one with ${name}`}>
-          <div className="app-oto-hero-top">
-            <span className="app-oto-avatar" aria-hidden="true">
-              {person ? `${person.first_name.charAt(0)}${person.surname.charAt(0)}`.toUpperCase() : '?'}
-            </span>
-            <div>
-              <span className="app-oto-eyebrow">
-                {unitName} · {quarterLabel(oto.quarter_start)}
-              </span>
-              <h2>One-to-one with {name}</h2>
-            </div>
-            {canWrite && (
+        {/* TEC StoryHeader: who and when, then the quick answers as pills. */}
+        <StoryHeader
+          title={`One-to-one with ${name}`}
+          eyebrow={`${unitName} · ${quarterLabel(oto.quarter_start)}`}
+          initials={person ? `${person.first_name.charAt(0)}${person.surname.charAt(0)}`.toUpperCase() : '?'}
+          actions={
+            canWrite ? (
               <Button id="oto-edit" variant="lime" onClick={() => setEditing(true)}>
                 Edit
               </Button>
-            )}
-          </div>
-          <ul className="app-oto-pills">
-            <li>Held {shortDate(v.held_on)}</li>
-            <li className={`is-${v.feeling}`}>Serving: {FEELINGS.find((f) => f.value === v.feeling)?.label ?? v.feeling}</li>
-            <li>Support: {SUPPORT.find((x) => x.value === v.support_needed)?.label}</li>
-            {v.growth_area && <li>Focus: {focusName(v.growth_area as FocusArea)}</li>}
-          </ul>
-        </section>
+            ) : undefined
+          }
+          pills={[
+            { label: `Held ${shortDate(v.held_on)}` },
+            { label: `Serving: ${FEELINGS.find((f) => f.value === v.feeling)?.label ?? v.feeling}`, tone: FEEL_PILL[v.feeling as Feeling] },
+            { label: `Support: ${SUPPORT.find((x) => x.value === v.support_needed)?.label ?? ''}` },
+            ...(v.growth_area ? [{ label: `Focus: ${focusName(v.growth_area as FocusArea)}` }] : []),
+          ]}
+        />
         {ro && <Notice tone="info">View only: one-to-ones are written by the Team Lead who held them.</Notice>}
         {(values.error || prompts.error || answers.error) && (
           <Notice tone="danger" title="Part of this one-to-one did not load">
@@ -308,20 +304,20 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
 
         <div className="app-oto-story">
           <Card title="Belonging and role">
-            <dl>
-              <dt>Sense of family</dt>
-              <dd>{said(v.sense_of_family)}</dd>
-              <dt>Competence in their role</dt>
-              <dd>{said(v.competence)}</dd>
-            </dl>
+            <Answers
+              items={[
+                { label: 'Sense of family', value: v.sense_of_family },
+                { label: 'Competence in their role', value: v.competence },
+              ]}
+            />
           </Card>
           <Card title="Growth">
-            <dl>
-              <dt>Development goal</dt>
-              <dd>{said(v.development_goal)}</dd>
-              <dt>Notes about serving</dt>
-              <dd>{said(v.notes)}</dd>
-            </dl>
+            <Answers
+              items={[
+                { label: 'Development goal', value: v.development_goal },
+                { label: 'Notes about serving', value: v.notes },
+              ]}
+            />
           </Card>
 
           {/* Values are named with a note, never scored (R20). */}
@@ -329,28 +325,16 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
             {!values.data ? (
               <LoadingState />
             ) : v.value_lived_id || v.value_to_grow_id ? (
-              <ul className="app-oto-pair">
-                {[
+              <ValuePair
+                items={[
                   { label: 'Lived out', id: v.value_lived_id, val: lived, note: v.value_lived_note },
                   { label: 'To grow in', id: v.value_to_grow_id, val: grow, note: v.value_to_grow_note },
                 ]
                   .filter((x) => x.id) // V04: a value no longer in the list still shows, with its note
-                  .map((x) => (
-                    <li key={x.label} className={x.val?.cls}>
-                      <span className="app-oto-letter" aria-hidden="true">
-                        {x.val?.letter ?? '?'}
-                      </span>
-                      <div>
-                        <strong>
-                          {x.label} · {x.val?.name ?? 'a value no longer in the list'}
-                        </strong>
-                        {x.note.trim() ? x.note : <span className="app-oto-empty">No note.</span>}
-                      </div>
-                    </li>
-                  ))}
-              </ul>
+                  .map((x) => ({ label: x.label, letter: x.val?.letter, name: x.val?.name ?? 'a value no longer in the list', note: x.note.trim(), position: x.val?.position }))}
+              />
             ) : (
-              <p className="app-oto-empty" style={{ margin: 0 }}>No values written.</p>
+              <p className="tec-muted" style={{ margin: 0 }}>No values written.</p>
             )}
           </Card>
 
@@ -365,24 +349,17 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
             {v.growth_area ? (
               <div className="app-oto-step">
                 <strong>{focusName(v.growth_area as FocusArea)} · next step</strong>
-                {said(v.growth_step)}
+                {v.growth_step.trim() ? v.growth_step : <span className="tec-muted">Not written.</span>}
               </div>
             ) : (
-              <p className="app-oto-empty" style={{ margin: 0 }}>No area chosen.</p>
+              <p className="tec-muted" style={{ margin: 0 }}>No area chosen.</p>
             )}
             {personId && <TakingPartLine personId={personId} quarter={oto.quarter_start} />}
           </Card>
 
           {answered.length > 0 && (
             <Card title="Questions from the leadership">
-              <dl>
-                {answered.map((p) => (
-                  <div key={p.id}>
-                    <dt>{p.question}</dt>
-                    <dd>{answerFor(p.id)}</dd>
-                  </div>
-                ))}
-              </dl>
+              <Answers items={answered.map((p) => ({ label: p.question, value: answerFor(p.id) }))} />
             </Card>
           )}
 

@@ -6,7 +6,8 @@
 // The G-Squad Coordinator and Resident Pastor also manage the leadership's questions.
 // Layout (9 Dec 2026, design option A, "quarter pulse"): a navy band with the pickers and the
 // quarter's progress, compact member rows (to-hold first; two-line cards on phones, never
-// "Label value" stacks), and Values in Action as coloured tiles. Styles: .app-oto-* in app.css.
+// "Label value" stacks), and Values in Action as coloured tiles. Built from the TEC Design
+// System's PulseBand, PersonList and ValueTiles (added to the system on 9 Dec 2026).
 // -------------------------------------------------------------------------------------
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,7 +20,7 @@ import { FEELINGS, quarterEnd, quarterLabel, recentQuarters, SUPPORT, useOneToOn
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, Chip, SelectField } = TEC;
+const { SectionHeading, Card, Notice, Chip, SelectField, PulseBand, PersonList, ValueTiles } = TEC;
 
 export function OneToOnes() {
   const me = useMe();
@@ -66,7 +67,7 @@ export function OneToOnes() {
           canWrite={canWrite}
           isCurrent={quarter === quarters[0]}
           pickers={
-            <div className="app-oto-pickers">
+            <div>
               <SelectField
                 id="oto-unit"
                 label="Team"
@@ -85,8 +86,8 @@ export function OneToOnes() {
 
 // Chip tone per feeling: the two that may need care stand out (warn, danger); the others read as fine.
 const FEEL_TONE: Record<Feeling, 'ok' | 'info' | 'warn' | 'danger'> = { thriving: 'ok', doing_well: 'info', finding_it_hard: 'warn', overstretched: 'danger' };
-// Dot colour per feeling in the navy band: tokens only, and always beside the feeling's name.
-const FEEL_DOT: Record<Feeling, string> = { thriving: 'var(--lime)', doing_well: 'var(--data-2)', finding_it_hard: 'var(--signal-amber)', overstretched: 'var(--data-4)' };
+// Dot tone per feeling in the pulse band (TEC tones; always beside the feeling's name).
+const FEEL_DOT: Record<Feeling, 'lime' | 'sky' | 'amber' | 'coral'> = { thriving: 'lime', doing_well: 'sky', finding_it_hard: 'amber', overstretched: 'coral' };
 
 const initials = (first: string, surname: string) => `${first.charAt(0)}${surname.charAt(0)}`.toUpperCase();
 
@@ -114,8 +115,7 @@ function TeamQuarter({
   const byPerson = new Map((otos.data ?? []).map((o) => [o.person_id, o]));
   const held = team.filter((m) => byPerson.has(m.person_id)).length;
   const toHold = team.length - held;
-  const pct = team.length ? Math.round((held / team.length) * 100) : 0;
-
+  
   // Who still needs a one-to-one comes first (the Team Lead's to-do), then by surname.
   const surname = (personId: string) => nameMap.get(personId)?.surname ?? '';
   const sorted = [...team].sort(
@@ -127,98 +127,55 @@ function TeamQuarter({
 
   return (
     <>
-      {/* The pulse band: the pickers, then this quarter's progress. */}
-      <section className="app-oto-pulse" aria-label={`${unitName}, ${quarterLabel(quarter)}`}>
-        <div>
-          {pickers}
-          <p className="app-oto-intro">
-            Once a quarter, each member and their Team Lead talk about the ASHLIE values, belonging, their role and their walk with God.
-            Values are recognised, never scored.
-          </p>
-        </div>
-        <div>
-          <p className="app-oto-count" style={{ margin: 0 }}>
-            <strong>{otos.data ? held : '–'}</strong>
-            <span>of {team.length} held</span>
-            {otos.data && toHold > 0 && <span className="app-oto-todo">{toHold} to hold</span>}
-          </p>
-          <div className="app-oto-bar" role="img" aria-label={otos.data ? `${held} of ${team.length} one-to-ones held` : 'Loading'}>
-            <span style={{ width: `${pct}%` }} />
-          </div>
-          {otos.data && held > 0 && (
-            <ul className="app-oto-feel" aria-label="How serving feels">
-              {feelings.map((f) => (
-                <li key={f.value}>
-                  <span className="app-oto-dot" style={{ background: FEEL_DOT[f.value] }} aria-hidden="true" />
-                  {f.label} {f.n}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
+      {/* The pulse band (TEC PulseBand): the pickers, then this quarter's progress. */}
+      <PulseBand
+        label={`${unitName}, ${quarterLabel(quarter)}`}
+        controls={pickers}
+        intro="Once a quarter, each member and their Team Lead talk about the ASHLIE values, belonging, their role and their walk with God. Values are recognised, never scored."
+        value={otos.data ? held : undefined}
+        total={team.length}
+        unit="held"
+        todo={otos.data && toHold > 0 ? `${toHold} to hold` : undefined}
+        breakdownLabel="How serving feels"
+        breakdown={otos.data && held > 0 ? feelings.map((f) => ({ label: f.label, n: f.n, tone: FEEL_DOT[f.value] })) : undefined}
+      />
 
       <Card title={`${unitName} team`}>
         {(memberships.isPending || otos.isPending) && <LoadingState />}
         {(memberships.error || otos.error) && <Notice tone="danger">{friendlyError(memberships.error ?? otos.error)}</Notice>}
         {memberships.data && team.length === 0 && <p>No one in this team yet.</p>}
         {otos.data && team.length > 0 && (
-          <ul className="app-oto-list" aria-label={`Members of ${unitName}`}>
-            {/* Column headings for sighted readers on wider screens; each row also reads well on its own. */}
-            <li className="app-oto-row app-oto-cols" aria-hidden="true">
-              <span>Member</span>
-              <span>One-to-one</span>
-              <span>Serving</span>
-              <span>Support needed</span>
-              <span />
-            </li>
-            {sorted.map((m) => {
+          // TEC PersonList: one row per member; two-line cards on phones; each cell is labelled for screen readers.
+          <PersonList
+            label={`Members of ${unitName}`}
+            nameLabel="Member"
+            columns={['One-to-one', 'Serving', 'Support needed']}
+            rows={sorted.map((m) => {
               const o = byPerson.get(m.person_id);
               const n = nameMap.get(m.person_id);
               const name = n ? `${n.first_name} ${n.surname}` : 'Member';
-              return (
-                <li key={m.id} className="app-oto-row">
-                  <span className="app-oto-who">
-                    <span className={o ? 'app-oto-avatar' : 'app-oto-avatar is-todo'} aria-hidden="true">
-                      {n ? initials(n.first_name, n.surname) : '?'}
-                    </span>
-                    <span>{name}</span>
-                  </span>
-                  <span className="app-oto-meta">
-                    <span className="app-oto-when">{o ? `Held ${shortDate(o.held_on)}` : 'Not yet'}</span>
-                    <span>
-                      {/* The headings are hidden from screen readers, so each value says what it is (security review 82, O01). */}
-                      {o && (
-                        <>
-                          <span className="app-visually-hidden">Serving: </span>
-                          <Chip tone={FEEL_TONE[o.feeling]}>{FEELINGS.find((f) => f.value === o.feeling)?.label ?? o.feeling}</Chip>
-                        </>
-                      )}
-                    </span>
-                    <span className="app-oto-support">
-                      {o && (
-                        <>
-                          <span className="app-visually-hidden">Support needed: </span>
-                          {SUPPORT.find((s) => s.value === o.support_needed)?.label}
-                        </>
-                      )}
-                    </span>
-                  </span>
-                  <span className="app-oto-act">
-                    {o ? (
-                      <Link to={`/one-to-ones/${o.id}`} aria-label={`Open ${name}'s one-to-one`}>
-                        Open
-                      </Link>
-                    ) : canWrite && isCurrent ? (
-                      <Link to={`/one-to-ones/new?unit=${unitId}&person=${m.person_id}`} className="tec-btn tec-btn-lime tec-btn-sm" aria-label={`Record ${name}'s one-to-one`}>
-                        Record
-                      </Link>
-                    ) : null}
-                  </span>
-                </li>
-              );
+              return {
+                id: m.id,
+                name,
+                initials: n ? initials(n.first_name, n.surname) : '?',
+                pending: !o,
+                cells: [
+                  o ? `Held ${shortDate(o.held_on)}` : 'Not yet',
+                  o ? <Chip tone={FEEL_TONE[o.feeling]}>{FEELINGS.find((f) => f.value === o.feeling)?.label ?? o.feeling}</Chip> : null,
+                  o ? SUPPORT.find((x) => x.value === o.support_needed)?.label : null,
+                ],
+                action: o ? (
+                  <Link to={`/one-to-ones/${o.id}`} aria-label={`Open ${name}'s one-to-one`}>
+                    Open
+                  </Link>
+                ) : canWrite && isCurrent ? (
+                  <Link to={`/one-to-ones/new?unit=${unitId}&person=${m.person_id}`} className="tec-btn tec-btn-lime tec-btn-sm" aria-label={`Record ${name}'s one-to-one`}>
+                    Record
+                  </Link>
+                ) : null,
+              };
             })}
-          </ul>
+          />
         )}
         {!canWrite && <p className="type-caption" style={{ margin: 0 }}>View only: one-to-ones are recorded by the team's Team Lead.</p>}
       </Card>
@@ -228,22 +185,8 @@ function TeamQuarter({
           Recognitions for {unitName}, counted by value. Values are recognised, never scored or compared between people.
         </p>
         {counts.error && <Notice tone="danger">{friendlyError(counts.error)}</Notice>}
-        {counts.data && (
-          <ul className="app-oto-values">
-            {counts.data.map((c, i) => (
-              // Colours follow each value's place in the list: they tell values apart, never rank them (R20).
-              <li key={c.letter} className={`app-oto-v${(i % 6) + 1}`}>
-                <span className="app-oto-letter" aria-hidden="true">
-                  {c.letter}
-                </span>
-                <span>
-                  <strong>{c.recognitions}</strong>
-                  <small>{c.value_name}</small>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {/* TEC ValueTiles: colours follow each value's place in the list, never a rank (R20). */}
+        {counts.data && <ValueTiles label="Recognitions by value" items={counts.data.map((c) => ({ letter: c.letter, name: c.value_name, count: c.recognitions }))} />}
       </Card>
     </>
   );
