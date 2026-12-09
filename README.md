@@ -51,7 +51,7 @@ Database changes are **always new migration files** in `supabase/migrations/`, n
 1. **Supabase:** Authentication > Sign In / Providers > Email: turn **off** "Allow new users to sign up" (the app is invite-only). Set the Site URL to the Netlify address and add it under Redirect URLs.
 2. **GitHub:** Settings > Environments > create `supabase-test` with secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` and variable `SUPABASE_PROJECT_REF` (used by the Sample data and Auth email templates workflows). Connect the repository to the project with Supabase's GitHub integration, which applies migrations and Edge Functions from `main`; run `supabase/seed.sql` once in the SQL editor.
 3. **Netlify:** import this repository; set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
-4. **Branch protection:** require the CI checks and one review before merging to `main`.
+4. **Branch protection (two rulesets on `main`):** `Guardian` requires a pull request with a code owner's approval (`.github/CODEOWNERS`), dismissed when new commits arrive; repository admins may bypass it **for pull requests only**, so Paul can merge his own work without a second approver but never push straight to `main`. `Checks` requires the `app` and `database` GitHub Actions checks and blocks force-pushes and deletion, with **no** bypass. Before using the bypass, check every commit on the pull request is Paul's. The `supabase-test` environment is limited to `main` with Paul as required reviewer. Contributors: see [CONTRIBUTING.md](CONTRIBUTING.md).
 5. **First Operations Lead:** invite them in Supabase Auth, then add their `app_users` and `role_assignments` rows (see [docs/database.md](docs/database.md)). They invite everyone else.
 
 ## Data
