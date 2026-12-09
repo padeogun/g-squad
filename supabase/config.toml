@@ -473,3 +473,10 @@ verify_jwt = true
 [functions.data-controls]
 enabled = true
 verify_jwt = true
+
+# Migration 67 (network platform slice 2): Network Admin actions that need the server key
+# (adding a church, inviting network leaders, sending an approved first Resident Pastor's
+# invitation). Checks the caller in the database first; see the file's header.
+[functions.network-admin]
+enabled = true
+verify_jwt = true

@@ -109,7 +109,7 @@ async function tick(admin: SupabaseClient): Promise<Response> {
   // every claimed issue's id and outcome).
   const results = { sent: 0, retry: 0, error: 0 };
 
-  for (const issue of (due ?? []) as { issue_id: string; live: boolean }[]) {
+  for (const issue of (due ?? []) as { issue_id: string; church_id: string; live: boolean }[]) {
     const { data: content, error: cErr } = await admin.rpc('newsletter_send_content', { p_issue: issue.issue_id });
     if (cErr || !content) {
       await admin.rpc('newsletter_finish', { p_issue: issue.issue_id, p_error: 'The approved content could not be read' });
@@ -118,6 +118,9 @@ async function tick(admin: SupabaseClient): Promise<Response> {
     }
     const c = content as IssueContent;
     const subject = subjectFor(c, !issue.live);
+    // Each church in the network sends the Brief in its own name.
+    const { data: church } = await admin.from('churches').select('name').eq('id', issue.church_id).maybeSingle();
+    const churchName = (church as { name?: string } | null)?.name;
     let failure: string | null = null;
 
     for (let n = 0; n < MAX_BATCHES_PER_RUN && !failure; n++) {
@@ -133,8 +136,8 @@ async function tick(admin: SupabaseClient): Promise<Response> {
         from: FROM!,
         to: [r.email],
         subject,
-        html: renderHtml(c, { appUrl: APP_URL, firstName: r.first_name, links: r.links, test: !issue.live }),
-        text: renderText(c, { appUrl: APP_URL, firstName: r.first_name, links: r.links, test: !issue.live }),
+        html: renderHtml(c, { appUrl: APP_URL, firstName: r.first_name, links: r.links, test: !issue.live, churchName }),
+        text: renderText(c, { appUrl: APP_URL, firstName: r.first_name, links: r.links, test: !issue.live, churchName }),
         headers: r.links ? unsubscribeHeaders(FUNCTIONS_URL, r.links.unsubscribe) : undefined,
       }));
       const who = (r: (typeof list)[number]) => (r.person_id ? { person_id: r.person_id } : { test_address: r.email });
@@ -184,13 +187,19 @@ async function testSend(req: Request, issueId: string, cors: Record<string, stri
   const { data: content, error: cErr } = await asCaller.rpc('newsletter_issue_content', { p_issue: issueId });
   if (cErr || !content) return json(403, { error: 'Not allowed' }, cors);
   const c = content as IssueContent;
+  // The caller's own church name (row-level security: the issue and the church are theirs).
+  const { data: own } = await asCaller.from('newsletter_issues').select('church_id').eq('id', issueId).maybeSingle();
+  const { data: church } = own
+    ? await asCaller.from('churches').select('name').eq('id', (own as { church_id: string }).church_id).maybeSingle()
+    : { data: null };
+  const churchName = (church as { name?: string } | null)?.name;
   const to = ((list ?? []) as string[]).slice(0, 10);
   const emails: OutEmail[] = to.map((addr) => ({
     from: FROM!,
     to: [addr],
     subject: subjectFor(c, true),
-    html: renderHtml(c, { appUrl: APP_URL, links: null, test: true }),
-    text: renderText(c, { appUrl: APP_URL, links: null, test: true }),
+    html: renderHtml(c, { appUrl: APP_URL, links: null, test: true, churchName }),
+    text: renderText(c, { appUrl: APP_URL, links: null, test: true, churchName }),
   }));
   // A fresh key each time: a test is meant to be sent again after an edit.
   const sent = await sendBatch(emails, `gsquad-test-${issueId}-${crypto.randomUUID()}`);

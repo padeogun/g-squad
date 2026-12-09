@@ -672,6 +672,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"first_pastor_requests": {
+                  Row: {
+                    "church_id": string,"completed_at": string | null,"decided_at": string | null,"decided_by": string | null,"email": string,"first_name": string,"id": string,"network_id": string,"requested_at": string,"requested_by": string,"status": string,"surname": string,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"completed_at"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"email": string,"first_name": string,"id"?: string,"network_id": string,"requested_at"?: string,"requested_by": string,"status"?: string,"surname": string,"user_id"?: string | null
+                  }
+                  Update: {
+                    "church_id"?: string,"completed_at"?: string | null,"decided_at"?: string | null,"decided_by"?: string | null,"email"?: string,"first_name"?: string,"id"?: string,"network_id"?: string,"requested_at"?: string,"requested_by"?: string,"status"?: string,"surname"?: string,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "first_pastor_requests_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "first_pastor_requests_network_id_fkey"
+      columns: ["network_id"]
+isOneToOne: false
+      referencedRelation: "networks"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"goal_progress": {
                   Row: {
                     "church_id": string,"goal_id": string,"id": string,"note": string | null,"quarter": string,"recorded_by": string | null,"updated_at": string,"value": number
@@ -2769,8 +2795,14 @@ isOneToOne: false
               "basis": number,"cost_forecast": number,"kind": string,"over": number,"project_id": string,"project_name": string
             }[]
                            },
+"can_add_church":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
 "can_change_signin_email":
 { Args: { "p_user": string }; Returns: boolean
+                           },
+"can_invite_network_leader":
+{ Args: Record<PropertyKey, never>; Returns: string
                            },
 "cancel_absence":
 { Args: { "p_id": string }; Returns: undefined
@@ -2782,6 +2814,11 @@ isOneToOne: false
                            },
 "church_dashboard":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"church_resident_pastor_cover":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "has_resident_pastor": boolean,"interim_name": string
+            }[]
                            },
 "claim_invitation_email":
 { Args: { "p_limit": number,"p_user": string }; Returns: string
@@ -2822,6 +2859,9 @@ isOneToOne: false
 "decide_deletion":
 { Args: { "p_approve": boolean,"p_id": string }; Returns: string
                            },
+"decide_first_pastor":
+{ Args: { "p_approve": boolean,"p_request": string }; Returns: undefined
+                           },
 "decide_serving_approval":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string }; Returns: undefined
                            },
@@ -2847,6 +2887,11 @@ isOneToOne: false
                            },
 "finish_signin_email_change":
 { Args: { "p_id": string,"p_sent": boolean }; Returns: undefined
+                           },
+"first_pastor_to_send":
+{ Args: { "p_request": string }; Returns: {
+              "church_id": string,"email": string,"first_name": string,"surname": string
+            }[]
                            },
 "focus_areas_summary":
 { Args: { "p_quarter"?: string }; Returns: Json
@@ -2958,6 +3003,19 @@ isOneToOne: false
               "display_name": string,"ends_on": string,"user_id": string
             }[]
                            },
+"network_decide":
+{ Args: { "p_approve": boolean,"p_id": string,"p_kind": string,"p_note"?: string }; Returns: undefined
+                           },
+"network_resident_pastor_cover":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "church_id": string,"church_name": string,"has_resident_pastor": boolean,"interim_name": string
+            }[]
+                           },
+"network_waiting_decisions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "church_id": string,"church_name": string,"item_date": string,"item_id": string,"kind": string,"leader_name": string,"title": string
+            }[]
+                           },
 "newsletter_celebrations":
 { Args: { "p_issue_month": string }; Returns: {
               "day": number,"display_name": string,"kind": string,"month": number
@@ -3055,6 +3113,9 @@ isOneToOne: false
 "request_attendance_restore":
 { Args: { "p_exported_at"?: string,"p_rows": Json }; Returns: string
                            },
+"request_first_pastor":
+{ Args: { "p_church": string,"p_email": string,"p_first_name": string,"p_surname": string }; Returns: string
+                           },
 "request_leader_deletion":
 { Args: { "p_reason"?: string,"p_user": string }; Returns: string
                            },
@@ -3085,6 +3146,18 @@ isOneToOne: false
                            },
 "save_grid_as_template":
 { Args: { "p_grid": string,"p_name": string }; Returns: string
+                           },
+"server_add_network_user":
+{ Args: { "p_actor": string,"p_name": string,"p_user": string }; Returns: undefined
+                           },
+"server_complete_first_pastor":
+{ Args: { "p_actor": string,"p_request": string,"p_user": string }; Returns: undefined
+                           },
+"server_create_church":
+{ Args: { "p_actor": string,"p_name": string,"p_slug": string }; Returns: string
+                           },
+"server_user_id_by_email":
+{ Args: { "p_email": string }; Returns: string
                            },
 "serving_approvals":
 { Args: { "p_days"?: number }; Returns: {
@@ -3138,6 +3211,9 @@ isOneToOne: false
                            },
 "withdraw_deletion":
 { Args: { "p_id": string }; Returns: undefined
+                           },
+"withdraw_first_pastor":
+{ Args: { "p_request": string }; Returns: undefined
                            },
 "withdraw_recognition_sharing":
 { Args: { "p_recognition": string }; Returns: undefined

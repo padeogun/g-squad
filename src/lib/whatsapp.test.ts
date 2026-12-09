@@ -60,3 +60,13 @@ describe('requests', () => {
     expect(JSON.parse(String(init.body)).to).toBe('447700900123');
   });
 });
+
+// Network platform (migration 67): each church sends the KYC invitation in its own name.
+describe('plainText church name', () => {
+  it('uses the church named on the message', () => {
+    expect(plainText({ name: 'Ada', session: 'KYC', date: '', church: 'TEC Leeds' })).toContain('Know Your Church at TEC Leeds.');
+  });
+  it('falls back to TEC Manchester when no church is given', () => {
+    expect(plainText({ name: 'Ada', session: 'KYC', date: '' })).toContain('Know Your Church at TEC Manchester.');
+  });
+});

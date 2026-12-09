@@ -2592,3 +2592,59 @@ Independent review (a separate reviewer agent) of the change and the planned set
 - **C13 (informational).** Dependabot is fine as it stands.
 
 Unit and guard tests: 57 of 57 security-guard checks pass.
+
+## Security review 79 — Adding a church and its first Resident Pastor (migration 67, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** migration 67 (`20261209140000_network_church_setup.sql`), slice 2 of the network platform: `app.add_starter_lists`, `can_add_church` / `server_create_church`, `first_pastor_requests` with `request_first_pastor`, `decide_first_pastor`, `withdraw_first_pastor`, `first_pastor_to_send`, `server_complete_first_pastor`, `can_invite_network_leader` / `server_add_network_user` / `server_user_id_by_email`, and stricter `grant_network_role`, `end_network_role`, `deactivate_network_user`; the new `network-admin` Edge Function; each church's own name in the Greatness Brief and KYC email and WhatsApp texts.
+
+**Checked and found sound:** the actor named to the `server_*` functions comes from the verified token and is checked again in the database; every Edge Function action is checked AS THE CALLER (role, two-step sign-in, own network) before the server key is used; server-only functions are executable by service_role alone; CORS, origin and body limits as invite-leader; no email addresses in logs; a request completes once and never after withdrawal; the new pastor's member record and role pass the existing guards; the church name comes from the database, never the caller, and is escaped in email.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| P01 | High | One Network Admin could invite a second address of their own as Network Pastor or Admin and approve their own first-Resident-Pastor request with it, gaining a church's faith and pastoral data. | Make the approver genuinely separate. | Fixed: Network Admin and Network Pastor roles are appointed, ended and switched off by the host only (TEC Manchester, on the server); Network Admins give portfolio roles only; approvals are also logged with whether the approver was appointed by the requester. 4 checks, 1 unit test. | migration 67, `network-admin` |
+| P02 | Medium | The person named as pastor could approve their own appointment. | Refuse when the approver's email matches. | Fixed. 1 check. | migration 67 |
+| P03 | Medium | A church whose Resident Pastor left or was switched off can get a new "first" pastor through the network, including one with real member data. | Owner decision. | Accepted for now: this is the recovery route when a church loses its only Resident Pastor; it always needs a second, host-appointed approver and is logged. To be confirmed with Paul. | migration 67 |
+| P04 | Medium | If giving the network role failed, a newly invited sign-in stayed with network access but no role. | Delete the sign-in this request created. | Fixed. | `network-admin/index.ts` |
+| P05 | Low | `server_complete_first_pastor` did not refuse a sign-in from another network. | Refuse it. | Fixed. 1 check. | migration 67 |
+| P06 | Low | Church names could hold line breaks or control characters, sent in WhatsApp and email. | Refuse them. | Fixed. 1 check. | migration 67 |
+| P07 | Low | Some revokes were untested. | Add checks. | Fixed. | tests |
+| P08 | Low | `invite_leader` shows a Network Admin whether an address already has a sign-in, and adds network access to an existing login without emailing it. | Notify the login. | Accepted: Network Admins only (two-step sign-in); needed so church leaders keep one login. Notification to follow with the network screens. | `network-admin/index.ts` |
+| P09 | Low | An approved request has no expiry. | Add one. | Accepted for now; can be withdrawn. | migration 67 |
+| P10 | Info | The "not yourself" check can be avoided with a mail alias. | — | Accepted: the separate, host-appointed approver is the real control (P01). | migration 67 |
+
+**Checks:** `npm run db:test`: 2138 of 2138 (after merging migration 66 from main; this migration numbered 67). `npm run check` passes (unit tests include the new request checks and church names in WhatsApp text).
+
+## Security review 80 — Interim Resident Pastor (migration 68, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** migration 68 (`20261209150000_interim_resident_pastor.sql`). Paul chose "Automatic, decisions only": while a church has no Resident Pastor in post, its Operations Lead makes the Resident Pastor's decisions through `app.acting_assignments()`, like a proxy on time off. Independent review by a separate reviewer agent.
+
+- **I01 (medium, fixed).** The Operations Lead manages every project and can change its owner, so they could set up a goal-based project and then approve it as interim (the gap already existed for an Operations Lead covering the Resident Pastor as proxy). `can_approve_project_acting` now never approves a goal-based project through acting for an Operations Lead, nor one in a team the caller leads. Tested.
+- **I02 (low, fixed in the header).** The Operations Lead edits every Sunday run of show, so P01 already stops the interim approving it; the header claimed otherwise. Sunday approval, church goals and goal-based projects wait for the new Resident Pastor. Tested.
+- **I03 (low, fixed).** `church_resident_pastor_cover` was open to member sign-ins with no role and returned the interim's account id. Now leaders only, name only. Tested.
+- **I04 (low, fixed).** An Operations Lead still holding the Coordinator role (accounts from before migration 42) is not made interim, so no one holds three senior roles.
+- **I05 (low, fixed).** "Has a Resident Pastor" now uses `app.church_has_pastor` (migration 67) everywhere.
+- **I06 (info).** The "no Resident Pastor" state cannot be created on purpose: only the Resident Pastor can end their role or switch off their account; deletion refuses them. The only other route is the system sample-data removal; noted for the go-live checklist.
+- **I07 (info, to confirm with Paul).** No read access widens: every caller of `acting_has_role` / `acting_assignments` is a decision check or an update policy. Time off that the Resident Pastor would decide (including the Operations Lead's own) waits while there is none, as P02.
+- **I08 (info).** `log_acting` keeps everything and now marks interim decisions.
+- **I09 (info).** `network_resident_pastor_cover` is limited to two-step sign-in and the caller's own network; names only.
+- **I10 (info, partly done).** Tests added for I01 to I03; remaining suggestions (cross-church Operations Lead, faith and pastoral functions) are covered by existing read checks that this migration does not change.
+
+Database checks: 2,157 of 2,157 pass.
+
+## Security review 81 — Network Pastor decides while a church has no Resident Pastor (migration 69, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** migration 69 (`20261209160000_network_pastor_decides.sql`). Paul chose "Network Pastor decides them": what the interim cannot approve (church goals, goal-based projects, the Sunday run of show, Resident-Pastor-route time off) is decided by the Network Pastor. `network_decide` opens a transaction-local network acting context for one church, so the normal triggers and `decide_absence` run every check. Independent review by a separate reviewer agent.
+
+- **Q01 (medium-high, fixed).** Church role checks (`app.has_role` and the rest) do not look at the church, so a Network Pastor who also has a church sign-in would carry their home roles into the other church (for example deciding Coordinator-route time off). Network acting is now only for a network-only sign-in, and time off only on the Resident Pastor's route. Tested.
+- **Q02 (medium, fixed).** The same rule stops a Network Pastor deciding for their own church this way.
+- **Q03 (low, fixed).** A send-back reached draft goals (including team drafts) and overwrote their note. Now a goal is approved when submitted (or a church goal in draft) and sent back only when submitted. Tested.
+- **Q04 (low, fixed).** The Sunday approval had no status filter. Now only a finalised grid. Tested.
+- **Q05 (info).** The `gsquad.network_acting` setting is set only inside `network_decide`; PostgREST cannot set it; it is transaction-local, reset on abort and cleared on every path.
+- **Q06 (info).** The extra call in `app.current_church_id()` costs a setting lookup when acting is off.
+- **Q07 (info, fixed).** Goal-based projects with safeguarding notes are no longer listed (acting cannot approve them).
+- **Q08 (info, accepted).** `decide_absence` labels the decision `as_deputy_resident_pastor`; the church log's acting entry and the network audit log show it was the Network Pastor.
+- **Q09 (info, partly done).** Tests added for Q01 to Q04; church reads stay closed after the call (context cleared, tested).
+
+**To tell Paul:** a Network Pastor who also has a church sign-in needs a separate network-only sign-in to make these decisions.
+
+Database checks: 2,184 of 2,184 pass.
