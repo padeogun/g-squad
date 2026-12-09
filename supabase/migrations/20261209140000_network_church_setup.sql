@@ -450,7 +450,7 @@ revoke all on function public.first_pastor_to_send(uuid) from public, anon;
 grant execute on function public.first_pastor_to_send(uuid) to authenticated, service_role;
 
 -- -------------------------------------------------------------------------------------
--- 5. Senior network roles are appointed by the host only (security review 78, P01)
+-- 5. Senior network roles are appointed by the host only (security review 79, P01)
 -- -------------------------------------------------------------------------------------
 -- Without this, one Network Admin could invite a second address of their own, make it a
 -- Network Pastor or Admin, and approve their own first-Resident-Pastor request with it,

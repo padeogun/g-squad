@@ -8984,7 +8984,7 @@ select test.ok(test.err('select public.can_invite_network_leader()') like 'Only 
 reset role;
 select set_config('request.jwt.claim.aal', '', false); select test.login('');
 
--- ---------- Migration 67 security review 78 (P01-P07) ---------------------------------------
+-- ---------- Migration 67 security review 79 (P01-P07) ---------------------------------------
 select test.ok(not has_function_privilege('anon', 'public.request_first_pastor(uuid, text, text, text)', 'execute')
                and not has_function_privilege('anon', 'public.decide_first_pastor(uuid, boolean)', 'execute')
                and not has_function_privilege('anon', 'public.withdraw_first_pastor(uuid)', 'execute')
@@ -9051,7 +9051,7 @@ select test.ok(test.err(format('select public.server_complete_first_pastor(%L, %
                  like 'That sign-in belongs to another network%', 'M66 P05: another network''s sign-in cannot complete a request');
 select test.ok(not app.church_has_pastor(test.id('york')), 'M66 P05: ... and the church still has no Resident Pastor');
 
--- ---------- Security review 78 P01: senior network roles are appointed by the host -------
+-- ---------- Security review 79 P01: senior network roles are appointed by the host -------
 select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('someone'), 'network_pastor'))
                  like '%appointed by the host%', 'P01: a Network Admin cannot appoint a Network Pastor');

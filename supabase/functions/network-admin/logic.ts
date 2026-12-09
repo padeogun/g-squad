@@ -44,7 +44,7 @@ export function validateNetworkRequest(body: unknown): { ok: true; value: Networ
       if (!email || !EMAIL.test(email)) return { ok: false, error: 'Give a valid email address' };
       if (!display_name) return { ok: false, error: 'Give the leader\'s name' };
       if (!NETWORK_ROLES.includes(role)) return { ok: false, error: 'Choose a network role' };
-      // Security review 78 P01: Network Admin and Network Pastor are appointed by the host.
+      // Security review 79 P01: Network Admin and Network Pastor are appointed by the host.
       if (role !== 'network_portfolio') return { ok: false, error: 'Network Admin and Network Pastor roles are appointed by the host, not in the app' };
       // A portfolio role names its portfolio; the other roles carry none (as the database checks).
       if ((role === 'network_portfolio') !== (portfolio !== null)) {

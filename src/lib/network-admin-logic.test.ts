@@ -19,7 +19,7 @@ describe('validateNetworkRequest', () => {
     expect(validateNetworkRequest({ action: 'invite_leader', email: 'a@example.org', display_name: 'A', role: 'network_portfolio' }).ok).toBe(false);
     expect(validateNetworkRequest({ action: 'invite_leader', email: 'a@example.org', display_name: 'A', role: 'network_pastor', portfolio: 'X' }).ok).toBe(false);
   });
-  it('refuses senior network roles (appointed by the host, review 78 P01)', () => {
+  it('refuses senior network roles (appointed by the host, review 79 P01)', () => {
     expect(validateNetworkRequest({ action: 'invite_leader', email: 'a@example.org', display_name: 'A', role: 'network_pastor' }).ok).toBe(false);
     expect(validateNetworkRequest({ action: 'invite_leader', email: 'a@example.org', display_name: 'A', role: 'network_admin' }).ok).toBe(false);
   });
