@@ -2526,3 +2526,47 @@ Database checks: 1,989 of 1,989 pass.
 **Design review findings still to build (from the A2 design review):** first Resident Pastor of a new church confirmed outside the app or by a second person (finding 1) and `create_church` limited to the Network Admin (finding 3) in slice 2; figures packs built by the database, read-only once submitted, with small-number rules (findings 4, 5) in slice 3. Existing Low: five definer yes/no helpers (`project_has_history`, `is_maturity_event`, `is_leadership_unit`, `goal_fits_project`, `acting_has_role`) answer about record ids in any church; to fix separately.
 
 **Checks:** `npm run db:test`: 2035 of 2035 after merging migrations 61 to 64 from main (this migration renumbered 65 so it runs after them; the leader-resources storage rules also depend on the church, so network sign-ins reach no files). `npm run check` passes.
+## Security review 77 — Time off reasons, decline comments and emails (migration 66, 8 Dec 2026)
+
+What changed (Paul, 8 Dec 2026, after comparing Time off with the "Leadership Absence Manager" specification):
+- A leader may give a reason for time off (optional, up to 500 characters). This reverses the "no reason" decision of 3 Dec 2026. The reason can be read only through `absence_list()`, by the leader, the deciders on its route and whoever decided it. Column grants keep it, and the decline comment, out of direct table reads.
+- Declining needs a comment (up to 500 characters). Only the leader and whoever decided see it.
+- Each change queues emails in `absence_emails`, in the same transaction:
+  - the approvers, when time off is booked or withdrawn;
+  - the leader, when it is decided or ended early;
+  - the proxy, when the hand-over starts or ends;
+  - the Operations Lead, when the Resident Pastor records time off.
+  The new `send-absence-emails` Edge Function sends the queue through Resend. pg_cron calls it every 5 minutes, and the app calls it after each change. Emails never carry the reason.
+- The Time off page shows days and Sundays for each period. The Dashboard shows how many leaders have taken time off this year.
+
+Independent review (a separate reviewer agent) of the migration, the function, the screens and the checks. Findings and fixes:
+
+- **C01 (low, fixed).** The Resident Pastor, who may decide any waiting request, saw every reason. The reason now goes only to the deciders on the route (`app.absence_deciders`; the Resident Pastor only when the route has nobody). A Team Lead covering their own Deputy sees it as the Deputy's decider. Check added.
+- **C02 (low, fixed).** A cancelled or declined request kept its reason until its end date, however far off, and the leader could not remove it. Now:
+  - cancelling or declining clears the reason;
+  - the nightly job clears any reason left on ended, declined or cancelled time off;
+  - `clear_absence_reason()` lets the leader remove it, with a "Remove reason" button;
+  - the screen says no medical details are needed;
+  - the decline box asks the decider not to repeat the reason.
+  Checks added.
+- **C03 (low, fixed).** Booking and cancelling over and over sent unlimited emails to approvers. Each leader can now book at most 10 times a day. A "withdrawn" email is closed unsent when its approver was never told of the request. Checks added.
+- **C04 (info, fixed).** The open `tick` endpoint answered with counts, which showed when time off was being booked. It now answers only `{ ok: true }`.
+- **C05 (info, fixed).** The queue now links (church, absence) and (church, recipient), as P10 does. Check added.
+- **C06 (info, open for Paul).** DPIA and privacy notice:
+  - record the reason as possible health data, kept as above;
+  - record Resend as the processor for time-off emails (names, addresses, dates and decline comments);
+  - backups keep a cleared reason for the backup period;
+  - the subject-access export (`export_person`) does not yet include time off.
+- **C07 (info, fixed).** A run stops starting new sends after 90 seconds, so it stays inside the function's time limit. Unsent rows are retried 15 minutes later. Resend's 409 is treated as already sent, as the row id is the idempotency key.
+
+Checked and fine:
+- The column grants hold, and the queue has row-level security with no grants.
+- New functions are security definer with an empty search path. The server functions are service-role only.
+- The audit log records only whether a reason or comment was given.
+- Re-created functions keep P02, P03, P05, P08, P10, Q09, Y04 and the migration-60 team rule.
+- HTML is escaped and subjects are one line.
+- Recipients always come from the same church, and test or sample domains are never sent to.
+
+Function secrets: `ABSENCE_FROM` (optional; falls back to `ACCOUNT_FROM`, then `NEWSLETTER_FROM`). No new key in the browser.
+
+Database checks: 2,081 of 2,081 pass (after merging main). Unit tests: 397 of 397 pass.

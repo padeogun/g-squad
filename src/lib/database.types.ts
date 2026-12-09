@@ -6,16 +6,48 @@ export type Database = {
   
   "public": {
           Tables: {
-            "absences": {
+            "absence_emails": {
                   Row: {
-                    "approver_purpose_ids": (string)[],"approver_role": string,"approver_unit_ids": (string)[],"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"ends_on": string,"handed_roles": NonNullable<Json>,"holiday_id": string | null,"id": string,"proxy_user_id": string | null,"starts_on": string,"status": string,"user_id": string
+                    "absence_id": string,"attempts": number,"church_id": string,"claimed_at": string | null,"created_at": string,"id": string,"kind": string,"outcome": string | null,"recipient": string,"sent_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "approver_purpose_ids"?: (string)[],"approver_role": string,"approver_unit_ids"?: (string)[],"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"ends_on": string,"handed_roles"?: NonNullable<Json>,"holiday_id"?: string | null,"id"?: string,"proxy_user_id"?: string | null,"starts_on": string,"status"?: string,"user_id": string
+                    "absence_id": string,"attempts"?: number,"church_id": string,"claimed_at"?: string | null,"created_at"?: string,"id"?: string,"kind": string,"outcome"?: string | null,"recipient": string,"sent_at"?: string | null
                   }
                   Update: {
-                    "approver_purpose_ids"?: (string)[],"approver_role"?: string,"approver_unit_ids"?: (string)[],"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"ends_on"?: string,"handed_roles"?: NonNullable<Json>,"holiday_id"?: string | null,"id"?: string,"proxy_user_id"?: string | null,"starts_on"?: string,"status"?: string,"user_id"?: string
+                    "absence_id"?: string,"attempts"?: number,"church_id"?: string,"claimed_at"?: string | null,"created_at"?: string,"id"?: string,"kind"?: string,"outcome"?: string | null,"recipient"?: string,"sent_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "absence_emails_church_id_absence_id_fkey"
+      columns: ["church_id","absence_id"]
+isOneToOne: false
+      referencedRelation: "absences"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "absence_emails_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "absence_emails_church_id_recipient_fkey"
+      columns: ["church_id","recipient"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"absences": {
+                  Row: {
+                    "approver_purpose_ids": (string)[],"approver_role": string,"approver_unit_ids": (string)[],"cancelled_at": string | null,"church_id": string,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decision_note": string | null,"ends_on": string,"handed_roles": NonNullable<Json>,"holiday_id": string | null,"id": string,"proxy_user_id": string | null,"reason": string | null,"starts_on": string,"status": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "approver_purpose_ids"?: (string)[],"approver_role": string,"approver_unit_ids"?: (string)[],"cancelled_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"ends_on": string,"handed_roles"?: NonNullable<Json>,"holiday_id"?: string | null,"id"?: string,"proxy_user_id"?: string | null,"reason"?: string | null,"starts_on": string,"status"?: string,"user_id": string
+                  }
+                  Update: {
+                    "approver_purpose_ids"?: (string)[],"approver_role"?: string,"approver_unit_ids"?: (string)[],"cancelled_at"?: string | null,"church_id"?: string,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decision_note"?: string | null,"ends_on"?: string,"handed_roles"?: NonNullable<Json>,"holiday_id"?: string | null,"id"?: string,"proxy_user_id"?: string | null,"reason"?: string | null,"starts_on"?: string,"status"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -2700,12 +2732,20 @@ isOneToOne: false
           Functions: {
             "absence_counts":
 { Args: Record<PropertyKey, never>; Returns: {
-              "away_today": number,"starting_soon": number,"waiting_for_me": number
+              "away_today": number,"starting_soon": number,"taken_this_year": number,"waiting_for_me": number
             }[]
+                           },
+"absence_email_claim":
+{ Args: { "p_limit"?: number }; Returns: {
+              "church_name": string,"decider_name": string,"decision_note": string,"ends_on": string,"id": string,"kind": string,"person_name": string,"proxy_name": string,"starts_on": string,"to_email": string,"to_name": string
+            }[]
+                           },
+"absence_email_finish":
+{ Args: { "p_error"?: string,"p_final"?: boolean,"p_id": string }; Returns: undefined
                            },
 "absence_list":
 { Args: { "p_from"?: string }; Returns: {
-              "can_cancel": boolean,"can_decide": boolean,"can_revoke": boolean,"decider": string,"ends_on": string,"i_am_proxy": boolean,"id": string,"mine": boolean,"person_name": string,"proxy_name": string,"purposes": string,"roles": string,"starts_on": string,"status": string,"teams": string
+              "can_cancel": boolean,"can_decide": boolean,"can_revoke": boolean,"decider": string,"decision_note": string,"ends_on": string,"i_am_proxy": boolean,"id": string,"mine": boolean,"person_name": string,"proxy_name": string,"purposes": string,"reason": string,"roles": string,"starts_on": string,"status": string,"teams": string
             }[]
                            },
 "absence_proxy_options":
@@ -2751,6 +2791,9 @@ isOneToOne: false
               "new_email": string,"user_id": string
             }[]
                            },
+"clear_absence_reason":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
 "combined_senior_roles":
 { Args: Record<PropertyKey, never>; Returns: {
               "user_id": string
@@ -2771,7 +2814,7 @@ isOneToOne: false
 { Args: { "p_user": string }; Returns: undefined
                            },
 "decide_absence":
-{ Args: { "p_approve": boolean,"p_id": string }; Returns: undefined
+{ Args: { "p_approve": boolean,"p_comment"?: string,"p_id": string }; Returns: undefined
                            },
 "decide_attendance_restore":
 { Args: { "p_approve": boolean,"p_id": string }; Returns: string
@@ -3007,7 +3050,7 @@ isOneToOne: false
 { Args: { "p_grid": string,"p_segments": (string)[] }; Returns: undefined
                            },
 "request_absence":
-{ Args: { "p_ends": string,"p_proxy": string,"p_starts": string }; Returns: string
+{ Args: { "p_ends": string,"p_proxy": string,"p_reason"?: string,"p_starts": string }; Returns: string
                            },
 "request_attendance_restore":
 { Args: { "p_exported_at"?: string,"p_rows": Json }; Returns: string
