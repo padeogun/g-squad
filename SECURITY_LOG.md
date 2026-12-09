@@ -2504,3 +2504,25 @@ Independent review (a separate reviewer agent) of the change. Findings and fixes
 - **B06 (informational, accepted).** The project name and the line's text (up to 200 characters) are copied into the notice and kept for 12 months. The anonymise scrub does not rewrite them. Line descriptions should not name members; the go-live reset removes all notices.
 
 Database checks: 1,989 of 1,989 pass.
+
+
+## Security review 76 — Network foundation (migration 65, 6 Dec 2026)
+
+**Date:** 6 Dec 2026. **Scope:** migration 65 (`20261206100000_network_foundation.sql`), slice 1 of the network platform (design A2, review doc https://claude.ai/artifact/D4f5GDzzG1a1Z8ejuFuaem): `networks`, `churches.network_id`, `network_users`, `network_role_assignments`, `network_audit_log`, helpers (`app.session_aal`, `current_network_id`, `has_network_role`, `is_network_leader`, `only_network_id`, `network_audit`, `add_network_user`) and the Network Admin functions (`grant_network_role`, `end_network_role`, `deactivate_network_user`, `rename_network`).
+
+**Checked and found sound:** network sign-ins are not in `app_users`, so `app.current_church_id()` is null for them and every church table returns no rows (checked across every table with row-level security); the new `churches_network_read` and `networks_read` rules are false for anyone without a network role at two-step sign-in, so church users see exactly what they saw before; a church leader who also holds a network portfolio keeps the same church rows; all definer functions set `search_path = ''`; default table and function rights given to anon/authenticated are revoked; no one grants, ends or switches off their own network role.
+
+| ID | Severity | Finding | Recommended fix | Status | File |
+|----|----------|---------|-----------------|--------|------|
+| N01 | Medium | `app.session_aal()` read the single key `request.jwt.claim.aal` before the verified `request.jwt.claims`, so anything able to set that key could pass an aal1 session as aal2 (no such path through PostgREST today). | Use `request.jwt.claims` whenever it is present; the single key only when no claims exist (test shim). | Fixed. 2 checks (spoofed key refused, aal2 JWT accepted). | migration 65, tests |
+| N02 | Low | `add_network_user` let a leader of a church in network B join network A, so church and network rights no longer lined up. | Refuse when the account's church is in another network. | Fixed. 1 check. | migration 65, tests |
+| N03 | Low | Switching a leaver's sign-in back on was logged like a new sign-in. | Say `reactivated` in the log. | Fixed; their old roles stay ended (1 check). | migration 65, tests |
+| N04 | Low | Moving a church to another network (server only) was not logged. | Log it in both networks. | Fixed: `churches_network_move` trigger. 1 check. | migration 65, tests |
+| N05 | Low | No checks for anon, ending one's own role, roles in another network, renaming, or a switched-off sign-in. | Add them. | Fixed. | tests |
+| N06 | Info | The role-grant log entry did not name the portfolio. | Add it. | Fixed. | migration 65 |
+| N07 | Info | `app.only_network_id()` (default network of a new church) is not executable by service_role. | `create_church` (slice 2) must name the network. | Open, slice 2. | migration 65 |
+| N08 | Info | authenticated keeps REFERENCES and TRIGGER rights on the network tables from default grants. | None needed: the role cannot create objects. | Accepted. | — |
+
+**Design review findings still to build (from the A2 design review):** first Resident Pastor of a new church confirmed outside the app or by a second person (finding 1) and `create_church` limited to the Network Admin (finding 3) in slice 2; figures packs built by the database, read-only once submitted, with small-number rules (findings 4, 5) in slice 3. Existing Low: five definer yes/no helpers (`project_has_history`, `is_maturity_event`, `is_leadership_unit`, `goal_fits_project`, `acting_has_role`) answer about record ids in any church; to fix separately.
+
+**Checks:** `npm run db:test`: 2035 of 2035 after merging migrations 61 to 64 from main (this migration renumbered 65 so it runs after them; the leader-resources storage rules also depend on the church, so network sign-ins reach no files). `npm run check` passes.
