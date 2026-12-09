@@ -9148,6 +9148,109 @@ select test.ok(not app.is_interim_resident_pastor() and not app.acting_has_role(
                'M68: the interim ends when a Resident Pastor is in post');
 reset role; select test.login('');
 
+-- ---------- Migration 69: the Network Pastor decides while a church has no Resident Pastor ---
+-- Items waiting for the Resident Pastor in churchA (set up as the system).
+insert into public.goals (church_id, goal_year, statement, focus_area)
+values (test.id('churchA'), test.y() + 1, 'M69 church goal for next year', 'discipleship');
+insert into test.ids select 'm69_goal', id from public.goals where statement = 'M69 church goal for next year';
+-- The Pastoral Lead's time off, booked on their real route (to the Resident Pastor).
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, approver_role, approver_purpose_ids, approver_unit_ids)
+select test.id('churchA'), test.id('pastoral'), app.london_today() + 40, app.london_today() + 42, test.id('ops'),
+       r.approver_role, coalesce(r.purpose_ids, '{}'), coalesce(r.unit_ids, '{}')
+from app.absence_route(test.id('pastoral')) r;
+select test.ok((select approver_role = 'resident_pastor' from public.absences where user_id = test.id('pastoral') and starts_on = app.london_today() + 40),
+               'M69: (set-up) the Pastoral Lead''s time off goes to the Resident Pastor');
+insert into test.ids select 'm69_off', id from public.absences where user_id = test.id('pastoral') and starts_on = app.london_today() + 40;
+update public.projects set status = 'submitted' where id = test.id('goal');
+insert into test.ids select 'm69_sunday', id from public.service_grids where is_sunday and church_id = test.id('churchA')
+  order by service_date desc limit 1;
+update public.service_grids set status = 'finalised', approved_by = null, approved_at = null where id = test.id('m69_sunday');
+
+-- With a Resident Pastor in post, the Network Pastor decides nothing.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(not exists (select 1 from public.network_waiting_decisions() where church_id = test.id('churchA')),
+               'M69: nothing waits for the Network Pastor while the church has a Resident Pastor');
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'goal', test.id('m69_goal'))) like '%no Resident Pastor%',
+               'M69: ... and they cannot decide');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+update public.app_users set is_active = false where id = test.id('rp');
+
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(distinct kind) >= 3 from public.network_waiting_decisions() where church_id = test.id('churchA')),
+               'M69: the Network Pastor sees the goals, goal-based projects and time off waiting');
+select test.lives(format('select public.network_decide(%L, %L, true)', 'goal', test.id('m69_goal')), 'M69: the Network Pastor approves a church goal');
+select test.lives(format('select public.network_decide(%L, %L, false, %L)', 'project', test.id('goal'), 'Please add the measures'),
+                  'M69: ... sends a goal-based project back with a note');
+select test.ok(test.err(format('select public.network_decide(%L, %L, false)', 'time_off', test.id('m69_off'))) like 'Say why%',
+               'M69: a decline says why');
+select test.lives(format('select public.network_decide(%L, %L, true)', 'time_off', test.id('m69_off')), 'M69: ... and approves time off on the Resident Pastor''s route');
+select test.ok(test.err(format('select public.network_decide(%L, %L, false, %L)', 'sunday', test.id('m69_sunday'), 'x')) like '%approved; changes go%',
+               'M69: a Sunday run of show is approved, not sent back, by the network');
+select test.lives(format('select public.network_decide(%L, %L, true)', 'sunday', test.id('m69_sunday')), 'M69: the Network Pastor approves a finalised Sunday run of show');
+select test.ok(coalesce(current_setting('gsquad.network_acting', true), '') = '', 'M69: network acting is off again after the decision');
+select test.ok(app.current_church_id() is null, 'M69: ... so the Network Pastor is in no church''s context');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+select test.ok((select status = 'approved' and approved_by = test.id('net_pastor') from public.goals where id = test.id('m69_goal')),
+               'M69: the goal is approved in the Network Pastor''s name');
+select test.ok((select status = 'draft' and decision_note = 'Please add the measures' from public.projects where id = test.id('goal')),
+               'M69: the project is back in draft with the note');
+select test.ok((select status = 'approved' and decided_by = test.id('net_pastor') from public.absences where id = test.id('m69_off')),
+               'M69: the time off is approved');
+select test.ok((select status = 'approved' and approved_by = test.id('net_pastor') from public.service_grids where id = test.id('m69_sunday')),
+               'M69: the Sunday run of show is approved');
+select test.ok((select count(*) >= 1 from public.audit_log where action = 'acting_decision' and actor_id = test.id('net_pastor')
+                  and (detail->>'network_pastor')::boolean and church_id = test.id('churchA')),
+               'M69: the church''s log shows the Network Pastor''s decisions');
+select test.ok((select count(*) = 4 from public.network_audit_log where action = 'network_decision' and actor_id = test.id('net_pastor')),
+               'M69: ... and so does the network log');
+
+-- Who cannot: a one-step sign-in, a Network Admin, another network, a church leader.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'goal', test.id('m69_goal'))) like 'Only the Network Pastor%',
+               'M69: not without two-step sign-in');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'goal', test.id('m69_goal'))) like 'Only the Network Pastor%',
+               'M69: not a Network Admin');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('netb_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'project', test.id('goal'))) like '%in their network%',
+               'M69: not another network''s Network Pastor');
+select test.ok(not exists (select 1 from public.network_waiting_decisions() where church_id = test.id('churchA')),
+               'M69: ... who sees nothing waiting there either');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+-- Q03/Q04: nothing that is not waiting.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'sunday', test.id('m69_sunday'))) like '%no longer waiting%',
+               'Q04: an approved Sunday run of show is not approved again');
+select test.ok(test.err(format('select public.network_decide(%L, %L, false, %L)', 'goal', test.id('m69_goal'), 'x')) like '%no longer waiting%',
+               'Q03: an approved goal is not sent back through the network');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+-- Q01: time off on another route is not the network's.
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, approver_role)
+values (test.id('churchA'), test.id('finance'), app.london_today() + 60, app.london_today() + 61, test.id('ops'), 'purpose_head');
+insert into test.ids select 'm69_off2', id from public.absences where user_id = test.id('finance') and starts_on = app.london_today() + 60;
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'time_off', test.id('m69_off2'))) like 'Nothing to decide%',
+               'Q01: the Network Pastor does not decide time off on another leader''s route');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+-- Q01/Q02: a Network Pastor who also has a church sign-in decides nothing this way.
+insert into public.network_role_assignments (network_id, user_id, role)
+values (test.id('netA'), test.id('coord'), 'network_pastor');
+select test.login('coord'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'project', test.id('goal'))) like '%in their network%',
+               'Q01: a Network Pastor with a church sign-in cannot decide through the network');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+update public.network_role_assignments set is_active = false where user_id = test.id('coord') and role = 'network_pastor';
+select test.login('ops'); set role authenticated;
+select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'project', test.id('goal'))) like 'Only the Network Pastor%',
+               'M69: not a church leader (the interim included)');
+reset role; select test.login('');
+
+update public.app_users set is_active = true where id = test.id('rp');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

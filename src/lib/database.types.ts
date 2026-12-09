@@ -3003,9 +3003,17 @@ isOneToOne: false
               "display_name": string,"ends_on": string,"user_id": string
             }[]
                            },
+"network_decide":
+{ Args: { "p_approve": boolean,"p_id": string,"p_kind": string,"p_note"?: string }; Returns: undefined
+                           },
 "network_resident_pastor_cover":
 { Args: Record<PropertyKey, never>; Returns: {
               "church_id": string,"church_name": string,"has_resident_pastor": boolean,"interim_name": string
+            }[]
+                           },
+"network_waiting_decisions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "church_id": string,"church_name": string,"item_date": string,"item_id": string,"kind": string,"leader_name": string,"title": string
             }[]
                            },
 "newsletter_celebrations":

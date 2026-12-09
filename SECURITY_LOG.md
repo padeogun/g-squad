@@ -2630,3 +2630,21 @@ Unit and guard tests: 57 of 57 security-guard checks pass.
 - **I10 (info, partly done).** Tests added for I01 to I03; remaining suggestions (cross-church Operations Lead, faith and pastoral functions) are covered by existing read checks that this migration does not change.
 
 Database checks: 2,157 of 2,157 pass.
+
+## Security review 81 — Network Pastor decides while a church has no Resident Pastor (migration 69, 9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** migration 69 (`20261209160000_network_pastor_decides.sql`). Paul chose "Network Pastor decides them": what the interim cannot approve (church goals, goal-based projects, the Sunday run of show, Resident-Pastor-route time off) is decided by the Network Pastor. `network_decide` opens a transaction-local network acting context for one church, so the normal triggers and `decide_absence` run every check. Independent review by a separate reviewer agent.
+
+- **Q01 (medium-high, fixed).** Church role checks (`app.has_role` and the rest) do not look at the church, so a Network Pastor who also has a church sign-in would carry their home roles into the other church (for example deciding Coordinator-route time off). Network acting is now only for a network-only sign-in, and time off only on the Resident Pastor's route. Tested.
+- **Q02 (medium, fixed).** The same rule stops a Network Pastor deciding for their own church this way.
+- **Q03 (low, fixed).** A send-back reached draft goals (including team drafts) and overwrote their note. Now a goal is approved when submitted (or a church goal in draft) and sent back only when submitted. Tested.
+- **Q04 (low, fixed).** The Sunday approval had no status filter. Now only a finalised grid. Tested.
+- **Q05 (info).** The `gsquad.network_acting` setting is set only inside `network_decide`; PostgREST cannot set it; it is transaction-local, reset on abort and cleared on every path.
+- **Q06 (info).** The extra call in `app.current_church_id()` costs a setting lookup when acting is off.
+- **Q07 (info, fixed).** Goal-based projects with safeguarding notes are no longer listed (acting cannot approve them).
+- **Q08 (info, accepted).** `decide_absence` labels the decision `as_deputy_resident_pastor`; the church log's acting entry and the network audit log show it was the Network Pastor.
+- **Q09 (info, partly done).** Tests added for Q01 to Q04; church reads stay closed after the call (context cleared, tested).
+
+**To tell Paul:** a Network Pastor who also has a church sign-in needs a separate network-only sign-in to make these decisions.
+
+Database checks: 2,184 of 2,184 pass.
