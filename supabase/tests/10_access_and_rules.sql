@@ -586,15 +586,15 @@ select test.ok((select status from public.newsletter_issues) = 'awaiting_coordin
 select test.throws($q$update public.newsletter_issues set status = 'sent'$q$, 'Only the email job sends');
 -- Migration 61: the Brief as cards. Layout names, https-only links, and the new fields are content.
 update public.newsletter_issues set layout = array['wins','pastor','gatherings'];
-select test.ok((select layout from public.newsletter_issues) = array['wins','pastor','gatherings'], 'M61: editors arrange the cards');
-select test.throws($q$update public.newsletter_issues set layout = array['pastor','pastor']$q$, 'M61: a card appears once');
-select test.throws($q$update public.newsletter_issues set layout = array['<script>']$q$, 'M61: only known card names');
-select test.throws($q$update public.newsletter_issues set layout = array['item:not-an-id']$q$, 'M61: own cards by id only');
-select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'javascript:alert(1)'$q$, 'M61: no javascript: links');
-select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'http://example.org'$q$, 'M61: https links only');
-select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://a.org/x y'$q$, 'M61: no spaces in links');
-select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go'$q$, 'M61: a button needs a link');
-select test.throws($q$update public.newsletter_issues set ask_body = 'Words'$q$, 'M61: the ask needs a title');
+select test.ok((select layout from public.newsletter_issues) = array['wins','pastor','gatherings'], 'M63: editors arrange the cards');
+select test.throws($q$update public.newsletter_issues set layout = array['pastor','pastor']$q$, 'M63: a card appears once');
+select test.throws($q$update public.newsletter_issues set layout = array['<script>']$q$, 'M63: only known card names');
+select test.throws($q$update public.newsletter_issues set layout = array['item:not-an-id']$q$, 'M63: own cards by id only');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'javascript:alert(1)'$q$, 'M63: no javascript: links');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'http://example.org'$q$, 'M63: https links only');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://a.org/x y'$q$, 'M63: no spaces in links');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go'$q$, 'M63: a button needs a link');
+select test.throws($q$update public.newsletter_issues set ask_body = 'Words'$q$, 'M63: the ask needs a title');
 select test.throws($q$update public.newsletter_issues set layout = '{{pastor,wins},{teams,baptisms}}'$q$, 'Z02: a flat card list only');
 select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://a.org/' || chr(160) || 'x'$q$, 'Z01: no non-ASCII characters in links');
 select test.throws($q$update public.newsletter_issues set ask_title = 'Go', ask_label = 'Go', ask_url = 'https://tec.org@other.example/'$q$, 'Z06: no @ in links');
@@ -605,23 +605,23 @@ update public.newsletter_issues set preheader = 'Pastor''s word and two gatherin
 insert into public.newsletter_items (issue_id, kind, title, body, link_label, link_url)
 select id, 'notice', 'Car park', 'Use the side entrance.', 'See the map', 'https://example.org/map' from public.newsletter_issues;
 select test.throws($q$insert into public.newsletter_items (issue_id, kind, body, link_label, link_url)
-                      select id, 'win', 'A win', 'Read', 'https://example.org' from public.newsletter_issues$q$, 'M61: only own cards carry a button');
+                      select id, 'win', 'A win', 'Read', 'https://example.org' from public.newsletter_issues$q$, 'M63: only own cards carry a button');
 select test.ok((select (c -> 'ask' ->> 'url') = 'https://example.org/workshop' and c ->> 'preheader' like 'Pastor%'
                        and c -> 'layout' = '["wins","pastor","gatherings"]'::jsonb
                        and exists (select 1 from jsonb_array_elements(c -> 'items') x where x ->> 'link_url' = 'https://example.org/map')
                 from (select public.newsletter_issue_content(id) as c from public.newsletter_issues) q),
-               'M61: the content carries the layout, the ask, preview text and card buttons');
+               'M63: the content carries the layout, the ask, preview text and card buttons');
 reset role;
 select test.login('coord'); set role authenticated;
-select test.throws($q$update public.newsletter_issues set layout = array['pastor']$q$, 'M61: only editors arrange the cards');
-select test.throws($q$update public.newsletter_issues set ask_title = 'Changed'$q$, 'M61: only editors change the ask');
+select test.throws($q$update public.newsletter_issues set layout = array['pastor']$q$, 'M63: only editors arrange the cards');
+select test.throws($q$update public.newsletter_issues set ask_title = 'Changed'$q$, 'M63: only editors change the ask');
 update public.newsletter_issues set status = 'awaiting_pastor', approved_version = public.newsletter_issue_content(id) ->> 'version';
 reset role;
 select test.login('editor'); set role authenticated;
 update public.newsletter_issues set layout = array['pastor','wins'];
 select test.ok((select status from public.newsletter_issues) = 'awaiting_coordinator' and
                (select coordinator_approved_by from public.newsletter_issues) is null,
-               'M61: moving cards after approval restarts approval');
+               'M63: moving cards after approval restarts approval');
 update public.newsletter_items set names_a_person = true, agreement_ticked = true where title = 'Car park';
 select test.throws($q$update public.newsletter_items set names_a_person = false where title = 'Car park'$q$, 'Z05: a named item stays marked');
 delete from public.newsletter_items where title = 'Car park';
@@ -8469,6 +8469,210 @@ select test.ok(not has_function_privilege('anon', 'public.project_money(uuid)', 
                and not has_table_privilege('anon', 'public.budget_settings', 'select')
                and not has_function_privilege('authenticated', 'app.event_plan_money_rules()', 'execute'),
                'M64: nothing here for anyone not signed in, and the rule function is not callable');
+
+-- ---------- Migration 65: network foundation (network sign-ins see no church data) -------
+-- Fixture (as the database owner): a second network holding church B, and network sign-ins.
+-- 'coord' (TEC Manchester's G-Squad Coordinator) also holds a network portfolio, to check
+-- that holding both kinds of sign-in changes nothing on the church side.
+do $$
+declare
+  n_a uuid := (select network_id from public.churches where id = test.id('churchA'));
+  n_b uuid;
+  u text;
+  v uuid;
+begin
+  insert into test.ids values ('netA', n_a);
+  insert into public.networks (name, slug) values ('Other Network', 'other-network') returning id into n_b;
+  insert into test.ids values ('netB', n_b);
+  update public.churches set network_id = n_b where id = test.id('churchB');
+  foreach u in array array['net_admin','net_pastor','net_port','net_none','netb_pastor'] loop
+    v := gen_random_uuid();
+    insert into auth.users (id, email) values (v, u || '@example.org');
+    insert into test.ids values (u, v);
+    perform app.add_network_user(v, case when u = 'netb_pastor' then n_b else n_a end, initcap(u));
+  end loop;
+  perform app.add_network_user(test.id('coord'), n_a, 'Coord');
+  insert into public.network_role_assignments (network_id, user_id, role, portfolio) values
+    (n_a, test.id('net_admin'),   'network_admin', null),
+    (n_a, test.id('net_pastor'),  'network_pastor', null),
+    (n_a, test.id('net_port'),    'network_portfolio', 'Maturity'),
+    (n_a, test.id('coord'),       'network_portfolio', 'Maturity'),
+    (n_b, test.id('netb_pastor'), 'network_pastor', null);
+end $$;
+
+select test.ok((select count(*) = 0 from public.churches where network_id is null),
+               'M65: every church belongs to a network');
+select test.ok(not has_function_privilege('authenticated', 'app.add_network_user(uuid, uuid, text)', 'execute'),
+               'M65: signed-in users cannot add network sign-ins (server only)');
+select test.ok(not has_table_privilege('authenticated', 'public.network_role_assignments', 'insert'),
+               'M65: no direct writes to network roles');
+select test.ok(test.err(format('select app.add_network_user(%L, %L, %L)', test.id('netb_pastor'), test.id('netA'), 'X'))
+                 like 'That account already belongs to another network%',
+               'M65: a sign-in cannot be moved silently into another network');
+
+-- Counts every row the current role can see in every public table that has row-level
+-- security, except the network tables and churches/networks (checked separately).
+create function test.visible_church_rows() returns bigint language plpgsql as $$
+declare t record; n bigint; total bigint := 0;
+begin
+  for t in select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace
+           where s.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
+             and c.relname not in ('networks','churches','network_users','network_role_assignments','network_audit_log')
+  loop
+    begin
+      execute format('select count(*) from public.%I', t.relname) into n;
+    exception when insufficient_privilege then n := 0;
+    end;
+    total := total + n;
+  end loop;
+  return total;
+end $$;
+grant execute on function test.visible_church_rows() to authenticated;
+
+-- Baseline: what the Coordinator sees as a church user, before network rights apply.
+select test.login('coord'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+create temp table m65_coord_before as select test.visible_church_rows() as n;
+reset role;
+
+-- Network Pastor, two-step sign-in passed.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.visible_church_rows() = 0, 'M65: a Network Pastor sees no row of any church table');
+select test.ok((select count(*) from public.people) = 0 and (select count(*) from public.audit_log) = 0,
+               'M65: ... including people and the church audit log');
+select test.ok(app.current_church_id() is null, 'M65: a network sign-in has no church');
+select test.ok((select count(*) from public.churches where network_id = test.id('netA')) >= 1
+               and (select count(*) from public.churches where id = test.id('churchB')) = 0,
+               'M65: a Network Pastor sees the churches of their own network only');
+select test.ok((select count(*) from public.networks) = 1, 'M65: ... and only their own network');
+select test.ok((select count(*) from public.network_users where id = test.id('netb_pastor')) = 0,
+               'M65: another network''s sign-ins are hidden');
+select test.ok((select count(*) from public.network_audit_log) > 0, 'M65: the Network Pastor reads the network log');
+select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_none'), 'network_pastor'))
+                 like 'Only a Network Admin%', 'M65: a Network Pastor cannot give network roles');
+select test.throws(format('insert into public.people (church_id, first_name, surname, date_joined) values (%L, %L, %L, current_date)',
+                          test.id('churchA'), 'X', 'Y'),
+                   'M65: a Network Pastor cannot add a church member');
+select test.lives(format('update public.churches set network_id = %L where id = %L', test.id('netB'), test.id('churchA')),
+                  'M65: (an attempt to move a church runs but matches no row)');
+reset role;
+select test.ok((select network_id from public.churches where id = test.id('churchA')) = test.id('netA'),
+               'M65: a Network Pastor cannot move a church to another network');
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+
+-- Same Network Pastor without two-step sign-in: no network rights at all.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+select test.ok(app.current_network_id() is null and not app.is_network_leader(),
+               'M65: network rights need two-step sign-in');
+select test.ok((select count(*) from public.churches) = 0 and (select count(*) from public.network_users) = 0,
+               'M65: ... without it nothing network-level is visible');
+reset role;
+
+-- SECURITY REVIEW N01: on Supabase the verified JWT arrives as request.jwt.claims; when it is
+-- there, a single-claim request.jwt.claim.aal (however set) must not override it.
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false);
+select set_config('request.jwt.claims', '{"aal":"aal1"}', false); set role authenticated;
+select test.ok(app.current_network_id() is null and not app.is_network_leader(),
+               'N01: an aal1 JWT is not lifted to aal2 by request.jwt.claim.aal');
+reset role;
+select set_config('request.jwt.claims', '{"aal":"aal2"}', false); set role authenticated;
+select test.ok(app.current_network_id() = test.id('netA'), 'N01: ... and an aal2 JWT gives network rights');
+reset role;
+select set_config('request.jwt.claims', '', false);
+select test.ok(not has_function_privilege('anon', 'public.grant_network_role(uuid, public.network_role, text)', 'execute')
+               and not has_table_privilege('anon', 'public.network_users', 'select'),
+               'N05: anon has no network rights');
+
+-- A network sign-in with no role reads nothing.
+select test.login('net_none'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) from public.churches) = 0 and (select count(*) from public.network_users) = 0
+               and (select count(*) from public.network_audit_log) = 0,
+               'M65: a network sign-in with no role sees nothing');
+reset role;
+
+-- Portfolio leader: no log, no church rows.
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.visible_church_rows() = 0 and (select count(*) from public.network_audit_log) = 0,
+               'M65: a portfolio leader sees no church rows and not the network log');
+reset role;
+
+-- The Coordinator also holds a network portfolio: church rights are unchanged.
+select test.login('coord'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.visible_church_rows() = (select n from m65_coord_before),
+               'M65: a church leader with a network portfolio sees exactly the same church rows');
+select test.ok(app.current_church_id() = test.id('churchA'), 'M65: ... and keeps their own church');
+select test.ok((select count(*) from public.churches where id = test.id('churchB')) = 0,
+               'M65: ... and sees no church outside their network');
+reset role;
+
+-- Network Admin: gives and ends roles, never their own; everything is logged.
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.visible_church_rows() = 0, 'M65: a Network Admin sees no church rows');
+select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_admin'), 'network_pastor'))
+                 like 'You cannot change your own%', 'M65: a Network Admin cannot give themselves a role');
+select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('netb_pastor'), 'network_pastor'))
+                 like 'That person has no active network sign-in%', 'M65: ... nor give a role in another network');
+select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('net_none'), 'network_portfolio'))
+                 <> '', 'M65: a portfolio role must name its portfolio');
+select test.lives(format('select public.grant_network_role(%L, %L, %L)', test.id('net_none'), 'network_portfolio', 'Pastoral Care'),
+                  'M65: a Network Admin gives a portfolio role');
+select test.ok(test.err(format('select public.deactivate_network_user(%L)', test.id('net_admin')))
+                 like 'You cannot switch off your own%', 'M65: a Network Admin cannot switch off their own sign-in');
+select test.lives(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and is_active))',
+                         test.id('net_none')), 'M65: a Network Admin ends a role');
+select test.lives(format('select public.deactivate_network_user(%L)', test.id('net_port')),
+                  'M65: a Network Admin switches off a leaver''s network sign-in');
+reset role;
+select test.ok((select count(*) from public.network_audit_log
+                where action in ('grant_network_role','end_network_role','deactivate_network_user')
+                  and actor_id = test.id('net_admin')) = 3,
+               'M65: role changes are in the network log with who made them');
+select test.ok((select count(*) = 0 from public.network_role_assignments where user_id = test.id('net_port') and is_active),
+               'M65: switching off a sign-in ends its roles');
+-- SECURITY REVIEW N05: remaining checks on the logged functions.
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(not app.is_network_leader() and (select count(*) from public.churches) = 0,
+               'N05: a switched-off sign-in has no network rights');
+reset role;
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err('select public.rename_network(''X'')') like 'Only a Network Admin%',
+               'N05: only a Network Admin renames the network');
+reset role;
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and is_active))',
+                               test.id('net_admin'))) like 'You cannot change your own%',
+               'N05: a Network Admin cannot end their own role');
+select test.ok(test.err(format('select public.end_network_role(%L)',
+                               (select id from public.network_role_assignments where user_id = test.id('netb_pastor'))))
+                 like 'No such active network role%',
+               'N05: ... nor a role in another network');
+select test.lives('select public.rename_network(''TEC Churches'')', 'N05: a Network Admin renames the network');
+reset role;
+select test.ok((select name from public.networks where id = test.id('netA')) = 'TEC Churches'
+               and exists (select 1 from public.network_audit_log where action = 'rename_network' and actor_id = test.id('net_admin')),
+               'N05: ... and the rename is logged');
+-- SECURITY REVIEW N02: a church leader can only join their own church's network.
+select test.ok(test.err(format('select app.add_network_user(%L, %L, %L)', test.id('rp'), test.id('netB'), 'X'))
+                 like 'That account''s church is in another network%',
+               'N02: a church leader cannot be given a sign-in in another network');
+-- SECURITY REVIEW N03: switching a leaver back on is logged as such, and their roles stay ended.
+select app.add_network_user(test.id('net_port'), test.id('netA'), 'Net_Port');
+select test.ok((select (detail->>'reactivated')::boolean from public.network_audit_log
+                where action = 'add_network_user' and record_id = test.id('net_port') order by id desc limit 1)
+               and not exists (select 1 from public.network_role_assignments where user_id = test.id('net_port') and is_active),
+               'N03: re-adding a sign-in is logged as a reactivation and gives back no role');
+-- SECURITY REVIEW N04: moving a church between networks is logged in both networks.
+select test.ok((select count(*) from public.network_audit_log where record_id = test.id('churchB')
+                and action in ('church_left_network', 'church_joined_network')) = 2,
+               'N04: a church move is in both networks'' logs');
+
+-- A church Resident Pastor gains nothing network-level.
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) from public.network_users) = 0 and (select count(*) from public.network_audit_log) = 0,
+               'M65: church leaders without a network role see no network sign-ins or log');
+select test.ok((select count(*) from public.networks) = 1, 'M65: ... but can read their own church''s network name');
+reset role;
+select set_config('request.jwt.claim.aal', '', false);
+select test.login('');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
