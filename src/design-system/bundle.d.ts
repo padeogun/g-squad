@@ -82,6 +82,22 @@ export interface ValuesStripProps { values?: CoreValue[]; compact?: boolean; lab
 export declare function ValuesStrip(props: ValuesStripProps): React.ReactElement;
 export declare const ASHLIE: CoreValue[];
 
+// One-to-ones and other quarterly check-ins (9 Dec 2026).
+export type TecTone = 'lime' | 'sky' | 'amber' | 'coral' | 'neutral';
+export interface PulseBandProps { label: string; controls?: React.ReactNode; intro?: React.ReactNode; value?: number; total: number; unit?: string; todo?: React.ReactNode; breakdown?: { label: string; n: number; tone?: TecTone }[]; breakdownLabel?: string }
+export declare function PulseBand(props: PulseBandProps): React.ReactElement;
+export interface PersonRow { id: string; initials: string; name: string; pending?: boolean; cells?: React.ReactNode[]; action?: React.ReactNode }
+export interface PersonListProps { label: string; nameLabel?: string; columns: string[]; rows: PersonRow[] }
+export declare function PersonList(props: PersonListProps): React.ReactElement;
+export interface ValueTilesProps { label?: string; items: { letter: string; name: string; count: number }[] }
+export declare function ValueTiles(props: ValueTilesProps): React.ReactElement;
+export interface ValuePairProps { empty?: string; items: { label: string; letter?: string; name: string; note?: React.ReactNode; position?: number }[] }
+export declare function ValuePair(props: ValuePairProps): React.ReactElement;
+export interface StoryHeaderProps { title: string; eyebrow?: string; initials: string; actions?: React.ReactNode; pills?: { label: string; tone?: TecTone }[] }
+export declare function StoryHeader(props: StoryHeaderProps): React.ReactElement;
+export interface AnswersProps { empty?: string; items: { label: React.ReactNode; value?: React.ReactNode }[] }
+export declare function Answers(props: AnswersProps): React.ReactElement;
+
 declare global {
   interface Window {
     TEC: {
@@ -92,6 +108,8 @@ declare global {
       ServiceGrid: typeof ServiceGrid; DateBlock: typeof DateBlock; NewsletterHeader: typeof NewsletterHeader;
       GatheringRow: typeof GatheringRow; WinsBanner: typeof WinsBanner; EventPost: typeof EventPost; Slide: typeof Slide;
       ValueTag: typeof ValueTag; ValuesStrip: typeof ValuesStrip; ASHLIE: CoreValue[];
+      PulseBand: typeof PulseBand; PersonList: typeof PersonList; ValueTiles: typeof ValueTiles; ValuePair: typeof ValuePair;
+      StoryHeader: typeof StoryHeader; Answers: typeof Answers;
     };
   }
 }

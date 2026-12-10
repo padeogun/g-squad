@@ -14,8 +14,10 @@
 // Recording also offers a Values in Action recognition (shared only with their agreement,
 // R19) and a pastoral check-in flag (pastoral matters are not written in the one-to-one).
 // Only the Team Lead who wrote it edits it; others who may read it see it read-only.
+// A saved one opens as the story view (design option C, 9 Dec 2026): a navy header with the
+// quick answers, then cards that read as text; the writer's Edit button shows the form.
 // -------------------------------------------------------------------------------------
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
@@ -38,6 +40,7 @@ import {
   useOneToOne,
   usePrompts,
   walkAccess,
+  type Feeling,
   type OneToOne,
 } from '../../data/oneToOnes';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
@@ -49,7 +52,7 @@ import { AutoText } from '../../components/AutoText';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
-const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox } = TEC;
+const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox, Chip, StoryHeader, Answers, ValuePair } = TEC;
 
 export function OneToOneForm() {
   const { id } = useParams();
@@ -97,9 +100,20 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
   // Only the Team Lead who wrote it (or, for a new one, the team's Team Lead) edits.
   const canWrite = oto ? oto.lead_user_id === me.data?.id && ledUnitIds(me.data).includes(unitId) : ledUnitIds(me.data).includes(unitId);
   const ro = !canWrite;
+  // Option C (9 Dec 2026): a saved one-to-one opens as the story view; Edit shows the form.
+  const [editing, setEditing] = useState(!oto);
+  // Security review 84 (V03): moving between the story and the form keeps keyboard focus
+  // in place: on the first field when editing starts, on Edit when it ends.
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current === editing) return; // first render (and React's dev re-run): no move
+    wasEditing.current = editing;
+    document.getElementById(editing ? 'o-held' : 'oto-edit')?.focus();
+  }, [editing]);
 
   const s = (x: string | null | undefined) => x ?? '';
-  const [v, setV] = useState<Vals>({
+  // The saved values (or a new one's defaults); Cancel on a saved one goes back to these.
+  const initial = (): Vals => ({
     held_on: oto?.held_on ?? today,
     feeling: oto?.feeling ?? '',
     support_needed: oto?.support_needed ?? 'none',
@@ -115,6 +129,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
     growth_step: s(oto?.growth_step),
     last_step: s(oto?.last_step),
   });
+  const [v, setV] = useState<Vals>(initial);
   const set = (k: keyof Vals, x: string) => setV((cur) => ({ ...cur, [k]: x }));
   const q = quarterStart(v.held_on || today);
   // The step agreed at last quarter's one-to-one in this team (read under the same rules).
@@ -209,10 +224,15 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       }
       return otoId!;
     },
+    // Security review 84 (V02): refresh even after a partial failure, so Cancel shows what was saved.
+    onError: () => {
+      for (const k of [['one_to_ones'], ['one_to_one_answers']]) qc.invalidateQueries({ queryKey: k });
+    },
     onSuccess: (otoId) => {
       setFlag(false);   // W04: a check-in is asked for once, not again on the next save
       setWalkTouched(false);
       setTyped({});
+      setEditing(false);
       for (const k of [['one_to_ones'], ['one_to_one_answers'], ['unit_dashboard']]) qc.invalidateQueries({ queryKey: k });
       navigate(`/one-to-ones/${otoId}`, { replace: true });
     },
@@ -238,6 +258,119 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       <AutoText id={id} minRows={3} maxLength={max} value={v[key]} onChange={(e) => set(key, e.target.value)} />
     </label>
   );
+
+  // ---------- Story view: a saved one-to-one, read-first ----------
+  if (oto && !editing) {
+    // Value position in the church's list sets its colour in TEC ValuePair (never a rank).
+    const valueOf = (vid: string) => {
+      const i = (values.data ?? []).findIndex((x) => x.id === vid);
+      return i < 0 ? null : { ...(values.data ?? [])[i], position: i };
+    };
+    const lived = valueOf(v.value_lived_id);
+    const grow = valueOf(v.value_to_grow_id);
+    const answered = asked.filter((p) => answerFor(p.id).trim());
+    const FEEL_PILL = { thriving: 'lime', doing_well: 'sky', finding_it_hard: 'amber', overstretched: 'coral' } as const;
+    return (
+      <>
+        <Link to="/one-to-ones" className="app-oto-back">
+          <span aria-hidden="true">‹ </span>All one-to-ones
+        </Link>
+        {/* TEC StoryHeader: who and when, then the quick answers as pills. */}
+        <StoryHeader
+          title={`One-to-one with ${name}`}
+          eyebrow={`${unitName} · ${quarterLabel(oto.quarter_start)}`}
+          initials={person ? `${person.first_name.charAt(0)}${person.surname.charAt(0)}`.toUpperCase() : '?'}
+          actions={
+            canWrite ? (
+              <Button id="oto-edit" variant="lime" onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+            ) : undefined
+          }
+          pills={[
+            { label: `Held ${shortDate(v.held_on)}` },
+            { label: `Serving: ${FEELINGS.find((f) => f.value === v.feeling)?.label ?? v.feeling}`, tone: FEEL_PILL[v.feeling as Feeling] },
+            { label: `Support: ${SUPPORT.find((x) => x.value === v.support_needed)?.label ?? ''}` },
+            ...(v.growth_area ? [{ label: `Focus: ${focusName(v.growth_area as FocusArea)}` }] : []),
+          ]}
+        />
+        {ro && <Notice tone="info">View only: one-to-ones are written by the Team Lead who held them.</Notice>}
+        {(values.error || prompts.error || answers.error) && (
+          <Notice tone="danger" title="Part of this one-to-one did not load">
+            {friendlyError(values.error ?? prompts.error ?? answers.error)}
+          </Notice>
+        )}
+        <ResourcesHere place="one_to_ones" title="Help for this conversation" />
+
+        <div className="app-oto-story">
+          <Card title="Belonging and role">
+            <Answers
+              items={[
+                { label: 'Sense of family', value: v.sense_of_family },
+                { label: 'Competence in their role', value: v.competence },
+              ]}
+            />
+          </Card>
+          <Card title="Growth">
+            <Answers
+              items={[
+                { label: 'Development goal', value: v.development_goal },
+                { label: 'Notes about serving', value: v.notes },
+              ]}
+            />
+          </Card>
+
+          {/* Values are named with a note, never scored (R20). */}
+          <Card title="ASHLIE values" className="app-oto-wide">
+            {!values.data ? (
+              <LoadingState />
+            ) : v.value_lived_id || v.value_to_grow_id ? (
+              <ValuePair
+                items={[
+                  { label: 'Lived out', id: v.value_lived_id, val: lived, note: v.value_lived_note },
+                  { label: 'To grow in', id: v.value_to_grow_id, val: grow, note: v.value_to_grow_note },
+                ]
+                  .filter((x) => x.id) // V04: a value no longer in the list still shows, with its note
+                  .map((x) => ({ label: x.label, letter: x.val?.letter, name: x.val?.name ?? 'a value no longer in the list', note: x.note.trim(), position: x.val?.position }))}
+              />
+            ) : (
+              <p className="tec-muted" style={{ margin: 0 }}>No values written.</p>
+            )}
+          </Card>
+
+          <Card title="Growing in the four focus areas">
+            {lastTime.data?.growth_step && (
+              <p style={{ margin: 0 }}>
+                <span className="type-caption">Last time ({focusName(lastTime.data.growth_area)}): </span>
+                {lastTime.data.growth_step}{' '}
+                {v.last_step && <Chip tone={v.last_step === 'done' ? 'ok' : v.last_step === 'in_progress' ? 'info' : 'neutral'}>{GROWTH_PROGRESS.find((g) => g.value === v.last_step)?.label}</Chip>}
+              </p>
+            )}
+            {v.growth_area ? (
+              <div className="app-oto-step">
+                <strong>{focusName(v.growth_area as FocusArea)} · next step</strong>
+                {v.growth_step.trim() ? v.growth_step : <span className="tec-muted">Not written.</span>}
+              </div>
+            ) : (
+              <p className="tec-muted" style={{ margin: 0 }}>No area chosen.</p>
+            )}
+            {personId && <TakingPartLine personId={personId} quarter={oto.quarter_start} />}
+          </Card>
+
+          {answered.length > 0 && (
+            <Card title="Questions from the leadership">
+              <Answers items={answered.map((p) => ({ label: p.question, value: answerFor(p.id) }))} />
+            </Card>
+          )}
+
+          {/* Read-only here even for the writer: Edit is where it is changed. Each view is still logged. */}
+          <WalkPanel oto={oto} canWrite={false} className="app-oto-walk app-oto-wide" value={walk} onChange={setWalk} onLoaded={setWalk} />
+        </div>
+
+        {canWrite && <Recognise personId={personId} unitId={unitId} name={name} />}
+      </>
+    );
+  }
 
   return (
     <>
@@ -347,7 +480,29 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
             <Button type="submit" variant="primary" disabled={save.isPending}>
               {save.isPending ? 'Saving…' : oto ? 'Save changes' : 'Save one-to-one'}
             </Button>
-            <Link to="/one-to-ones">Cancel</Link>
+            {/* Editing a saved one goes back to its story view; a new one back to the list. */}
+            {oto ? (
+              <Button
+                type="button"
+                variant="quiet"
+                disabled={save.isPending}
+                onClick={() => {
+                  // V02: clear a failed save's message; the record was refreshed when it settled.
+                  save.reset();
+                  // Drop unsaved changes so the story view shows what is saved.
+                  setV(initial());
+                  setTyped({});
+                  setWalkTouched(false);
+                  setFlag(false);
+                  setError(null);
+                  setEditing(false);
+                }}
+              >
+                Cancel
+              </Button>
+            ) : (
+              <Link to="/one-to-ones">Cancel</Link>
+            )}
           </div>
         )}
       </form>
@@ -361,7 +516,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
 // SECURITY REVIEW 17 (W05): who is offered the panel follows walkAccess (the writer even if
 // they no longer lead the team, so a refusal from the database is shown, not hidden); the
 // button names the section and says the view is recorded, and the loaded notes are announced.
-function WalkPanel({ oto, canWrite, value, onChange, onLoaded }: { oto: OneToOne | null; canWrite: boolean; value: string; onChange: (v: string) => void; onLoaded: (v: string) => void }) {
+function WalkPanel({ oto, canWrite, value, onChange, onLoaded, className }: { oto: OneToOne | null; canWrite: boolean; value: string; onChange: (v: string) => void; onLoaded: (v: string) => void; className?: string }) {
   const me = useMe();
   const access = walkAccess({
     isNew: !oto,
@@ -382,7 +537,7 @@ function WalkPanel({ oto, canWrite, value, onChange, onLoaded }: { oto: OneToOne
     },
   });
   return (
-    <Card title="Personal walk with God">
+    <Card title="Personal walk with God" className={className}>
       <p id="o-walk-who" className="type-caption" style={{ margin: 0 }}>
         Seen only by the Team Lead who held the one-to-one, the G-Squad Coordinator and the Resident Pastor. Every view is recorded.
       </p>

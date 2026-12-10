@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"TEC","components":[{"name":"Icon"},{"name":"Button"},{"name":"Chip"},{"name":"Notice"},{"name":"Progress"},{"name":"StatTile"},{"name":"DataTable"},{"name":"Card"},{"name":"SectionHeading"},{"name":"SideNav"},{"name":"TextField"},{"name":"SelectField"},{"name":"Checkbox"},{"name":"Segmented"},{"name":"Stepper"},{"name":"RestrictedPanel"},{"name":"ServiceGrid"},{"name":"DateBlock"},{"name":"NewsletterHeader"},{"name":"GatheringRow"},{"name":"WinsBanner"},{"name":"EventPost"},{"name":"Slide"},{"name":"ValueTag"},{"name":"ValuesStrip"}]} */
+/* @ds-bundle: {"format":4,"namespace":"TEC","components":[{"name":"Icon"},{"name":"Button"},{"name":"Chip"},{"name":"Notice"},{"name":"Progress"},{"name":"StatTile"},{"name":"DataTable"},{"name":"Card"},{"name":"SectionHeading"},{"name":"SideNav"},{"name":"TextField"},{"name":"SelectField"},{"name":"Checkbox"},{"name":"Segmented"},{"name":"Stepper"},{"name":"RestrictedPanel"},{"name":"ServiceGrid"},{"name":"DateBlock"},{"name":"NewsletterHeader"},{"name":"GatheringRow"},{"name":"WinsBanner"},{"name":"EventPost"},{"name":"Slide"},{"name":"ValueTag"},{"name":"ValuesStrip"},{"name":"PulseBand"},{"name":"PersonList"},{"name":"ValueTiles"},{"name":"ValuePair"},{"name":"StoryHeader"},{"name":"Answers"}]} */
 /* TEC Design System components. Classic script: reads window.React, assigns window.TEC. No network, no imports. */
 (function () {
   var React = window.React;
@@ -308,13 +308,106 @@
       }));
   }
 
+
+  /* ---------- One-to-ones and other quarterly check-ins (9 Dec 2026) ---------- */
+  /* Colour by a value's place in the church's list (tec-v1 to tec-v6): tells values apart,
+     never ranks them. */
+  function valueClass(position) { return 'tec-v' + ((Math.max(0, position || 0) % 6) + 1); }
+
+  /* PulseBand: a navy band with the pickers on the left and a period's progress on the right:
+     a big count, a lime bar, a "to do" pill and a count per answer (each dot beside its word). */
+  function PulseBand(p) {
+    var total = p.total || 0, value = p.value;
+    var known = typeof value === 'number';
+    var pct = known && total ? Math.round((value / total) * 100) : 0;
+    return h('section', { className: 'tec-pulse', 'aria-label': p.label },
+      h('div', { className: 'tec-pulse-controls' }, p.controls, p.intro ? h('p', { className: 'tec-pulse-intro' }, p.intro) : null),
+      h('div', null,
+        h('p', { className: 'tec-pulse-count' },
+          h('strong', null, known ? value : '–'),
+          h('span', null, 'of ' + total + ' ' + (p.unit || 'done')),
+          p.todo ? h('span', { className: 'tec-pulse-todo' }, p.todo) : null),
+        h('div', { className: 'tec-pulse-bar', role: 'img', 'aria-label': known ? value + ' of ' + total + ' ' + (p.unit || 'done') : 'Loading' },
+          h('span', { style: { width: pct + '%' } })),
+        p.breakdown && p.breakdown.length ? h('ul', { className: 'tec-pulse-breakdown', 'aria-label': p.breakdownLabel },
+          p.breakdown.map(function (b) {
+            return h('li', { key: b.label },
+              h('span', { className: 'tec-dot tec-dot-' + (b.tone || 'neutral'), 'aria-hidden': 'true' }), b.label + ' ' + b.n);
+          })) : null));
+  }
+
+  /* PersonList: one compact row per person. Desktop: a column grid with headings; phones:
+     a two-line card (name, then the details), action on the right. The headings are visual
+     only, so each cell carries its column name for screen readers. */
+  function PersonList(p) {
+    var cols = p.columns || [];
+    var style = { '--tec-people-cells': cols.length };
+    return h('ul', { className: 'tec-people', 'aria-label': p.label, style: style },
+      h('li', { className: 'tec-people-row tec-people-head', 'aria-hidden': 'true' },
+        h('span', null, p.nameLabel || 'Name'), cols.map(function (c) { return h('span', { key: c }, c); }), h('span', null)),
+      (p.rows || []).map(function (r) {
+        return h('li', { key: r.id, className: 'tec-people-row' },
+          h('span', { className: 'tec-people-who' },
+            h('span', { className: cx('tec-avatar', r.pending && 'tec-avatar-pending'), 'aria-hidden': 'true' }, r.initials),
+            h('span', { className: 'tec-people-name' }, r.name)),
+          h('span', { className: 'tec-people-cells' },
+            (r.cells || []).map(function (c, i) {
+              return h('span', { key: i, className: 'tec-people-cell' },
+                c != null && c !== '' && cols[i] ? h('span', { className: 'tec-sr' }, cols[i] + ': ') : null, c);
+            })),
+          h('span', { className: 'tec-people-action' }, r.action));
+      }));
+  }
+
+  /* ValueTiles: counts by value for a team or the church (never per person), one tinted tile each. */
+  function ValueTiles(p) {
+    return h('ul', { className: 'tec-vtiles', 'aria-label': p.label },
+      (p.items || []).map(function (v, i) {
+        return h('li', { key: v.letter, className: valueClass(i) },
+          h('span', { className: 'tec-vletter', 'aria-hidden': 'true' }, v.letter),
+          h('span', null, h('strong', null, v.count), h('small', null, v.name)));
+      }));
+  }
+
+  /* ValuePair: a value lived out and one to grow in, each with its note. Named, never scored. */
+  function ValuePair(p) {
+    return h('ul', { className: 'tec-vpair' },
+      (p.items || []).map(function (v) {
+        return h('li', { key: v.label, className: valueClass(v.position) },
+          h('span', { className: 'tec-vletter', 'aria-hidden': 'true' }, v.letter || '?'),
+          h('div', null, h('strong', null, v.label + ' · ' + v.name), v.note ? v.note : h('span', { className: 'tec-muted' }, p.empty || 'No note.')));
+      }));
+  }
+
+  /* StoryHeader: the navy header of one person's record: initials, eyebrow, title, actions,
+     then the quick answers as pills (a pill's tone colours it; its words carry the meaning). */
+  function StoryHeader(p) {
+    return h('section', { className: 'tec-story', 'aria-label': p.title },
+      h('div', { className: 'tec-story-top' },
+        h('span', { className: 'tec-avatar tec-avatar-lg', 'aria-hidden': 'true' }, p.initials),
+        h('div', null, p.eyebrow ? h('span', { className: 'tec-story-eyebrow' }, p.eyebrow) : null, h('h2', null, p.title)),
+        p.actions ? h('div', { className: 'tec-story-actions' }, p.actions) : null),
+      p.pills && p.pills.length ? h('ul', { className: 'tec-pills' },
+        p.pills.map(function (x) { return h('li', { key: x.label, className: x.tone ? 'tec-pill-' + x.tone : null }, x.label); })) : null);
+  }
+
+  /* Answers: written answers read as text, a label above each; an empty one says so. */
+  function Answers(p) {
+    return h('dl', { className: 'tec-answers' },
+      (p.items || []).map(function (a, i) {
+        var empty = a.value == null || (typeof a.value === 'string' && a.value.trim() === '');
+        return h('div', { key: i }, h('dt', null, a.label), h('dd', null, empty ? h('span', { className: 'tec-muted' }, p.empty || 'Not written.') : a.value));
+      }));
+  }
+
   var TEC = {
     Icon: Icon, Button: Button, Chip: Chip, Notice: Notice, Progress: Progress, StatTile: StatTile,
     DataTable: DataTable, Card: Card, SectionHeading: SectionHeading, SideNav: SideNav,
     TextField: TextField, SelectField: SelectField, Checkbox: Checkbox, Segmented: Segmented,
     Stepper: Stepper, RestrictedPanel: RestrictedPanel, ServiceGrid: ServiceGrid, DateBlock: DateBlock,
     NewsletterHeader: NewsletterHeader, GatheringRow: GatheringRow, WinsBanner: WinsBanner,
-    EventPost: EventPost, Slide: Slide, ValueTag: ValueTag, ValuesStrip: ValuesStrip, ASHLIE: ASHLIE
+    EventPost: EventPost, Slide: Slide, ValueTag: ValueTag, ValuesStrip: ValuesStrip, ASHLIE: ASHLIE,
+    PulseBand: PulseBand, PersonList: PersonList, ValueTiles: ValueTiles, ValuePair: ValuePair, StoryHeader: StoryHeader, Answers: Answers
   };
   window.TEC = Object.assign(window.TEC || {}, TEC);
 })();

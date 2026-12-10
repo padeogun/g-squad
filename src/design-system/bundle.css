@@ -200,3 +200,85 @@ body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 2
 @media (max-width: 560px) { .tec-values-compact { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- One-to-ones and quarterly check-ins: PulseBand, PersonList, ValueTiles, ValuePair, StoryHeader, Answers ---------- */
+.tec-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.tec-muted { color: var(--ink-muted); }
+.tec-avatar { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font: 700 13px var(--font-sans); background: var(--lime-soft); color: var(--on-lime-soft); }
+.tec-avatar-pending { background: color-mix(in srgb, var(--data-4) 22%, var(--surface-raised)); color: var(--ink); }
+.tec-avatar-lg { width: 56px; height: 56px; font: 700 20px var(--font-display); background: var(--lime); color: var(--on-lime); }
+/* Tones shared by pulse dots and story pills: dots sit on navy beside their word; pills carry ink text (5:1 or more). */
+.tec-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--data-5); }
+.tec-dot-lime { background: var(--lime); } .tec-dot-sky { background: var(--data-2); } .tec-dot-amber { background: var(--signal-amber); } .tec-dot-coral { background: var(--data-4); }
+/* PulseBand */
+.tec-pulse { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--space-5); align-items: center; padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--navy); color: var(--on-navy); }
+.tec-pulse-controls > div:first-child { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tec-pulse-controls .tec-field { flex: 1 1 180px; color: var(--on-navy-muted); }
+.tec-pulse-controls .tec-select { border-color: transparent; }
+.tec-pulse-intro { margin: var(--space-3) 0 0; font-size: 13px; line-height: 18px; color: var(--on-navy-muted); }
+.tec-pulse-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2) var(--space-3); margin: 0; }
+.tec-pulse-count strong { font: 700 44px/44px var(--font-display); color: var(--lime); }
+.tec-pulse-count span { font: 600 18px var(--font-display); }
+.tec-pulse-count .tec-pulse-todo { margin-left: auto; padding: var(--space-1) 10px; border-radius: var(--radius-pill); background: var(--data-4); color: var(--on-lime); font: 700 13px var(--font-sans); }
+.tec-pulse-bar { height: 10px; margin: var(--space-3) 0; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--on-navy) 18%, transparent); overflow: hidden; }
+.tec-pulse-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--lime); }
+.tec-pulse-breakdown { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tec-pulse-breakdown li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: var(--radius-pill); background: color-mix(in srgb, var(--on-navy) 12%, transparent); font: 600 12px/18px var(--font-sans); }
+/* PersonList: rows run edge to edge inside a Card (cards pad 22px). */
+.tec-people { margin: 0 -22px; padding: 0; list-style: none; }
+.tec-people-row { display: grid; grid-template-columns: minmax(0, 1.6fr) repeat(var(--tec-people-cells, 3), minmax(0, 1fr)) 104px; gap: var(--space-4); align-items: center; min-height: 56px; padding: 6px 22px; border-bottom: 1px solid var(--line); }
+.tec-people-row:last-child { border-bottom: 0; }
+/* Cells sit in the row's grid on desktop; on phones they become the card's second line. */
+.tec-people-cells { display: contents; }
+.tec-people-head { min-height: 36px; background: var(--surface); border-top: 1px solid var(--line); font: 600 12px var(--font-sans); color: var(--ink-muted); }
+.tec-people-who { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.tec-people-name { font: 600 15px/20px var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tec-people-cell { font: 500 13px var(--font-sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tec-people-cell:first-child { color: var(--ink-muted); }
+.tec-people-action { display: flex; justify-content: flex-end; }
+.tec-people-action > a:not(.tec-btn) { font-weight: 600; padding: 10px var(--space-1); }
+/* Value colours by place in the list (tiles and letters). Service-lime takes ink. */
+.tec-v1 { --v: var(--value-1); } .tec-v2 { --v: var(--value-2); } .tec-v3 { --v: var(--value-3); }
+.tec-v4 { --v: var(--value-4); } .tec-v5 { --v: var(--value-5); } .tec-v6 { --v: var(--value-6); }
+.tec-vletter { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font: 700 15px var(--font-display); background: var(--v); color: var(--on-value); }
+.tec-v2 .tec-vletter { color: var(--on-lime); }
+/* ValueTiles */
+.tec-vtiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.tec-vtiles li { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px var(--space-3); border-radius: var(--radius-md); background: color-mix(in srgb, var(--v) 14%, var(--surface-raised)); }
+.tec-vtiles li > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.tec-vtiles strong { font: 700 20px/22px var(--font-display); }
+.tec-vtiles small { font: 500 12px/16px var(--font-sans); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ValuePair */
+.tec-vpair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.tec-vpair li { display: flex; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: color-mix(in srgb, var(--v) 14%, var(--surface-raised)); min-width: 0; }
+.tec-vpair li > div { min-width: 0; overflow-wrap: break-word; }
+.tec-vpair strong { display: block; font: 600 12px/16px var(--font-sans); }
+/* StoryHeader */
+.tec-story { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); background: var(--navy); color: var(--on-navy); }
+.tec-story-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-4); align-items: center; }
+.tec-story-eyebrow { font: 600 12px/16px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--on-navy-muted); }
+.tec-story h2 { margin: 2px 0 0; font: 700 26px/32px var(--font-display); color: var(--on-navy); }
+.tec-story-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.tec-pills { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.tec-pills li { padding: 5px var(--space-3); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--on-navy) 12%, transparent); font: 600 13px var(--font-sans); }
+.tec-pills .tec-pill-lime { background: var(--lime); color: var(--on-lime); } .tec-pills .tec-pill-sky { background: var(--data-2); color: var(--on-lime); }
+.tec-pills .tec-pill-amber { background: var(--signal-amber); color: var(--on-lime); } .tec-pills .tec-pill-coral { background: var(--data-4); color: var(--on-lime); }
+/* Answers */
+.tec-answers { margin: 0; }
+.tec-answers dt { font: 600 12px/16px var(--font-sans); color: var(--ink-muted); }
+.tec-answers dd { margin: 2px 0 var(--space-3); white-space: pre-wrap; overflow-wrap: break-word; }
+.tec-answers > div:last-child dd { margin-bottom: 0; }
+@media (max-width: 900px) { .tec-vtiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 640px) {
+  .tec-pulse { grid-template-columns: 1fr; padding: var(--space-4); }
+  .tec-people-head { display: none; }
+  .tec-people-row { grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-3); padding: 10px 22px; }
+  .tec-people-cells { display: flex; flex-wrap: wrap; gap: 6px 10px; grid-column: 1; grid-row: 2; padding-left: 48px; }
+  .tec-people-action { grid-column: 2; grid-row: 1 / span 2; }
+  .tec-vtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tec-vpair { grid-template-columns: 1fr; }
+  .tec-story { padding: var(--space-4); }
+  .tec-story-top { grid-template-columns: auto minmax(0, 1fr); }
+  .tec-story-actions { grid-column: 1 / -1; }
+  .tec-story h2 { font-size: 22px; line-height: 28px; }
+}
