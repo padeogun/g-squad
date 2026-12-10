@@ -2649,7 +2649,18 @@ Database checks: 2,157 of 2,157 pass.
 
 Database checks: 2,184 of 2,184 pass.
 
-## Security review 82 — One-to-ones page redesign (UI only, 9 Dec 2026)
+## Security review 82 — Long labels in phone table cards (9 Dec 2026)
+
+**Date:** 9 Dec 2026. **Scope:** `src/design-system/app.css` ("Responsive tables"). On phones, the label of a right-aligned figure column inherited `white-space: nowrap` from `td.num`, so long labels ("One-to-ones this quarter" on the dashboard's Units card, "Hours this month" on My unit) ran over their values. The label pseudo-element now wraps inside its own column; the value still stays on one line. Independent review by a separate reviewer agent. No High or Medium findings.
+
+- **R82-01 (info).** No security effect: only `white-space` on a pseudo-element; `attr(data-label)` is plain text from fixed, React-escaped column labels. No data path, RLS, migration or secret touched.
+- **R82-02 (info).** Nothing hidden becomes visible: `td.is-empty` keeps its visually-hidden clip (R73-01 still holds); the card title and action cells still show no label.
+- **R82-03 (info).** Accessibility improves: labels no longer cover values; the hidden header row is unchanged.
+- **R82-04 (low, done).** Checked in a browser at 412px with before/after screenshots of the Units and My unit cards (in the pull request).
+
+Database checks: 2,184 of 2,184 pass.
+
+## Security review 83 — One-to-ones page redesign (UI only, 9 Dec 2026)
 
 **Date:** 9 Dec 2026. **Scope:** commit 3599c28 ("quarter pulse", design option A): `src/pages/care/OneToOnes.tsx`, the new `.app-oto-*` styles in `src/design-system/app.css`, and the new colour tokens (`signal-amber`, `value-1` to `value-6`, `on-value`) in `tokens.json` / `tokens.css`. No database change. Independent review by a separate reviewer agent, compared with the page at HEAD~1.
 
@@ -2672,7 +2683,7 @@ Database checks: 2,184 of 2,184 pass.
 
 `npm run check` passes after the fixes.
 
-## Security review 83 — One member's one-to-one story view (UI only, 9 Dec 2026)
+## Security review 84 — One member's one-to-one story view (UI only, 9 Dec 2026)
 
 **Date:** 9 Dec 2026. **Scope:** commit 495db8e ("story view", design option C): the read-first view of a saved one-to-one in `src/pages/care/OneToOneForm.tsx`, the Cancel button in its form, the `className` prop on `WalkPanel`, the class rename in `src/pages/care/OneToOnes.tsx`, and the new `.app-oto-*` styles in `src/design-system/app.css`. No database change. Independent review by a separate reviewer agent, compared with the read-only form at HEAD~1.
 

@@ -102,7 +102,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
   const ro = !canWrite;
   // Option C (9 Dec 2026): a saved one-to-one opens as the story view; Edit shows the form.
   const [editing, setEditing] = useState(!oto);
-  // Security review 83 (V03): moving between the story and the form keeps keyboard focus
+  // Security review 84 (V03): moving between the story and the form keeps keyboard focus
   // in place: on the first field when editing starts, on Edit when it ends.
   const wasEditing = useRef(editing);
   useEffect(() => {
@@ -224,7 +224,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       }
       return otoId!;
     },
-    // Security review 83 (V02): refresh even after a partial failure, so Cancel shows what was saved.
+    // Security review 84 (V02): refresh even after a partial failure, so Cancel shows what was saved.
     onError: () => {
       for (const k of [['one_to_ones'], ['one_to_one_answers']]) qc.invalidateQueries({ queryKey: k });
     },
