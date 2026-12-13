@@ -12,10 +12,16 @@ export interface LeaderNotice {
   changed_by_name: string | null;
   detail: { member?: string | null; previous_member?: string | null; anonymised?: boolean; invited?: boolean; rows?: number; service_date?: string; section?: string; kind?: string; reason?: string | null;
     // Migration 64 (unplanned_cost): the project, the line and what it adds, in pounds.
-    project?: string; project_name?: string; line?: string; amount?: number; closed?: boolean } | null;
+    project?: string; project_name?: string; line?: string; amount?: number; closed?: boolean;
+    // Migration 70 (deputy_named): the member named Deputy Team Lead, their team, and whether
+    // they already have a login.
+    member_id?: string; unit?: string; unit_id?: string; has_login?: boolean } | null;
   created_at: string;
   seen_at: string | null;
 }
+
+// A database id (uuid), so a value that reached the table some other way never becomes a link.
+const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
 // One line of plain English per notice.
 export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | 'warn' | 'neutral' | 'danger'; text: string; link?: string } {
@@ -66,6 +72,19 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
       return { tag: 'New cost', tone: 'warn',
         link: d.project && /^[0-9a-f-]{36}$/i.test(d.project) ? `/projects/${d.project}` : undefined,
         text: `${d.project_name ?? 'A project'}${d.closed ? ' (closed)' : ''}: a new cost of ${gbp(d.amount ?? null)} was added${by}${d.line ? ` ("${d.line}")` : ''}. Reassess the project's budget if needed.` };
+    case 'deputy_named': {
+      // Migration 70: a Team Lead named a Deputy Team Lead; the Operations Lead invites them as a
+      // leader with that role (which also puts them in the Leadership team). The invite form is
+      // filled in from the link, built only from ids that look like ids.
+      const member = d.member ?? 'A member';
+      const team = d.unit ?? 'their team';
+      const prefill = !d.has_login && isId(d.member_id) && isId(d.unit_id);
+      return { tag: 'Deputy Team Lead', tone: 'warn',
+        link: prefill ? `/admin/leaders?invite=${d.member_id}&unit=${d.unit_id}` : '/admin/leaders',
+        text: d.has_login
+          ? `${member} was named Deputy Team Lead of ${team}${by}. Give their login the Deputy Team Lead role for ${team} (Leaders, Add role).`
+          : `${member} was named Deputy Team Lead of ${team}${by}. Invite them as a leader with the Deputy Team Lead role for ${team}.` };
+    }
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }

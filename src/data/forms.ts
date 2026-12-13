@@ -102,17 +102,31 @@ export const FORMS: FormDef[] = [
   {
     id: 'roles',
     table: 'church_roles',
-    title: 'Team roles',
-    singular: 'team role',
+    title: 'Team and leadership roles',
+    singular: 'role',
+    // Migration 70 (Paul, 13 Dec 2026): team roles belong to one unit and only that team sees
+    // them; leadership roles are church-wide and a Team Lead gives only Deputy Team Lead.
     description:
-      'The roles people hold in a unit (for example Camera operator), or church-wide roles with no unit. Every team has four default roles: Team Lead, Deputy Team Lead, Welfare and Pastoral Coordinator, and Member. Operational roles are routine; project roles are temporary, for project teams.',
+      'Team roles are the roles people hold in one unit (for example Camera operator); only that team sees and gives them. Leadership roles are church-wide, with no unit; Team Leads give only Deputy Team Lead, and the Operations Lead, G-Squad Coordinator or Resident Pastor give the others. Every team has four default roles: Team Lead and Deputy Team Lead (leadership), Welfare and Pastoral Coordinator and Member (team). Operational roles are routine; project roles are temporary, for project teams.',
     owner: 'Operations Lead or G-Squad Coordinator',
     editRoles: ['operations_lead', 'gsquad_coordinator'],
     orderBy: 'name',
     hasActive: true,
     fields: [
       NAME,
-      { key: 'unit_id', label: 'Unit', type: 'select', lookup: 'units', hint: 'Leave empty for a church-wide role', inList: true },
+      {
+        key: 'role_kind',
+        label: 'Kind',
+        type: 'select',
+        required: true,
+        defaultValue: 'team',
+        options: [
+          { value: 'team', label: 'Team role (one unit)' },
+          { value: 'leadership', label: 'Leadership role (church-wide)' },
+        ],
+        inList: true,
+      },
+      { key: 'unit_id', label: 'Unit', type: 'select', lookup: 'units', hint: 'Team roles: choose the unit. Leadership roles: leave empty', inList: true },
       { key: 'description', label: 'Description', type: 'textarea', maxLength: 2000 },
       {
         key: 'permanence',
