@@ -19,7 +19,7 @@
 //   ALLOWED_ORIGINS  optional; as invite-leader
 // Until sending to members is switched on at go-live, only the test list receives email (church_settings.newsletter_live).
 // -------------------------------------------------------------------------------------
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { corsHeaders, defaultOrigins, parseOrigins, PRODUCTION_ORIGINS } from '../invite-leader/logic.ts';
 import {
   BATCH_MAX,

@@ -21,7 +21,7 @@
 // Secrets: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY (set by Supabase);
 //   RESEND_API_KEY and ACCOUNT_FROM (or NEWSLETTER_FROM) for the emails; ALLOWED_ORIGINS. No address is ever logged.
 // -------------------------------------------------------------------------------------
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { corsHeaders, defaultOrigins, parseOrigins } from '../invite-leader/logic.ts';
 import { readLimited, validFrom } from '../_shared/http.ts';
 import { esc, validEmail } from '../_shared/account.ts';

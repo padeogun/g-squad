@@ -15,7 +15,7 @@
 // Network roles are given AS THE CALLER (grant_network_role), so the database's rule that
 // nobody gives themselves a role applies.
 // -------------------------------------------------------------------------------------
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 import {
   bodyTooLarge,
   corsHeaders,
