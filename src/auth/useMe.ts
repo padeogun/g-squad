@@ -111,6 +111,8 @@ export const INVITERS: AppRole[] = ['operations_lead', 'gsquad_coordinator', 're
 
 // Migration 70: who gives leadership roles on a team membership (Team Lead, church-wide
 // leadership roles). A Team Lead gives only Deputy Team Lead. Mirrors app.gives_leadership_roles.
+// (Review 85 L8: the Coordinator adds places but does not change existing ones; row-level
+// security still decides which places each of them may change.)
 export const LEADERSHIP_GIVERS: AppRole[] = ['operations_lead', 'gsquad_coordinator', 'resident_pastor'];
 
 // Roles in the order they are offered, with who may give them (mirrors the database guard).

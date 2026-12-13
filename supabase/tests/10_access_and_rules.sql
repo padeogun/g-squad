@@ -9311,6 +9311,13 @@ update public.unit_memberships set leadership_stage_id = null where person_id = 
 reset role; select test.login('');
 select test.ok((select count(*) = 1 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text),
                'M70: ... once, not again when the place is edited otherwise');
+-- Review 85 L4: switching the label off and on again while the notice is unseen adds nothing.
+select test.login('ul_a'); set role authenticated;
+update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'member') where person_id = test.id('m70_person');
+update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'deputy_team_lead') where person_id = test.id('m70_person');
+reset role; select test.login('');
+select test.ok((select count(*) = 1 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text),
+               'L4: switching Deputy Team Lead off and on again does not repeat the notice');
 
 -- A leadership role given by the Operations Lead is not changed by the Team Lead.
 select test.login('ops'); set role authenticated;
@@ -9321,16 +9328,20 @@ reset role; select test.login('ul_a'); set role authenticated;
 select test.ok(test.err(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'member')
                                   where person_id = %L$q$, test.id('m70_person'))) like 'This member holds a leadership role%',
                'M70: ... which the Team Lead cannot take away');
+select test.ok(test.err(format($q$update public.unit_memberships set status = 'ended', ended_on = current_date where person_id = %L$q$, test.id('m70_person')))
+                 like 'This member holds a leadership role%',
+               'L1: ... nor by ending the member''s place');
 select test.ok(test.err(format($q$select public.create_member('{"first_name":"Mseventy","surname":"New","email":"m70.new@example.org","phones":["07700 900700"]}', %L, (select id from public.church_roles where name = 'M70 Elder'))$q$,
                                   test.id('A1'))) like 'Leadership roles are given by%',
                'M70: a Team Lead cannot add a new member with a leadership role either');
 reset role; select test.login('ops'); set role authenticated;
--- The Operations Lead's own change is marked seen (they made it).
+-- The Operations Lead ticks the Team Lead's notice as seen; their own change then comes seen.
+update public.leader_notices set seen_by = test.id('ops') where kind = 'deputy_named';
 select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'deputy_team_lead')
                             where person_id = %L$q$, test.id('m70_person')),
                   'M70: the Operations Lead can name a Deputy Team Lead too');
 reset role; select test.login('');
-select test.ok((select count(*) = 1 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text and seen_at is not null),
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text and seen_at is not null),
                'M70: ... and their own change comes already seen');
 -- Clean up: back to Member (as the system, so no further notices).
 update public.unit_memberships set church_role_id = (select id from public.church_roles where church_id = test.id('churchA') and default_key = 'member')

@@ -619,21 +619,16 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
   // pick the record, and the leader's display name is the member's name.
   const [member, setMember] = useState<PickedMember | null>(null);
 
-  // The member's email address from their record, to save typing it again. Row-level security
-  // decides whether this leader may read it; if not, the field is simply left for them to fill.
-  const pickMember = async (m: PickedMember | null) => {
-    setMember(m);
-    if (!m) return;
-    const { data } = await supabase.from('people').select('email').eq('id', m.id).maybeSingle();
-    if (data?.email) setEmail((cur) => (cur.trim() ? cur : data.email!));
-  };
+  // Security review 85 L2: the email address is always typed by the inviter, never copied from
+  // the member record. A Team Lead can edit their members' records, so a copied address could
+  // send a leader sign-in to an address the Team Lead chose.
 
   // Fill in the member asked for by the notice link, once.
   const asked = useQuery({
     queryKey: ['invite-asked-member', askedMember],
     enabled: !!askedMember,
     queryFn: async () => {
-      const { data, error } = await supabase.from('people').select('id, first_name, surname, email').eq('id', askedMember!).maybeSingle();
+      const { data, error } = await supabase.from('people').select('id, first_name, surname').eq('id', askedMember!).maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -642,7 +637,6 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
   if (asked.data && !usedAsked) {
     setUsedAsked(true);
     setMember({ id: asked.data.id, name: `${asked.data.first_name} ${asked.data.surname}` });
-    if (asked.data.email) setEmail(asked.data.email);
   }
 
   const invite = useMutation({
@@ -693,7 +687,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
             label="Name"
             hint="Type 2 letters of their name and choose their member record (every leader is a G-Squad member)"
             value={member}
-            onChange={(m) => void pickMember(m)}
+            onChange={setMember}
           />
           <TextField
             id="inv-email"
