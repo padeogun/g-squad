@@ -17,6 +17,7 @@ import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
+import { teamNeedRoles } from '../../data/teamRoles';
 import {
   endOf,
   finaliseDeadline,
@@ -730,8 +731,9 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
             onChange={(e) => setRoleId(e.target.value)}
             options={[
               { value: '', label: 'Any role' },
-              ...(roles.data ?? [])
-                .filter((r) => r.is_active && r.is_rota_role && (!r.unit_id || r.unit_id === unitId))
+              // Migration 70: a team's needs ask only for that team's team roles.
+              ...teamNeedRoles(roles.data, unitId)
+                .filter((r) => r.is_rota_role)
                 .map((r) => ({ value: r.id, label: r.name })),
             ]}
           />

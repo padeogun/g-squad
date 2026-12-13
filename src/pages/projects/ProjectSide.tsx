@@ -12,6 +12,7 @@ import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useLeaders, isServingUnit, useUnits } from '../../data/reference';
+import { teamNeedRoles } from '../../data/teamRoles';
 import { useDemand, shortDate, todayIso } from '../../data/sundays';
 import { useSettings } from '../../data/newsletter';
 import { isoToLondon, safeHttpsUrl, SHORTFALL_ACTIONS, useInputs, useRefreshProject, weeklyDates, type Input, type Project, type Readiness } from '../../data/projects';
@@ -209,7 +210,8 @@ export function DemandCard({ p, canManage, shortfall }: { p: Project; canManage:
             onChange={(e) => setV({ ...v, role: e.target.value })}
             options={[
               { value: '', label: 'Any role' },
-              ...(roles.data ?? []).filter((r) => r.is_active && (!r.unit_id || r.unit_id === v.unit)).map((r) => ({ value: r.id, label: r.name })),
+              // Migration 70: only the chosen team's team roles.
+              ...teamNeedRoles(roles.data, v.unit).map((r) => ({ value: r.id, label: r.name })),
             ]}
           />
           {first !== last && (

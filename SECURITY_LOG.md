@@ -2713,3 +2713,23 @@ Database checks: 2,184 of 2,184 pass.
 No finding widens access: every one is a display or UX issue, and the database still decides reads and writes.
 
 `npm run check` passes after the fixes.
+
+## Security review 85 — Leadership roles kept apart from team roles (migration 70, 13 Dec 2026)
+
+**Date:** 13 Dec 2026. **Scope:** migration `20261213010000_leadership_roles.sql` (`church_roles.role_kind`, `app.church_role_kind_rules`, `app.gives_leadership_roles`, `app.membership_leadership_role_guard`, `app.tell_deputy_named` and the `deputy_named` leader notice), the M70 database checks, the role pickers (`src/data/teamRoles.ts`, My Unit, member form, Service grid, project needs), Reference forms, the notice text and the leader invite form (one name search, prefill from the notice link). Independent review by a separate reviewer agent; findings fixed before the migration was first applied.
+
+**Checked and sound:** giving a leadership label is refused on every route (direct update or insert, `create_member`, `import_members`, ended places); cross-church role ids are blocked by the composite foreign key; only the Operations Lead or Coordinator change a role's kind or unit, and the default roles' kinds are forced; the Leadership-team sync marker is tied to the transaction and not reachable through the API; new functions have `search_path = ''` and trigger functions are not callable by `authenticated`; only the Operations Lead reads the notice, it is not emailed, and anonymising scrubs the member's name through `member_id`; the notice link is a fixed internal path built only from uuid-shaped values; the migration fits existing rows to the new constraint.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| L1 | Medium | A Team Lead could still take a leadership label away by ending (or moving) the member's place: the guard only looked at label changes. | The guard also checks ending a place and changing its unit when the place holds a leadership role other than Deputy Team Lead. Test L1. | Fixed | migration, `membership_leadership_role_guard` |
+| L2 | Medium | Prefilling the invite's email from the member record let a Team Lead (who can edit their members' records) choose the address a leader sign-in is sent to, via the Deputy notice. | The email is never copied from the record; the inviter always types it. | Fixed | `Leaders.tsx` InviteForm |
+| L3 | Medium | Church-wide roles a church added itself become leadership roles: Team Leads can no longer give them, and they leave the needs pickers. | The migration lists such roles still held in teams (NOTICE) so the Operations Lead can give each a unit; reported to Paul with the PR. | Accepted (decision for Paul) | migration section 1 |
+| L4 | Low | Switching Deputy Team Lead on and off repeated the notice without limit; places waiting for approval were notified too. | One unseen notice per member and team; only active places (a waiting place is told about when approved). Test L4. | Fixed | `tell_deputy_named` |
+| L5 | Low | A role's kind could change between the guard's check and commit. | The guard reads the role row `FOR SHARE`. Places already holding a role are not re-checked when its kind changes (Operations Lead's own decision). | Fixed (lock); re-check accepted | `membership_leadership_role_guard` |
+| L6 | Low | The sync bypass applied to any unit. | Bypass only for the Leadership team's own places. | Fixed | `membership_leadership_role_guard` |
+| L7 | Low | "Each team sees only its own roles" is decided by the screen; `church_roles_read` stays church-wide. | Role names are reference data, not personal data; giving roles is enforced in the database. | Accepted | `church_roles_read` |
+| L8 | Info | `LEADERSHIP_GIVERS` includes the Coordinator, who adds places but cannot change existing ones. | Comment added; RLS still decides. | Fixed (comment) | `useMe.ts` |
+| L9 | Info | Missing tests for L1 and L4, and no log entry. | M70 tests added; this entry. | Fixed | tests, this log |
+
+`npm run check` and `npm run db:test` (2,206 checks) pass after the fixes.

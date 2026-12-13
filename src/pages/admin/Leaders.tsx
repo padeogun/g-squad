@@ -13,6 +13,7 @@
 // change is refused anyway.
 // -------------------------------------------------------------------------------------
 import { useMemo, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -593,28 +594,58 @@ function RoleFields({
 const roleReady = (v: { role: AppRole; unit_id: string; purpose_id: string }) =>
   ((v.role !== 'unit_lead' && v.role !== 'deputy_unit_lead') || !!v.unit_id) && (v.role !== 'purpose_head' || !!v.purpose_id);
 
+// A database id (uuid): the only shape accepted from the address bar.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 // ---------- Invite a new leader (Edge Function invite-leader) ----------
 function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<string> }) {
   // The invitation carries one role. The two functions need Purpose Head first, so they are
   // given afterwards with "Add role".
   const offer = all.filter((r) => !NEEDS_SENIOR_HOLDER.includes(r));
   const qc = useQueryClient();
+  // Migration 70: the Operations Lead's "Deputy Team Lead named" notice links here with the
+  // member and team, so the form opens filled in. Only values shaped like ids are used.
+  const [params, setParams] = useSearchParams();
+  const askedMember = UUID.test(params.get('invite') ?? '') ? params.get('invite')! : null;
+  const askedUnit = UUID.test(params.get('unit') ?? '') && offer.includes('deputy_unit_lead') ? params.get('unit')! : '';
   const [email, setEmail] = useState('');
-  const [name, setName] = useState('');
   const [role, setRole] = useState<{ role: AppRole; unit_id: string; purpose_id: string }>({
-    role: 'unit_lead',
-    unit_id: '',
+    role: askedUnit ? 'deputy_unit_lead' : 'unit_lead',
+    unit_id: askedUnit,
     purpose_id: '',
   });
   // Migration 53: their member record, linked to the new login (every leader is a member).
+  // 13 Dec 2026 (Paul): the name IS the member record, so there is one field: search by name,
+  // pick the record, and the leader's display name is the member's name.
   const [member, setMember] = useState<PickedMember | null>(null);
+
+  // Security review 85 L2: the email address is always typed by the inviter, never copied from
+  // the member record. A Team Lead can edit their members' records, so a copied address could
+  // send a leader sign-in to an address the Team Lead chose.
+
+  // Fill in the member asked for by the notice link, once.
+  const asked = useQuery({
+    queryKey: ['invite-asked-member', askedMember],
+    enabled: !!askedMember,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('people').select('id, first_name, surname').eq('id', askedMember!).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const [usedAsked, setUsedAsked] = useState(false);
+  if (asked.data && !usedAsked) {
+    setUsedAsked(true);
+    setMember({ id: asked.data.id, name: `${asked.data.first_name} ${asked.data.surname}` });
+  }
 
   const invite = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.functions.invoke('invite-leader', {
         body: {
           email: email.trim(),
-          display_name: name.trim(),
+          // The member's name, as chosen above (the function still checks its length).
+          display_name: member?.name.trim() ?? '',
           roles: [{ role: role.role, unit_id: role.unit_id || null, purpose_id: role.purpose_id || null }],
           person_id: member?.id ?? null,
         },
@@ -628,8 +659,9 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
     },
     onSuccess: () => {
       setEmail('');
-      setName('');
       setMember(null);
+      // Done with the notice's request: clear it so a later invitation starts empty.
+      if (askedMember || params.get('unit')) setParams({}, { replace: true });
       qc.invalidateQueries({ queryKey: ['leaders'] });
       qc.invalidateQueries({ queryKey: ['pending_invitations'] });
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
@@ -641,7 +673,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
     invite.mutate();
   }
 
-  const ready = email.includes('@') && name.trim().length > 0 && roleReady(role) && !!member;
+  const ready = email.includes('@') && roleReady(role) && !!member;
 
   return (
     <Card title="Invite a leader">
@@ -650,7 +682,13 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
           They get an email with a link. After opening it, they sign in with their email address each time.
         </p>
         <div className="tec-fields">
-          <TextField id="inv-name" label="Name" required autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
+          <MemberPicker
+            id="inv-member"
+            label="Name"
+            hint="Type 2 letters of their name and choose their member record (every leader is a G-Squad member)"
+            value={member}
+            onChange={setMember}
+          />
           <TextField
             id="inv-email"
             label="Email address"
@@ -661,7 +699,6 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
             onChange={(e) => setEmail(e.target.value)}
           />
           <RoleFields idPrefix="inv" offer={offer} value={role} onChange={setRole} ledTeams={ledTeams} />
-          <MemberPicker id="inv-member" value={member} onChange={setMember} />
         </div>
         <p className="type-caption" style={{ margin: 0 }}>
           {/* SECURITY REVIEW 41 C05: the Resident Pastor can no longer hold either (migration 42). */}

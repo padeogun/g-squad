@@ -31,7 +31,8 @@ import {
   type FaithInput,
   type Person,
 } from '../../data/people';
-import { FAITH_READERS, hasRole, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
+import { FAITH_READERS, hasRole, LEADERSHIP_GIVERS, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
+import { membershipRoleChoices } from '../../data/teamRoles';
 import { NotFound } from '../NotFound';
 import { MemberGrowth } from './MemberGrowth';
 import { MemberMaturity } from './MemberMaturity';
@@ -519,16 +520,14 @@ function MemberFormInner({ person }: { person?: Person }) {
                 hint="(optional)"
                 options={[
                   { value: '', label: 'None yet' },
-                  ...(roles.data ?? [])
-                    // Operational roles only; a new member can't take the Team Lead label if the
-                    // team already has one (no co-leads; the database checks too).
-                    .filter((r) => r.is_active && r.permanence === 'operational' && (!r.unit_id || r.unit_id === unitId))
-                    .filter(
-                      (r) =>
-                        r.default_key !== 'team_lead' ||
-                        !(memberships.data ?? []).some((m) => m.unit_id === unitId && m.status !== 'ended' && m.is_team_leader),
-                    )
-                    .map((r) => ({ value: r.id, label: r.name })),
+                  // Operational roles only; a new member can't take the Team Lead label if the
+                  // team already has one (no co-leads; the database checks too). Migration 70:
+                  // only this team's team roles, plus Deputy Team Lead; other leadership roles
+                  // only for the Operations Lead and others who give them.
+                  ...membershipRoleChoices(roles.data, unitId, {
+                    givesLeadership: hasRole(me.data, ...LEADERSHIP_GIVERS),
+                    leadTaken: (memberships.data ?? []).some((m) => m.unit_id === unitId && m.status !== 'ended' && m.is_team_leader),
+                  }).map((r) => ({ value: r.id, label: r.name })),
                 ]}
                 value={roleId}
                 onChange={(e) => setRoleId(e.target.value)}

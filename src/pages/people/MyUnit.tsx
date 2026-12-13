@@ -17,7 +17,8 @@ import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useLeadershipStages, useUnits } from '../../data/reference';
 import { fullName, useMemberships, usePeople, type Membership } from '../../data/people';
-import { ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
+import { hasRole, LEADERSHIP_GIVERS, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
+import { isSeniorOnlyRole, membershipRoleChoices } from '../../data/teamRoles';
 import { useUnitDashboard } from '../../data/dashboards';
 import { londonToday, needsFor, useMonthNeeds } from '../../data/teamMonths';
 import { shortDate } from '../../data/sundays';
@@ -121,6 +122,8 @@ function Team({
   const memberships = useMemberships();
   const roles = useChurchRoles();
   const stages = useLeadershipStages();
+  // Migration 70: who may give leadership roles (the database decides; this is what is shown).
+  const givesLeadership = hasRole(useMe().data, ...LEADERSHIP_GIVERS);
   const personMap = byId(people.data);
   const dash = useUnitDashboard(unitId);
   // person_id -> that member's unit figures (absent while loading or if the call failed).
@@ -141,14 +144,22 @@ function Team({
 
   // Standing team roles are operational ones (project roles are for project teams). The
   // Team Lead label is offered only while no one else in the team holds it (no co-leads).
+  // Migration 70: a team sees only its own team roles; a Team Lead also gives Deputy Team Lead
+  // but no other leadership role (the Operations Lead and others who give them see them all).
   const leadTaken = (memberId: string) => team.some((t) => t.id !== memberId && t.is_team_leader);
   const roleOptionsFor = (memberId: string) => [
     { value: '', label: 'None' },
-    ...(roles.data ?? [])
-      .filter((r) => r.is_active && r.permanence === 'operational' && (!r.unit_id || r.unit_id === unitId))
-      .filter((r) => r.default_key !== 'team_lead' || !leadTaken(memberId))
-      .map((r) => ({ value: r.id, label: r.name })),
+    ...membershipRoleChoices(roles.data, unitId, { givesLeadership, leadTaken: leadTaken(memberId) }).map((r) => ({
+      value: r.id,
+      label: r.name,
+    })),
   ];
+  // A member holding a leadership role this leader may not give (for example Team Lead) is
+  // shown as text: only the Operations Lead and others who give it change it.
+  const lockedRole = (id: string | null) => {
+    const r = (roles.data ?? []).find((x) => x.id === id);
+    return !givesLeadership && !!r && isSeniorOnlyRole(r);
+  };
   const roleName = (id: string | null) => (roles.data ?? []).find((r) => r.id === id)?.name ?? '–';
   const stageName = (id: string | null) => (stages.data ?? []).find((s) => s.id === id)?.name ?? '–';
   // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
@@ -265,7 +276,7 @@ function Team({
                     {p?.status === 'paused' && <Chip tone="warn">Paused</Chip>}
                   </span>
                 ),
-                role: !editPlaces ? (
+                role: !editPlaces || lockedRole(m.church_role_id) ? (
                   roleName(m.church_role_id)
                 ) : (
                   <SelectField

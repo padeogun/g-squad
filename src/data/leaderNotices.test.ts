@@ -16,4 +16,18 @@ describe('leaderNoticeText', () => {
     expect(t.text).toMatch(/12 records/);
     expect(t.link).toBe('/admin/backup');
   });
+  // Migration 70: a Team Lead named a Deputy Team Lead.
+  it('asks the Operations Lead to invite a new Deputy Team Lead, with a prefilled link', () => {
+    const m = '11111111-2222-4333-8444-555555555555';
+    const u = '66666666-7777-4888-9999-000000000000';
+    const t = leaderNoticeText({ ...base, kind: 'deputy_named', detail: { member: 'Ada Obi', member_id: m, unit: 'Ushers', unit_id: u, has_login: false } });
+    expect(t.text).toBe('Ada Obi was named Deputy Team Lead of Ushers by Ben. Invite them as a leader with the Deputy Team Lead role for Ushers.');
+    expect(t.link).toBe(`/admin/leaders?invite=${m}&unit=${u}`);
+  });
+  it('asks for the role on an existing login, and never builds a link from a bad id', () => {
+    const t = leaderNoticeText({ ...base, kind: 'deputy_named', detail: { member: 'Ada Obi', member_id: 'x/../y', unit: 'Ushers', unit_id: 'z', has_login: false } });
+    expect(t.link).toBe('/admin/leaders');
+    const l = leaderNoticeText({ ...base, kind: 'deputy_named', detail: { member: 'Ada Obi', unit: 'Ushers', has_login: true } });
+    expect(l.text).toMatch(/Add role/);
+  });
 });

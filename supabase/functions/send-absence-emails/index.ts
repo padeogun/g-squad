@@ -19,7 +19,7 @@
 //   ALLOWED_ORIGINS       optional; as invite-leader
 // No address is ever logged.
 // -------------------------------------------------------------------------------------
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { corsHeaders, defaultOrigins, parseOrigins, PRODUCTION_ORIGINS } from '../invite-leader/logic.ts';
 import { readLimited, validFrom } from '../_shared/http.ts';
 import { validEmail } from '../_shared/account.ts';

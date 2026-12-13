@@ -2,7 +2,8 @@
 // Choose a G-Squad member by name (search as you type, from two letters; names only).
 // Used by "Invite a leader" and (migration 57) the order of service's "Led by".
 // Used by "Invite a leader" (migration 53: every leader is a member, so the invite links the
-// new login to their member record). The database checks the choice again.
+// new login to their member record; 13 Dec 2026: it is also the invite's only Name field,
+// so the leader's name comes from their member record). The database checks the choice again.
 // -------------------------------------------------------------------------------------
 import { useDeferredValue, useState, type ChangeEvent } from 'react';
 import { TEC } from '../../design-system';

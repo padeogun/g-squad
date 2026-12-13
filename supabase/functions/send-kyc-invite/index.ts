@@ -19,7 +19,7 @@
 //                     WHATSAPP_TEMPLATE_LANG). See ../_shared/whatsapp.ts.
 //   ALLOWED_ORIGINS      Optional; comma-separated allowed browser origins
 // -------------------------------------------------------------------------------------
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { corsHeaders, defaultOrigins, parseOrigins } from '../invite-leader/logic.ts';
 import { readLimited, validFrom } from '../_shared/http.ts';
 import { sendWhatsApp, whatsAppConfig } from '../_shared/whatsapp.ts';

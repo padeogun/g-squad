@@ -2339,6 +2339,8 @@ select test.login('ul_a'); set role authenticated;
 select test.throws(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where name = 'Harvest steward')
                              where unit_id = %L and person_id = %L$q$, test.id('A1'), test.id('s3_member')),
                    'M22: a project role is not a standing team role');
+-- Migration 70: Team Lead is a leadership role, so the Operations Lead gives the label now.
+reset role; select test.login('ops'); set role authenticated;
 select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'team_lead')
                             where unit_id = %L and person_id = %L$q$, test.id('A1'), test.id('s3_member')),
                   'M22: the Team Lead label is given in the team');
@@ -9250,6 +9252,100 @@ select test.ok(test.err(format('select public.network_decide(%L, %L, true)', 'pr
 reset role; select test.login('');
 
 update public.app_users set is_active = true where id = test.id('rp');
+
+-- ---------- Migration 70: leadership roles kept apart from team roles ----------
+-- ul_a is the Team Lead of A1; ops is the Operations Lead. A fresh member of A1 for these checks.
+select test.login('');
+insert into public.people (church_id, first_name, surname, date_joined)
+values (test.id('churchA'), 'Mseventy', 'Deputy', current_date - 30);
+insert into test.ids select 'm70_person', id from public.people where first_name = 'Mseventy' and surname = 'Deputy';
+insert into public.unit_memberships (church_id, person_id, unit_id, church_role_id)
+values (test.id('churchA'), test.id('m70_person'), test.id('A1'),
+        (select id from public.church_roles where church_id = test.id('churchA') and default_key = 'member'));
+
+-- Kinds of the default roles, and of roles added without a kind.
+select test.ok((select bool_and(role_kind = case when default_key in ('team_lead', 'deputy_team_lead') then 'leadership' else 'team' end::public.church_role_kind)
+                from public.church_roles where default_key is not null),
+               'M70: Team Lead and Deputy Team Lead are leadership roles; Member and Welfare and Pastoral Coordinator are team roles');
+select test.login('coord'); set role authenticated;
+select test.lives($q$insert into public.church_roles (name) values ('M70 Elder')$q$, 'M70: a church-wide role can be added');
+select test.ok((select role_kind = 'leadership' from public.church_roles where name = 'M70 Elder'),
+               'M70: ... and, with no unit, it is a leadership role');
+select test.lives(format($q$insert into public.church_roles (name, unit_id) values ('M70 Sound', %L)$q$, test.id('A1')),
+                  'M70: a team''s own role can be added');
+select test.ok((select role_kind = 'team' from public.church_roles where name = 'M70 Sound'), 'M70: ... and it is a team role');
+select test.ok(test.err($q$insert into public.church_roles (name, role_kind) values ('M70 Floating', 'team')$q$) like 'A team role belongs to one team%',
+               'M70: a team role needs its unit');
+select test.ok(test.err(format($q$insert into public.church_roles (name, unit_id, role_kind) values ('M70 Pinned', %L, 'leadership')$q$, test.id('A1')))
+                 like 'A leadership role is church-wide%',
+               'M70: a leadership role has no unit');
+update public.church_roles set role_kind = 'team' where default_key = 'team_lead';
+reset role; select test.login('');
+select test.ok((select bool_and(role_kind = 'leadership') from public.church_roles where default_key = 'team_lead'),
+               'M70: the default roles keep their kind');
+
+-- The Team Lead gives team roles and Deputy Team Lead only.
+select test.login('ul_a'); set role authenticated;
+select test.ok(test.err(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where name = 'M70 Elder')
+                                  where person_id = %L$q$, test.id('m70_person'))) like 'Leadership roles are given by%',
+               'M70: a Team Lead cannot give a church-wide leadership role');
+select test.ok(test.err(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'team_lead')
+                                  where person_id = %L$q$, test.id('m70_person'))) like 'Leadership roles are given by%',
+               'M70: ... nor the Team Lead label');
+select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where name = 'M70 Sound')
+                            where person_id = %L$q$, test.id('m70_person')),
+                  'M70: ... but gives their team''s own role');
+select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'deputy_team_lead')
+                            where person_id = %L$q$, test.id('m70_person')),
+                  'M70: ... and Deputy Team Lead');
+reset role; select test.login('');
+select test.ok((select count(*) = 1 from public.leader_notices
+                where kind = 'deputy_named' and audience = 'operations_lead' and church_id = test.id('churchA')
+                  and detail ->> 'member_id' = test.id('m70_person')::text and detail ->> 'unit_id' = test.id('A1')::text
+                  and (detail ->> 'has_login')::boolean = false and seen_at is null),
+               'M70: naming a Deputy Team Lead tells the Operations Lead (unseen, with the member and team)');
+select test.login('ul_a'); set role authenticated;
+select test.ok(not exists (select 1 from public.leader_notices), 'M70: the Team Lead does not read the Operations Lead''s notices');
+-- Changing something other than the label sends nothing new.
+update public.unit_memberships set leadership_stage_id = null where person_id = test.id('m70_person');
+reset role; select test.login('');
+select test.ok((select count(*) = 1 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text),
+               'M70: ... once, not again when the place is edited otherwise');
+-- Review 85 L4: switching the label off and on again while the notice is unseen adds nothing.
+select test.login('ul_a'); set role authenticated;
+update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'member') where person_id = test.id('m70_person');
+update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'deputy_team_lead') where person_id = test.id('m70_person');
+reset role; select test.login('');
+select test.ok((select count(*) = 1 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text),
+               'L4: switching Deputy Team Lead off and on again does not repeat the notice');
+
+-- A leadership role given by the Operations Lead is not changed by the Team Lead.
+select test.login('ops'); set role authenticated;
+select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where name = 'M70 Elder')
+                            where person_id = %L$q$, test.id('m70_person')),
+                  'M70: the Operations Lead gives a leadership role');
+reset role; select test.login('ul_a'); set role authenticated;
+select test.ok(test.err(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'member')
+                                  where person_id = %L$q$, test.id('m70_person'))) like 'This member holds a leadership role%',
+               'M70: ... which the Team Lead cannot take away');
+select test.ok(test.err(format($q$update public.unit_memberships set status = 'ended', ended_on = current_date where person_id = %L$q$, test.id('m70_person')))
+                 like 'This member holds a leadership role%',
+               'L1: ... nor by ending the member''s place');
+select test.ok(test.err(format($q$select public.create_member('{"first_name":"Mseventy","surname":"New","email":"m70.new@example.org","phones":["07700 900700"]}', %L, (select id from public.church_roles where name = 'M70 Elder'))$q$,
+                                  test.id('A1'))) like 'Leadership roles are given by%',
+               'M70: a Team Lead cannot add a new member with a leadership role either');
+reset role; select test.login('ops'); set role authenticated;
+-- The Operations Lead ticks the Team Lead's notice as seen; their own change then comes seen.
+update public.leader_notices set seen_by = test.id('ops') where kind = 'deputy_named';
+select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'deputy_team_lead')
+                            where person_id = %L$q$, test.id('m70_person')),
+                  'M70: the Operations Lead can name a Deputy Team Lead too');
+reset role; select test.login('');
+select test.ok((select count(*) = 2 from public.leader_notices where kind = 'deputy_named' and detail ->> 'member_id' = test.id('m70_person')::text and seen_at is not null),
+               'M70: ... and their own change comes already seen');
+-- Clean up: back to Member (as the system, so no further notices).
+update public.unit_memberships set church_role_id = (select id from public.church_roles where church_id = test.id('churchA') and default_key = 'member')
+ where person_id = test.id('m70_person');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

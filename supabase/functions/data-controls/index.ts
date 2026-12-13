@@ -17,7 +17,7 @@
 // Secrets: SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY (set by Supabase);
 //   ALLOWED_ORIGINS. Nothing personal is logged.
 // -------------------------------------------------------------------------------------
-import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
+import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
 import { corsHeaders, defaultOrigins, parseOrigins } from '../invite-leader/logic.ts';
 import { readLimited } from '../_shared/http.ts';
 
