@@ -7,7 +7,7 @@
 // With nothing waiting it shrinks to a single "Nothing waiting" line.
 // -------------------------------------------------------------------------------------
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { useAttention } from '../../data/useAttention';
@@ -23,6 +23,7 @@ export function AttentionInbox({ full = false }: { full?: boolean }) {
   const a = useAttention();
   const [tab, setTab] = useState<AttentionTab>('all');
   const [status, setStatus] = useState<{ text: string; tone: 'ok' | 'danger' } | null>(null);
+  const navigate = useNavigate();
 
   const counts = attentionCounts(a.items);
   const inTab = tab === 'all' ? a.items : a.items.filter((i) => i.tab === tab);
@@ -43,6 +44,11 @@ export function AttentionInbox({ full = false }: { full?: boolean }) {
   const labelOf = (k: AttentionTab) => `${ATTENTION_TABS.find((t) => t.key === k)!.label} ${counts[k]}`;
   const press = async (act: AttentionAction) => {
     setStatus(null);
+    // Migration 71: a to-do done on another page (the Deputy invitation) just opens it.
+    if (act.source === 'link') {
+      navigate(act.to);
+      return;
+    }
     try {
       const done = await a.run(act);
       if (done) setStatus({ text: done, tone: 'ok' });

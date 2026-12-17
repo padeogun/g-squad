@@ -9,6 +9,8 @@
 // only to someone who already holds Purpose Head or Resident Pastor.
 // Migration 52: the Resident Pastor or G-Squad Coordinator links a login to its member record
 // ("Member record" column), which is how the app knows who is in the Maturity Purpose.
+// Migration 71: every leader reads the church's current roles, so the Roles column is filled
+// in for Team Leads too (before, the database showed them only their own).
 // This screen mirrors those rules in what it offers, and shows the database's message if a
 // change is refused anyway.
 // -------------------------------------------------------------------------------------
@@ -665,6 +667,8 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
       qc.invalidateQueries({ queryKey: ['leaders'] });
       qc.invalidateQueries({ queryKey: ['pending_invitations'] });
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
+      // Migration 71: giving the Deputy role closes the Operations Lead's to-do in the database.
+      qc.invalidateQueries({ queryKey: ['leader-notices'] });
     },
   });
 
@@ -741,6 +745,8 @@ function AddRole({ userId, offer, ledTeams }: { userId: string; offer: AppRole[]
     onSuccess: () => {
       setOpen(false);
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
+      // Migration 71: a Deputy role given here closes the matching to-do too.
+      qc.invalidateQueries({ queryKey: ['leader-notices'] });
     },
   });
 
