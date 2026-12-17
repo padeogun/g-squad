@@ -2734,6 +2734,24 @@ No finding widens access: every one is a display or UX issue, and the database s
 
 `npm run check` and `npm run db:test` (2,206 checks) pass after the fixes.
 
+## Security review 86 — Switchable looks: TEC, Glow, Mist, Mist TEC (UI only, 17 Dec 2026)
+
+**Date:** 17 Dec 2026. **Scope:** `skins` and the `nav-*` colour tokens in `tokens.json`, the `:root[data-skin]` blocks written by `scripts/build-tokens.mjs`, the sidebar rules in `app.css`, the two new self-hosted heading fonts (`@fontsource/bricolage-grotesque` 5.3.2, `@fontsource/plus-jakarta-sans` 5.3.1), `src/lib/skins.ts`, `initSkin()` in `main.tsx` and the Look card on the Profile page (`SkinPicker.tsx`). Independent review by a separate reviewer agent; findings fixed before the pull request.
+
+**Checked and sound:** the stored choice (`localStorage` key `gsq.skin`) is used only when it matches a look id in `tokens.json`, and only ever reaches `setAttribute('data-skin')`, never CSS text or HTML; swatch colours come from `tokens.json` through React style objects; nothing is sent to the server and no personal data is stored; the font packages are the official Fontsource ones (OFL-1.1, no install scripts, lockfile integrity matches the registry) and are bundled from `/assets`, so `font-src 'self'` holds and the CSP is unchanged; print rules and `gridPdf.ts` are unaffected; sidebar focus rings use `on-nav` (15:1 or more on the light sidebars); no database, RLS, key or `VITE_*` changes.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| S1 | Low | The build wrote look names and notes into a CSS comment, and used colour, radius and font keys as property names, without checking them; a stray `*/` or odd key in `tokens.json` would break or extend `tokens.css` (developer-only input). | The build script refuses unsafe ids, names, notes, keys and values; the test checks the same. | Fixed | `build-tokens.mjs`, `skins.test.ts` |
+| S2 | Low | In Mist and Mist TEC the current-page fill is 1.2:1 against the white sidebar, so the current page was shown mostly by colour (WCAG 1.4.1, 1.4.11). | A 3px bar in `on-nav-active` on the current link in every look (3:1 or more, tested). | Fixed | `app.css`, `skins.test.ts` |
+| S3 | Info | `control-border` on `surface-tint` was just under 3:1 in the Mist looks. | Darkened to `#737A8E` / `#717C8F`; pair added to the contrast test. | Fixed | `tokens.json` |
+| S4 | Info | Raw sizes in the picker styles and a `#000000` fallback colour. | Picker uses spacing and radius tokens; the fallback is the `ink` token. | Fixed | `app.css`, `skins.ts` |
+| S5 | Info | On the white sidebars the logo circle has no edge and the lime heading rule is faint; both decorative. | None needed. | Accepted | `bundle.css` |
+| S6 | Info | A look forces `data-theme="light"`, overriding a dark device setting. Intended (looks are light-only) and said on the card; nothing else sets `data-theme`. | None. | Accepted | `skins.ts` |
+| S7 | Info | Six more `@font-face` sets enlarge the CSS; files download only when a look uses them. | None. | Accepted | `design-system/index.ts` |
+
+`npm run check` passes after the fixes. No database change, so `npm run db:test` is unaffected.
+
 ## Security review 87 — Outstanding project inputs and shortfalls cards redesign (UI only, 17 Dec 2026)
 
 **Date:** 17 Dec 2026. **Scope:** uncommitted working-tree changes redesigning two Church Dashboard cards: the new `src/pages/dashboard/DashboardActionCards.tsx` (`OutstandingInputsCard`, `YearShortfallsCard`), the cards' removal from `src/pages/dashboard/ChurchDashboard.tsx`, the new pure helpers `shortfallStrips` and `dueWords` (replacing `shortfalls`) in `src/data/dashboards.ts` and their tests, the `className` prop on `BoundedList`, and the new `.app-due-*` and `.app-heat-*` styles in `src/design-system/app.css`. No database change. Independent review by a separate reviewer agent, compared with the old cards at HEAD.

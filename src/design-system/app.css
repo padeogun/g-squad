@@ -3,9 +3,10 @@
    content), the sign-in screen and a skip link. Uses tokens only, no raw colours.
    ------------------------------------------------------------------------------------- */
 
-/* Desktop: navy sidebar on the left, content beside it. */
+/* Desktop: sidebar on the left, content beside it. Its colours are the nav-* tokens, so a
+   look (17 Dec 2026, tokens.skins) can give it its own surface without changing buttons. */
 .app-shell { display: flex; min-height: 100vh; background: var(--surface); }
-.app-nav { flex: none; background: var(--navy); }
+.app-nav { flex: none; background: var(--nav-bg); border-right: 1px solid var(--nav-edge); }
 .app-nav .tec-nav { min-height: 100vh; position: sticky; top: 0; }
 .app-phonebar { display: none; }
 .app-main { flex: 1; min-width: 0; }
@@ -28,11 +29,11 @@
 /* Phones: a navy bar with a Menu button; the sidebar opens full width beneath it. */
 @media (max-width: 860px) {
   .app-shell { flex-direction: column; }
-  .app-phonebar { display: flex; align-items: center; gap: var(--space-3); position: sticky; top: 0; z-index: 5; min-height: 56px; padding: 0 var(--space-4); background: var(--navy); color: var(--on-navy); }
+  .app-phonebar { display: flex; align-items: center; gap: var(--space-3); position: sticky; top: 0; z-index: 5; min-height: 56px; padding: 0 var(--space-4); background: var(--nav-bg); color: var(--on-nav); border-bottom: 1px solid var(--nav-edge); }
   .app-phonebar img { border-radius: 50%; }
   .app-phonebar-title { flex: 1; font: 700 18px/24px var(--font-display); }
-  .app-menu-button { min-height: var(--control-height); padding: 0 var(--space-4); border: 1.5px solid var(--on-navy-muted); border-radius: var(--radius-pill); background: transparent; color: var(--on-navy); font: 600 14px/1 var(--font-sans); cursor: pointer; }
-  .app-menu-button:focus-visible { outline: 2px solid var(--on-navy); outline-offset: 2px; }
+  .app-menu-button { min-height: var(--control-height); padding: 0 var(--space-4); border: 1.5px solid var(--on-nav-muted); border-radius: var(--radius-pill); background: transparent; color: var(--on-nav); font: 600 14px/1 var(--font-sans); cursor: pointer; }
+  .app-menu-button:focus-visible { outline: 2px solid var(--on-nav); outline-offset: 2px; }
   .app-nav { display: none; }
   .app-nav[data-open="true"] { display: block; }
   /* Brand block is already in the phone bar, so hide it in the opened menu. */
@@ -900,9 +901,9 @@
 .app-nav-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
   width: 100%; min-height: var(--space-8); background: none; border: 0; cursor: pointer; text-align: left;
   border-radius: var(--radius-sm); }
-.app-nav-toggle:hover:not(:disabled) { color: var(--on-navy); }
+.app-nav-toggle:hover:not(:disabled) { color: var(--on-nav); }
 .app-nav-toggle:disabled { cursor: default; }
-.app-nav-toggle:focus-visible { outline: 2px solid var(--on-navy); outline-offset: 2px; }
+.app-nav-toggle:focus-visible { outline: 2px solid var(--on-nav); outline-offset: 2px; }
 .app-nav-chevron { font-size: var(--space-4); line-height: 1; }
 .app-nav-items { display: flex; flex-direction: column; gap: 2px; }
 .app-nav-items[hidden] { display: none; }
@@ -1111,3 +1112,27 @@
 .app-oto-step strong { display: block; font: 600 12px/16px var(--font-sans); color: var(--link); }
 .app-oto-walk { border-style: dashed; border-color: var(--navy); background: var(--surface-tint); }
 @media (max-width: 640px) { .app-oto-story { grid-template-columns: 1fr; } }
+
+/* Looks (17 Dec 2026): the sidebar's colours come from the nav-* tokens rather than navy and
+   lime. These rules restate bundle.css's .tec-nav colours with those tokens, so bundle.css stays
+   identical to the TEC Design System artifact. For TEC the values are the same as before. */
+.tec-nav { background: var(--nav-bg); }
+.tec-nav-church, .tec-nav-label { color: var(--on-nav-muted); }
+.tec-nav-app { color: var(--on-nav); }
+.tec-nav a { color: var(--on-nav-muted); }
+.tec-nav a:hover { background: var(--nav-hover); color: var(--on-nav); }
+.tec-nav a[aria-current="page"] { background: var(--nav-active); color: var(--on-nav-active); }
+.tec-nav a:focus-visible { outline-color: var(--on-nav); }
+/* SECURITY REVIEW 86 S2: in the looks the current-page fill is pale against the sidebar, so a
+   bar on its left edge marks the page without relying on colour alone (WCAG 1.4.1, 1.4.11). */
+:root[data-skin] .tec-nav a[aria-current="page"] { box-shadow: inset 3px 0 0 var(--on-nav-active); }
+
+/* Look picker on the Profile page: one radio card per look, with its colour swatches. */
+.app-skin-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-3); margin: 0; padding: 0; border: 0; }
+.app-skin-option { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface-raised); cursor: pointer; }
+.app-skin-option:has(input:checked) { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+.app-skin-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app-skin-head { display: flex; align-items: center; gap: var(--space-2); font: 600 14px/20px var(--font-sans); color: var(--ink); }
+.app-skin-head input { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--link); }
+.app-skin-swatches { display: flex; gap: var(--space-1); }
+.app-skin-swatches span { width: var(--space-8); height: var(--space-5); border-radius: var(--radius-sm); border: 1px solid var(--line); }
