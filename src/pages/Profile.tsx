@@ -4,6 +4,7 @@
 // G-Squad Coordinator or the Resident Pastor, so this page says who to ask.
 // Migration 54 (4 Dec 2026): a leader edits their own display name, contact details and
 // sign-in email here.
+// 17 Dec 2026: a Look card switches the app between TEC and the alternative looks.
 // -------------------------------------------------------------------------------------
 import { TEC } from '../design-system';
 import { useAuth } from '../auth/AuthProvider';
@@ -13,6 +14,7 @@ import { roleLines } from '../data/profile';
 import { friendlyError } from '../data/errors';
 import { LoadingState } from '../components/LoadingState';
 import { LeaderDetailsForm } from './admin/LeaderDetailsForm';
+import { SkinPicker } from './SkinPicker';
 
 const { SectionHeading, Card, Chip, Notice } = TEC;
 
@@ -64,6 +66,7 @@ export function Profile() {
           To change a role, ask the Operations Lead, the G-Squad Coordinator or the Resident Pastor.
         </p>
       </Card>
+      <SkinPicker />
     </>
   );
 }

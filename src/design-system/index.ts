@@ -15,6 +15,14 @@ import '@fontsource/inter/700.css';
 import '@fontsource/lexend/400.css';
 import '@fontsource/lexend/600.css';
 import '@fontsource/lexend/700.css';
+// Heading fonts of the alternative looks (17 Dec 2026, src/lib/skins.ts). The browser only
+// downloads a font file when a page uses it, so leaders on the TEC look fetch neither.
+import '@fontsource/bricolage-grotesque/400.css';
+import '@fontsource/bricolage-grotesque/600.css';
+import '@fontsource/bricolage-grotesque/700.css';
+import '@fontsource/plus-jakarta-sans/400.css';
+import '@fontsource/plus-jakarta-sans/600.css';
+import '@fontsource/plus-jakarta-sans/700.css';
 
 import './tokens.css';
 import './bundle.css';
