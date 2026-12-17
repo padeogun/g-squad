@@ -234,6 +234,9 @@ function GridScreen({ grid }: { grid: Grid }) {
         )}
         {list.length > 0 && (
           <DataTable
+            // The order of service is read top to bottom as one running order, so it is never
+            // split into pages (SECURITY REVIEW 88 P06; lists page from 17 Dec 2026).
+            paginate={false}
             columns={[
               { key: 'time', label: 'Time' },
               { key: 'activity', label: 'Activity' },

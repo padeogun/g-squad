@@ -3,8 +3,11 @@
 // lengthens because its list did. The footer says "Showing 4 of N" and either links to the
 // page that holds the whole list or, where there is no such page, offers "Show all", so a
 // card only grows when someone asks it to. Rows keep the 56px rhythm of the attention inbox.
+// 17 Dec 2026 (Paul: lists shouldn't run endlessly): once opened, a long list pages itself
+// with a rows-per-page choice instead of growing without end.
 // -------------------------------------------------------------------------------------
 import { useState, type ReactNode } from 'react';
+import { usePaged } from './usePaged';
 import { Link } from 'react-router-dom';
 import { TEC } from '../design-system';
 
@@ -33,7 +36,8 @@ export function BoundedList<T>({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const shown = open ? items : items.slice(0, CARD_ROWS);
+  const paged = usePaged(items, { enabled: open, label });
+  const shown = open ? paged.rows : items.slice(0, CARD_ROWS);
   return (
     <>
       <ul className={`app-bounded-rows${open ? '' : ' is-bounded'}${className ? ` ${className}` : ''}`} aria-label={label}>
@@ -41,6 +45,7 @@ export function BoundedList<T>({
           <li key={keyOf(i)}>{render(i)}</li>
         ))}
       </ul>
+      {paged.pager}
       <BoundedFoot shown={shown.length} total={items.length}>
         {/* The page with the whole list is always linked; "Show all" only when rows are hidden. */}
         {to ? (
