@@ -19,6 +19,7 @@ export function BoundedList<T>({
   to,
   linkLabel = 'See all',
   label,
+  className,
 }: {
   items: T[];
   keyOf: (item: T) => string;
@@ -28,12 +29,14 @@ export function BoundedList<T>({
   linkLabel?: string;
   // Read out by screen readers as the list's name.
   label: string;
+  // Extra class on the list, for cards that lay their rows out their own way (heat strips).
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   const shown = open ? items : items.slice(0, CARD_ROWS);
   return (
     <>
-      <ul className={`app-bounded-rows${open ? '' : ' is-bounded'}`} aria-label={label}>
+      <ul className={`app-bounded-rows${open ? '' : ' is-bounded'}${className ? ` ${className}` : ''}`} aria-label={label}>
         {shown.map((i) => (
           <li key={keyOf(i)}>{render(i)}</li>
         ))}

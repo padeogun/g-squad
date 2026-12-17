@@ -11,15 +11,16 @@ import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
-import { CAPACITY_ROLES, DASHBOARD_ROLES, shortfalls, useCapacity, useChurchDashboard, useOutstandingInputs } from '../../data/dashboards';
+import { CAPACITY_ROLES, DASHBOARD_ROLES, useChurchDashboard } from '../../data/dashboards';
 import { longDate, shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 // Bounded cards (Paul, 4 Dec 2026): the six "needs attention" cards became one inbox.
 import { AttentionInbox } from './AttentionInbox';
-import { BoundedFoot, BoundedList, CARD_ROWS } from '../../components/BoundedList';
+import { BoundedFoot, CARD_ROWS } from '../../components/BoundedList';
 import { GridStatus } from '../sunday/GridStatus';
 import { EngagementBar } from './EngagementBar';
 import { ShortfallsCard } from './Shortfalls';
+import { OutstandingInputsCard, YearShortfallsCard } from './DashboardActionCards';
 import { FairShareCard, ServingRulesCard } from './FairShare';
 import { FocusSummaryCard } from './FocusSummary';
 import { useQuery } from '@tanstack/react-query';
@@ -64,8 +65,6 @@ export function ChurchDashboard() {
   // Read once per visit (render must not read the clock directly).
   const [year] = useState(() => new Date().getFullYear());
   const [allUnits, setAllUnits] = useState(false);
-  const capacity = useCapacity(year + 1, seesCapacity);
-  const inputs = useOutstandingInputs(allowed);
   // DOW distribution of project/event start dates (counts only; RLS on `projects` applies).
   const projectsByDow = useQuery({
     queryKey: ['projects_by_dow'],
@@ -93,15 +92,10 @@ export function ChurchDashboard() {
   if (dash.isPending) return <LoadingState />;
   if (dash.error) return <Notice tone="danger">{friendlyError(dash.error)}</Notice>;
   const d = dash.data;
-  const gaps = shortfalls(capacity.data ?? []);
 
   // Units with the most unfilled places first, so the four shown are the ones to act on.
   const unitRows = [...d.units_table].sort((a, b) => b.open_8_weeks - a.open_8_weeks || a.name.localeCompare(b.name));
   const unitsShown = allUnits ? unitRows : unitRows.slice(0, CARD_ROWS);
-  // Overdue inputs first, then by due date.
-  const inputRows = [...(inputs.data ?? [])].sort(
-    (a, b) => Number(b.display_status === 'overdue') - Number(a.display_status === 'overdue') || (a.due_on ?? '').localeCompare(b.due_on ?? ''),
-  );
   const showRhythm = !!projectsByDow.data && projectsByDow.data.some((n) => n > 0);
 
   return (
@@ -218,51 +212,13 @@ export function ChurchDashboard() {
           </div>
         )}
 
+        {/* Redesigned 17 Dec 2026: one-line rows with how late, and a 12-month heat strip per unit. */}
         <div className={seesCapacity ? 'app-span-6' : 'app-span-12'}>
-          <Card className="app-bounded" title="Outstanding project inputs" action={d.inputs_overdue ? <Chip tone="danger">{`${d.inputs_overdue} overdue`}</Chip> : undefined}>
-            {inputs.isPending && <LoadingState />}
-            {inputs.error && <Notice tone="danger">{friendlyError(inputs.error)}</Notice>}
-            {inputs.data && inputs.data.length === 0 && <p style={{ margin: 0 }}>Nothing outstanding.</p>}
-            {inputRows.length > 0 && (
-              <BoundedList
-                label="Outstanding project inputs"
-                items={inputRows}
-                keyOf={(i) => i.id!}
-                render={(i) => (
-                  <>
-                    <span>
-                      <strong>{i.project}</strong> · {i.title}
-                      <span className="type-caption"> owed by {i.owedBy}, due {shortDate(i.due_on!)}</span>
-                    </span>
-                    {i.display_status === 'overdue' ? <Chip tone="danger">Overdue</Chip> : <Chip tone="neutral">Requested</Chip>}
-                  </>
-                )}
-              />
-            )}
-          </Card>
+          <OutstandingInputsCard enabled={allowed} overdue={d.inputs_overdue} />
         </div>
         {seesCapacity && (
           <div className="app-span-6">
-            <Card className="app-bounded" title={`${year + 1} shortfalls`}>
-              {capacity.isPending && <LoadingState />}
-              {capacity.error && <Notice tone="danger">{friendlyError(capacity.error)}</Notice>}
-              {capacity.data && gaps.size === 0 && <p style={{ margin: 0 }}>No unit is short in any month of {year + 1} on current plans.</p>}
-              {gaps.size > 0 && (
-                <BoundedList
-                  label={`Units short in ${year + 1}`}
-                  items={[...gaps]}
-                  keyOf={([unit]) => unit}
-                  to="/capacity"
-                  linkLabel="Capacity calendar"
-                  render={([unit, months]) => (
-                    <>
-                      <strong>{unit}</strong>
-                      <span>{months.join(', ')}</span>
-                    </>
-                  )}
-                />
-              )}
-            </Card>
+            <YearShortfallsCard year={year + 1} enabled={seesCapacity} />
           </div>
         )}
 

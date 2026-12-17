@@ -158,15 +158,53 @@ export const DASHBOARD_ROLES = [
 // refuses; security review 12, R04).
 export const CAPACITY_ROLES = ['resident_pastor', 'purpose_head', 'gsquad_coordinator', 'unit_lead', 'deputy_unit_lead', 'operations_lead'] as const;
 
-// Months with a shortfall for each unit: { unitName -> ['Mar', 'Apr'] } (dashboard summary).
-export function shortfalls(rows: { unit_name: string; month: string; spare: number }[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
+// ---------- Dashboard card helpers (redesign of 17 Dec 2026, tested) ----------
+export type MonthState = 'short' | 'tight' | 'ok' | 'none';
+export interface ShortfallRow {
+  id: string;
+  unit: string;
+  // Twelve cells, January first. "tight" = under 2 spare, as on the capacity calendar.
+  months: { state: MonthState; spare: number | null }[];
+  shortMonths: number;
+  // Sum of places missing across the year, to rank units that are short equally often.
+  deficit: number;
+}
+
+// One row per unit that is short in at least one month: the heat strip on the dashboard.
+// Units short most often come first, then the larger total gap, then by name.
+// Keyed by unit id: two units may share a name.
+export function shortfallStrips(rows: { unit_id: string; unit_name: string; month: string; spare: number }[]): ShortfallRow[] {
+  const byUnit = new Map<string, ShortfallRow>();
   for (const r of rows) {
-    if (Number(r.spare) >= 0) continue;
-    const m = new Date(`${r.month.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' });
-    out.set(r.unit_name, [...(out.get(r.unit_name) ?? []), m]);
+    const row =
+      byUnit.get(r.unit_id) ??
+      ({ id: r.unit_id, unit: r.unit_name, months: Array.from({ length: 12 }, () => ({ state: 'none' as MonthState, spare: null })), shortMonths: 0, deficit: 0 } as ShortfallRow);
+    const spare = Number(r.spare);
+    const m = Number(r.month.slice(5, 7)) - 1;
+    if (m < 0 || m > 11 || Number.isNaN(spare)) continue;
+    row.months[m] = { state: spare < 0 ? 'short' : spare < 2 ? 'tight' : 'ok', spare };
+    byUnit.set(r.unit_id, row);
   }
-  return out;
+  const out = [...byUnit.values()];
+  for (const u of out) {
+    u.shortMonths = u.months.filter((c) => c.state === 'short').length;
+    u.deficit = u.months.reduce((s, c) => s + (c.state === 'short' ? -(c.spare ?? 0) : 0), 0);
+  }
+  return out
+    .filter((u) => u.shortMonths > 0)
+    .sort((a, b) => b.shortMonths - a.shortMonths || b.deficit - a.deficit || a.unit.localeCompare(b.unit));
+}
+
+// "9 days late", "Due today", "Due in 3 days" or the date: how a due date reads on the card.
+// Dates are whole days (yyyy-mm-dd), compared in UTC so the clock's time zone doesn't matter.
+export function dueWords(dueOn: string, todayIso: string): { text: string; late: boolean } {
+  const days = Math.round((Date.parse(`${dueOn.slice(0, 10)}T00:00:00Z`) - Date.parse(`${todayIso.slice(0, 10)}T00:00:00Z`)) / 86400000);
+  // A date that doesn't parse reads as itself, never "Due in NaN days" (security review 87).
+  if (Number.isNaN(days)) return { text: dueOn, late: false };
+  if (days < 0) return { text: `${-days} day${days === -1 ? '' : 's'} late`, late: true };
+  if (days === 0) return { text: 'Due today', late: false };
+  if (days === 1) return { text: 'Due tomorrow', late: false };
+  return { text: `Due in ${days} days`, late: false };
 }
 
 // ---------- Fair share, rest and leaders' load (migration 30) ----------

@@ -2751,3 +2751,29 @@ No finding widens access: every one is a display or UX issue, and the database s
 | S7 | Info | Six more `@font-face` sets enlarge the CSS; files download only when a look uses them. | None. | Accepted | `design-system/index.ts` |
 
 `npm run check` passes after the fixes. No database change, so `npm run db:test` is unaffected.
+
+## Security review 87 — Outstanding project inputs and shortfalls cards redesign (UI only, 17 Dec 2026)
+
+**Date:** 17 Dec 2026. **Scope:** uncommitted working-tree changes redesigning two Church Dashboard cards: the new `src/pages/dashboard/DashboardActionCards.tsx` (`OutstandingInputsCard`, `YearShortfallsCard`), the cards' removal from `src/pages/dashboard/ChurchDashboard.tsx`, the new pure helpers `shortfallStrips` and `dueWords` (replacing `shortfalls`) in `src/data/dashboards.ts` and their tests, the `className` prop on `BoundedList`, and the new `.app-due-*` and `.app-heat-*` styles in `src/design-system/app.css`. No database change. Independent review by a separate reviewer agent, compared with the old cards at HEAD.
+
+**Checked and sound:**
+- **What is fetched and who fetches it is unchanged.** `useCapacity` and `useOutstandingInputs` are untouched and keep their query keys, columns and limits. The inputs card is enabled by `allowed` (`DASHBOARD_ROLES`), as before, and renders only after `if (!allowed) return null`. The shortfalls card is rendered only when `seesCapacity` and is also enabled by it, so `capacity_calendar` is still called only for `CAPACITY_ROLES` (R04); the RPC still refuses others. RLS on `v_project_inputs`, `projects` and `app_users` still decides the rows.
+- **What is shown is not wider.** Each input row shows title, project, who owes it and the due date, as before; the chip only adds how late. The heat strip shows the same `capacity_calendar` figures the capacity calendar already shows to the same audience (spare per unit and month, in cell hover titles). `title` attributes repeat text already on screen.
+- **No unsafe HTML or styles.** No `dangerouslySetInnerHTML`; all text is React text. The only class built from data is `is-${state}`, from the helper's fixed `MonthState` union. The two inline `style={{ margin: 0 }}` are constants.
+- **Dates.** `today` is the local calendar date; `dueWords` compares two whole `yyyy-mm-dd` dates both read as UTC midnight, so there is no time-zone or clock-change off-by-one (tests added across a clock change and a year end). A missing `due_on` gives no date words, and the database's `display_status` still decides overdue or not.
+- **Sort.** Overdue first then by due date, as before; heat strips by months short, total gap, then name, keyed by unit id so two units with one name stay apart (tested).
+- **R20 and secrets.** Nothing about ASHLIE values; the deficit ranks units by places missing (capacity), not people. No key or service-role value in the change.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| D01 | Low | The new project link was built as `/projects/${i.project_id}` with no check, so a row without a project id would link to `/projects/null` (the generated view types are non-null, but views are not guaranteed). | Link only when `project_id` is set (otherwise plain text), and encode the id with `encodeURIComponent`. | Fixed | `DashboardActionCards.tsx` input row |
+| D02 | Low | The strip's cells are `aria-hidden` and the hidden text named only the months short, so screen-reader users did not hear the "tight" months that sighted users see in colour. | `stripWords` reads "Short in …. Tight in …." | Fixed | `DashboardActionCards.tsx` heat row |
+| D03 | Info | `dueWords` would read "Due in NaN days" for a date that does not parse. | Returns the date text unchanged; test added. | Fixed | `dashboards.ts` `dueWords` |
+| D04 | Info | Covered and no-figures cells differ by colour alone, and per-month detail is in hover titles only. Shortfalls themselves are never colour-only: the count is in words, short and tight months are read out, the key labels the colours, and the card links to the capacity calendar. | None. | Accepted | `app.css` heat cells |
+| D05 | Info | The new CSS uses raw sizes (`12px/16px`, `- 1px`, `- 2px`) beside tokens, as nearby rules do (see V06); colours all use tokens. A stale duplicate comment sat above the narrow-card rules. | Stale comment removed; raw sizes to move to `tokens.json` with the next type and spacing revision. | Comment fixed; sizes accepted | `app.css` heat block |
+
+No finding widens access: every one is a display or accessibility issue, and the database still decides reads.
+
+`npx tsc -b`, `npx oxlint --deny-warnings` and `npx vitest run src/data/dashboards.test.ts` (14 tests) pass after the fixes.
