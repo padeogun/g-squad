@@ -58,6 +58,13 @@
   --value-5: #1C6E62;
   --value-6: #5B45B0;
   --on-value: #FFFFFF;
+  --nav-bg: #1B4F93;
+  --nav-hover: #123A6E;
+  --nav-active: #BFD000;
+  --on-nav-active: #0E1E3A;
+  --on-nav: #FFFFFF;
+  --on-nav-muted: #DCE7F5;
+  --nav-edge: transparent;
   --shadow-sheet: 0 -8px 24px rgba(14,30,58,0.16);
   color-scheme: light;
 }
@@ -101,6 +108,13 @@
     --value-5: #6FCFBF;
     --value-6: #A99BF0;
     --on-value: #0E1E3A;
+    --nav-bg: #2A5FA6;
+    --nav-hover: #0F2D57;
+    --nav-active: #D4E33A;
+    --on-nav-active: #0E1E3A;
+    --on-nav: #FFFFFF;
+    --on-nav-muted: #DCE7F5;
+    --nav-edge: transparent;
     --shadow-sheet: 0 -8px 24px rgba(0,0,0,0.5);
     color-scheme: dark;
   }
@@ -144,8 +158,161 @@
   --value-5: #6FCFBF;
   --value-6: #A99BF0;
   --on-value: #0E1E3A;
+  --nav-bg: #2A5FA6;
+  --nav-hover: #0F2D57;
+  --nav-active: #D4E33A;
+  --on-nav-active: #0E1E3A;
+  --on-nav: #FFFFFF;
+  --on-nav-muted: #DCE7F5;
+  --nav-edge: transparent;
   --shadow-sheet: 0 -8px 24px rgba(0,0,0,0.5);
   color-scheme: dark;
+}
+
+/* Look: Glow. Bright and bold: electric blue, sun yellow, dark sidebar. */
+:root[data-skin="glow"] {
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 24px;
+  --radius-xl: 28px;
+  --font-display: "Bricolage Grotesque", Inter, "Segoe UI", Arial, sans-serif;
+  --navy: #4B3BFF;
+  --navy-deep: #3427D6;
+  --on-navy: #FFFFFF;
+  --on-navy-muted: #E2DEFF;
+  --lime: #FFC42E;
+  --on-lime: #14162B;
+  --lime-soft: #FFF2CC;
+  --on-lime-soft: #6B4900;
+  --surface: #F5F6FB;
+  --surface-raised: #FFFFFF;
+  --surface-tint: #EEEDFF;
+  --line: #E3E5F0;
+  --control-border: #7D82A3;
+  --ink: #14162B;
+  --ink-muted: #4A4E6B;
+  --link: #3F2FE8;
+  --focus: #4B3BFF;
+  --ok: #0B6B4C;
+  --ok-soft: #D6F6EA;
+  --warn: #6B4900;
+  --warn-soft: #FFF2CC;
+  --danger: #A3260F;
+  --danger-soft: #FFE3DC;
+  --neutral-soft: #EEF0F6;
+  --data-1: #4B3BFF;
+  --data-2: #9A90FF;
+  --data-3: #FFC42E;
+  --data-4: #FF5A3C;
+  --data-5: #C9CBE0;
+  --signal-amber: #FFC42E;
+  --value-1: #4B3BFF;
+  --nav-bg: #14162B;
+  --nav-hover: #23264A;
+  --nav-active: #4B3BFF;
+  --on-nav-active: #FFFFFF;
+  --on-nav: #FFFFFF;
+  --on-nav-muted: #C9CBE0;
+  --nav-edge: transparent;
+  color-scheme: light;
+}
+
+/* Look: Mist. Calm pastels, slate blue, light sidebar, squarer corners. */
+:root[data-skin="mist"] {
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 6px;
+  --font-display: "Plus Jakarta Sans", Inter, "Segoe UI", Arial, sans-serif;
+  --navy: #4F5D9E;
+  --navy-deep: #3F4C8C;
+  --on-navy: #FFFFFF;
+  --on-navy-muted: #E4E8F7;
+  --lime: #9CCBAE;
+  --on-lime: #1F2430;
+  --lime-soft: #E1F0E6;
+  --on-lime-soft: #2E6143;
+  --surface: #F6F7F9;
+  --surface-raised: #FFFFFF;
+  --surface-tint: #E4E8F7;
+  --line: #E6E8EE;
+  --control-border: #737A8E;
+  --ink: #1F2430;
+  --ink-muted: #5E6472;
+  --link: #4F5D9E;
+  --focus: #4F5D9E;
+  --ok: #2E6143;
+  --ok-soft: #E1F0E6;
+  --warn: #6E5310;
+  --warn-soft: #F8EFD3;
+  --danger: #9A3B1C;
+  --danger-soft: #FBE3DC;
+  --neutral-soft: #EDEEF2;
+  --data-1: #4F5D9E;
+  --data-2: #9AA5D6;
+  --data-3: #9CCBAE;
+  --data-4: #E9A27A;
+  --data-5: #C5CAD6;
+  --signal-amber: #E9C46A;
+  --value-1: #4F5D9E;
+  --nav-bg: #FFFFFF;
+  --nav-hover: #F1F3F8;
+  --nav-active: #E4E8F7;
+  --on-nav-active: #3F4C8C;
+  --on-nav: #1F2430;
+  --on-nav-muted: #5E6472;
+  --nav-edge: #E6E8EE;
+  color-scheme: light;
+}
+
+/* Look: Mist TEC. Mist with softened TEC navy and lime. */
+:root[data-skin="mist-tec"] {
+  --radius-sm: 6px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 6px;
+  --font-display: "Plus Jakarta Sans", Inter, "Segoe UI", Arial, sans-serif;
+  --navy: #2F5A8F;
+  --navy-deep: #244A78;
+  --on-navy: #FFFFFF;
+  --on-navy-muted: #E2EAF5;
+  --lime: #B5C24A;
+  --on-lime: #1C2533;
+  --lime-soft: #EDF2D2;
+  --on-lime-soft: #4A5312;
+  --surface: #F5F7FA;
+  --surface-raised: #FFFFFF;
+  --surface-tint: #E2EAF5;
+  --line: #E3E8EF;
+  --control-border: #717C8F;
+  --ink: #1C2533;
+  --ink-muted: #596577;
+  --link: #2F5A8F;
+  --focus: #2F5A8F;
+  --ok: #2F6640;
+  --ok-soft: #E3F0E3;
+  --warn: #6B5114;
+  --warn-soft: #F6EDD5;
+  --danger: #8E3B22;
+  --danger-soft: #F7E2DC;
+  --neutral-soft: #ECEFF3;
+  --data-1: #2F5A8F;
+  --data-2: #8FA9CC;
+  --data-3: #B5C24A;
+  --data-4: #C9845F;
+  --data-5: #BCC5D2;
+  --signal-amber: #E6BE73;
+  --value-1: #2F5A8F;
+  --nav-bg: #FFFFFF;
+  --nav-hover: #F0F3F8;
+  --nav-active: #E2EAF5;
+  --on-nav-active: #244A78;
+  --on-nav: #1C2533;
+  --on-nav-muted: #596577;
+  --nav-edge: #E3E8EF;
+  color-scheme: light;
 }
 
 .type-display-xl { font-family: var(--font-display); font-size: 64px; line-height: 68px; font-weight: 700; letter-spacing: -0.01em; }
