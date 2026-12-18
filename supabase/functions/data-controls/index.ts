@@ -3,6 +3,10 @@
 // and remove the sample data, and to reset all data ready for go-live.
 //
 //   POST { action: 'load_sample' | 'remove_sample' | 'go_live_reset', phrase }
+//   POST { action: 'hand_over', phrase }   (migration 71: ends the go-live set-up window and
+//        emails every invitation held during it)
+//   POST { action: 'send_held' }           (migration 71: after hand-over, emails any held
+//        invitations an email limit stopped)
 //
 // Why a function and not a plain database call: the load and the reset must run as a system
 // change (no signed-in user), as the "Sample data" workflow does, or the guards written for
@@ -26,7 +30,10 @@ const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ALLOWED = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
 // A fixed list: nothing else is passed on to the database.
-const ACTIONS = new Set(['load_sample', 'remove_sample', 'go_live_reset']);
+const ACTIONS = new Set(['load_sample', 'remove_sample', 'go_live_reset', 'hand_over', 'send_held']);
+// Migration 71: at most this many invitation emails per request, so one press stays well
+// inside the function's time limit; the page offers "Send the remaining invitations".
+const SEND_PER_CALL = 25;
 
 // Only the database's own refusals (our rule messages) reach the browser; anything else
 // becomes a plain sentence, so no internal detail leaks.
@@ -77,6 +84,10 @@ Deno.serve(async (req) => {
 
   // The service key is used for this one call only; the database checks the caller's role.
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  if (action === 'hand_over' || action === 'send_held') {
+    return handOver(admin, me.user.id, action === 'hand_over' ? phrase : null, origin, cors);
+  }
   const { data, error } = await admin.rpc('run_data_action', { p_actor: me.user.id, p_action: action, p_phrase: phrase });
   if (error) {
     // The action name and error code only (no names, no phrase) so a failure can be traced.
@@ -85,3 +96,51 @@ Deno.serve(async (req) => {
   }
   return json(200, { status: 'done', result: data }, cors);
 });
+
+// -------------------------------------------------------------------------------------
+// Migration 71: hand over the go-live set-up and email the held invitations.
+// 1. public.run_handover checks (as the database) that the caller is the Coordinator, the
+//    phrase, that the church went live and (for hand_over) has not handed over yet; it marks
+//    the hand-over and returns the held accounts. For send_held it only returns them, and only
+//    once handed over.
+// 2. For each, the email address comes from Supabase Auth (never from the request), the
+//    invitation is emailed exactly as a resend is (inviteUserByEmail on the unconfirmed
+//    sign-in), and public.mark_held_invite_sent clears the hold and records it.
+// An email limit (429) stops the loop; what is left stays held for "send the remaining".
+// -------------------------------------------------------------------------------------
+// deno-lint-ignore no-explicit-any
+async function handOver(admin: any, actor: string, phrase: string | null, origin: string, cors: Record<string, string>): Promise<Response> {
+  const { data: held, error } = await admin.rpc('run_handover', { p_actor: actor, p_phrase: phrase });
+  if (error) {
+    console.error('data-controls refused', phrase === null ? 'send_held' : 'hand_over', error.code ?? 'unknown');
+    return json(error.code === '42501' ? 403 : 400, { error: safeMessage(error) }, cors);
+  }
+  const ids: string[] = (held ?? []).map((r: { user_id: string }) => r.user_id);
+  let sent = 0;
+  let failed = 0;
+  let limited = false;
+  for (const id of ids.slice(0, SEND_PER_CALL)) {
+    const { data: found, error: findError } = await admin.auth.admin.getUserById(id);
+    const user = found?.user;
+    // Already accepted somehow, or no address: nothing to send; leave it for a person to check.
+    if (findError || !user?.email || user.email_confirmed_at || user.last_sign_in_at) {
+      failed++;
+      continue;
+    }
+    const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(user.email, { redirectTo: origin + '/' });
+    if (inviteError) {
+      if (inviteError.status === 429) {
+        limited = true;
+        break;
+      }
+      console.error('held invite failed', inviteError.status); // no email address in logs
+      failed++;
+      continue;
+    }
+    const { error: markError } = await admin.rpc('mark_held_invite_sent', { p_actor: actor, p_user: id });
+    if (markError) console.error('held invite not marked', markError.code ?? 'unknown');
+    sent++;
+  }
+  const remaining = ids.length - sent;
+  return json(200, { status: 'done', result: { action: phrase === null ? 'send_held' : 'hand_over', sent, failed, remaining, limited } }, cors);
+}

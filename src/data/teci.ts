@@ -9,6 +9,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { selectPeople } from './peopleSource';
 
 // Only what the TECi list needs: no contact, birthday or family details.
 export interface TeciPerson {
@@ -24,9 +25,7 @@ export const useTeciPeople = () =>
   useQuery({
     queryKey: ['people', 'teci'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('people')
-        .select('id, first_name, surname, status, teci_stage_id, teci_verified_at')
+      const { data, error } = await selectPeople('id, first_name, surname, status, teci_stage_id, teci_verified_at')
         .is('anonymised_at', null)
         .neq('status', 'left')
         .order('surname')

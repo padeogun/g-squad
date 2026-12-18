@@ -194,6 +194,16 @@ export function bodyTooLarge(contentLength: string | null): boolean {
 // SECURITY REVIEW FIX K08: at most this many invitations per church per hour (by default), so
 // a mistake or a stolen admin session cannot use up the project's email allowance, which would
 // also stop every leader's sign-in emails. Set INVITES_PER_HOUR as a function secret to change it.
+// Migration 71: in the go-live set-up window no email is sent, so the Coordinator can add the
+// whole leadership in one sitting; a higher (still bounded) hourly cap on new accounts applies.
+export const HELD_ACCOUNTS_PER_HOUR = 100;
+
+// Migration 71: what the database said to do with a new invitation ('hold' in the set-up
+// window, 'send' otherwise). Anything else (a refusal, an error) is not an answer to act on.
+export function inviteMode(answer: unknown): 'hold' | 'send' | null {
+  return answer === 'hold' || answer === 'send' ? answer : null;
+}
+
 export function invitesPerHour(raw: string | undefined): number {
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 && n <= 200 ? n : 20;
@@ -266,6 +276,9 @@ export function claimRefusal(answer: unknown): { status: number; error: string }
       return { status: 429, error: 'An invitation was sent less than a minute ago. Wait a minute and try again' };
     case 'church_limit':
       return { status: 429, error: 'Too many invitations this hour. Try again later' };
+    // Migration 71: added during the go-live set-up; the invitation goes at hand-over.
+    case 'held':
+      return { status: 409, error: 'This invitation is held until the G-Squad Coordinator hands over the go-live set-up' };
     default:
       return { status: 500, error: 'Could not check recent invitations' };
   }

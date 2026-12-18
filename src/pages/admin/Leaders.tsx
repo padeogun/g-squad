@@ -100,6 +100,18 @@ export function Leaders() {
       return new Map(data.map((p) => [p.user_id, p.invited_at]));
     },
   });
+  // Migration 71: which of them are held until the go-live hand-over (emailed then, so they
+  // are not resent by hand). Same database call; its key sits under pending_invitations so
+  // every refresh of that list refreshes this too.
+  const held = useQuery({
+    queryKey: ['pending_invitations', 'held'],
+    enabled: canInvite,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('pending_invitations');
+      if (error) throw error;
+      return new Set(data.filter((p) => p.invite_held).map((p) => p.user_id));
+    },
+  });
 
   // Sends a fresh invitation link (invite-leader, resend mode). The function finds the email
   // address itself and refuses anyone who has already accepted.
@@ -321,10 +333,13 @@ export function Leaders() {
                     : { tone: 'neutral' as const, label: 'Switched off' }
                   : combined.data?.has(l.id)
                     ? { tone: 'warn' as const, label: 'Two senior roles' }
-                    : pending.data?.has(l.id)
-                      ? // Never accepted: the link may have expired, so they can't sign in yet.
-                        { tone: 'warn' as const, label: 'Invited, not accepted' }
-                      : { tone: 'ok' as const, label: 'Active' };
+                    : held.data?.has(l.id)
+                      ? // Migration 71: added during the go-live set-up; emailed at hand-over.
+                        { tone: 'neutral' as const, label: 'Invite held until hand-over' }
+                      : pending.data?.has(l.id)
+                        ? // Never accepted: the link may have expired, so they can't sign in yet.
+                          { tone: 'warn' as const, label: 'Invited, not accepted' }
+                        : { tone: 'ok' as const, label: 'Active' };
                 const roleNames = theirRoles.map(roleLabel);
                 const personName = l.person_id ? linkedPeople.data?.get(l.person_id) : undefined;
                 return (
@@ -463,7 +478,7 @@ export function Leaders() {
                           <section className="app-leaders-panel-col">
                             <h3 className="app-leaders-panel-title">Account</h3>
                             <div className="app-leaders-panel-actions">
-                              {l.is_active && pending.data?.has(l.id) && (
+                              {l.is_active && pending.data?.has(l.id) && !held.data?.has(l.id) && (
                                 <Button
                                   size="sm"
                                   variant="secondary"
@@ -655,7 +670,7 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
         const body = await (error as { context?: Response }).context?.json?.().catch(() => null);
         throw new Error(body?.error ?? 'The invitation could not be sent');
       }
-      return data as { id: string };
+      return data as { id: string; held?: boolean };
     },
     onSuccess: () => {
       setEmail('');
@@ -706,7 +721,11 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
           Add role.
         </p>
         {invite.isError && <Notice tone="danger" title="Not sent">{friendlyError(invite.error)}</Notice>}
-        {invite.isSuccess && <Notice tone="ok" title="Invitation sent">
+        {invite.isSuccess && invite.data?.held && <Notice tone="ok" title="Leader added; invitation held">
+            Their account and role are set up. Their invitation is emailed when the G-Squad Coordinator hands over the
+            go-live set-up (Admin, Sample data and go-live).
+          </Notice>}
+        {invite.isSuccess && !invite.data?.held && <Notice tone="ok" title="Invitation sent">
             The link works for one hour. They show below as "Invited, not accepted" until they open it.
           </Notice>}
         <div>

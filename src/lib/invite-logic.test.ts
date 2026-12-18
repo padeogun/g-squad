@@ -5,6 +5,7 @@ import {
   bodyTooLarge,
   canResend,
   claimRefusal,
+  inviteMode,
   isResend,
   resendTooSoon,
   RESEND_GAP_MS,
@@ -213,5 +214,18 @@ describe('senior roles are never combined in one invitation', () => {
   it('refuses two of the three, even from the Resident Pastor', () => {
     expect(checkGrants(['resident_pastor'], [{ role: 'resident_pastor' }, { role: 'operations_lead' }])).toMatch(/Nobody holds two/);
     expect(checkGrants(['resident_pastor'], [{ role: 'resident_pastor' }, { role: 'finance' }])).toBeNull();
+  });
+});
+
+// Migration 71: held invitations in the go-live set-up window.
+describe('held invitations', () => {
+  it('acts only on the two answers the database gives', () => {
+    expect(inviteMode('hold')).toBe('hold');
+    expect(inviteMode('send')).toBe('send');
+    expect(inviteMode(null)).toBeNull();
+    expect(inviteMode('HOLD')).toBeNull();
+  });
+  it('explains that a held invitation goes at hand-over', () => {
+    expect(claimRefusal('held')).toEqual({ status: 409, error: expect.stringMatching(/hands over/) });
   });
 });

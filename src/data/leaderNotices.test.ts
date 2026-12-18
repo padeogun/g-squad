@@ -30,4 +30,10 @@ describe('leaderNoticeText', () => {
     const l = leaderNoticeText({ ...base, kind: 'deputy_named', detail: { member: 'Ada Obi', unit: 'Ushers', has_login: true } });
     expect(l.text).toMatch(/Add role/);
   });
+  // Migration 71.
+  it('tells the Resident Pastor and Operations Lead about the hand-over', () => {
+    const t = leaderNoticeText({ ...base, kind: 'setup_handed_over', detail: {} });
+    expect(t.text).toMatch(/^Ada handed over the go-live set-up/);
+    expect(t.link).toBe('/admin/leaders');
+  });
 });

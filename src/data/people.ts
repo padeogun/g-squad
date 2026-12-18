@@ -9,6 +9,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
+import { selectPeople } from './peopleSource';
 
 export type Person = Database['public']['Tables']['people']['Row'];
 export type PersonInsert = Database['public']['Tables']['people']['Insert'];
@@ -28,9 +29,7 @@ export const usePeople = () =>
   useQuery({
     queryKey: ['people'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('people')
-        .select(PERSON_COLUMNS)
+      const { data, error } = await selectPeople(PERSON_COLUMNS)
         .is('anonymised_at', null)
         .order('surname')
         .order('first_name');
@@ -44,7 +43,7 @@ export const usePerson = (id: string | undefined) =>
     queryKey: ['people', id],
     enabled: !!id,
     queryFn: async () => {
-      const { data, error } = await supabase.from('people').select(PERSON_COLUMNS).eq('id', id!).maybeSingle();
+      const { data, error } = await selectPeople(PERSON_COLUMNS).eq('id', id!).maybeSingle();
       if (error) throw error;
       return data as unknown as Person | null;
     },
@@ -61,9 +60,7 @@ export const usePersonNames = (ids: string[]) => {
     queryKey: ['people', 'names', unique],
     enabled: unique.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('people')
-        .select('id, first_name, surname')
+      const { data, error } = await selectPeople('id, first_name, surname')
         .in('id', unique)
         .is('anonymised_at', null);
       if (error) throw error;
@@ -78,9 +75,7 @@ export const usePeopleNames = () =>
   useQuery({
     queryKey: ['people', 'names', 'all'],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('people')
-        .select('id, first_name, surname')
+      const { data, error } = await selectPeople('id, first_name, surname')
         .is('anonymised_at', null)
         .neq('status', 'left')
         .order('surname')

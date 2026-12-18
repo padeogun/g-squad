@@ -9347,6 +9347,205 @@ select test.ok((select count(*) = 2 from public.leader_notices where kind = 'dep
 update public.unit_memberships set church_role_id = (select id from public.church_roles where church_id = test.id('churchA') and default_key = 'member')
  where person_id = test.id('m70_person');
 
+-- ---------- Migration 71: go-live set-up by the Coordinator, then hand-over (Paul, 18 Dec 2026)
+-- Church B plays a church that has reset for go-live; church A has not (invitations go at once).
+reset role; select test.login('');
+do $$
+declare v uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (v, 'b_coord@example.org');
+  insert into public.app_users (id, church_id, display_name) values (v, test.id('churchB'), 'B Coord');
+  insert into test.ids values ('b_coord', v);
+  insert into public.role_assignments (church_id, user_id, role) values (test.id('churchB'), v, 'gsquad_coordinator');
+end $$;
+update public.church_settings set went_live_at = now() where church_id = test.id('churchB');
+select test.ok((select invite_held = false from public.app_users where id = test.id('b_coord')),
+               'M71: an account made by the system is never held');
+
+select test.login('b_coord'); set role authenticated;
+select test.ok(public.leader_invite_mode() = 'hold', 'M71: in the set-up window new invitations are held');
+reset role; select test.login('coord'); set role authenticated;
+select test.ok(public.leader_invite_mode() = 'send', 'M71: before go-live invitations are emailed at once');
+reset role; select test.login('ul_a'); set role authenticated;
+select test.ok(public.leader_invite_mode() is null, 'M71: a leader who may not invite gets no mode');
+reset role; select test.login('');
+
+-- The Coordinator adds a leader in the window: held, whatever the browser sends.
+insert into auth.users (id, email) values (gen_random_uuid(), 'b_held@example.org');
+insert into test.ids select 'b_held', id from auth.users where email = 'b_held@example.org';
+select test.login('b_coord'); set role authenticated;
+select test.lives(format($q$insert into public.app_users (id, display_name, invite_held) values (%L, 'B Held', false)$q$, test.id('b_held')),
+                  'M71: the Coordinator adds a leader during set-up');
+reset role; select test.login('');
+select test.ok((select invite_held from public.app_users where id = test.id('b_held')), 'M71: ... and the database holds their invitation');
+select test.login('b_coord'); set role authenticated;
+select test.ok(test.err(format($q$update public.app_users set invite_held = false where id = %L$q$, test.id('b_held')))
+                 = 'Held invitations are sent at hand-over', 'M71: a leader cannot release a held invitation');
+select test.ok(public.claim_invitation_email(test.id('b_held'), 20) = 'held', 'M71: a held invitation is not resent by hand');
+select test.ok((select invite_held from public.pending_invitations() where user_id = test.id('b_held')),
+               'M71: the Leaders page sees the invitation as held');
+select test.ok(test.err(format($q$update public.church_settings set handed_over_at = now() where church_id = %L$q$, test.id('churchB')))
+                 <> '' or (select handed_over_at is null from public.church_settings where church_id = test.id('churchB')),
+               'M71: a leader cannot mark the set-up handed over');
+select test.ok((select held_invitations = 1 and went_live_at is not null and handed_over_at is null from public.setup_status()),
+               'M71: the Coordinator sees the set-up checklist');
+reset role; select test.login('b_ops'); set role authenticated;
+select test.throws($q$ select * from public.setup_status() $q$, 'M71: only the Coordinator sees the set-up checklist');
+reset role; select test.login('');
+
+-- Church A (not live): a new account is not held.
+insert into auth.users (id, email) values (gen_random_uuid(), 'a_new71@example.org');
+insert into test.ids select 'a_new71', id from auth.users where email = 'a_new71@example.org';
+select test.login('coord'); set role authenticated;
+insert into public.app_users (id, display_name, invite_held) values (test.id('a_new71'), 'A New71', true);
+reset role; select test.login('');
+select test.ok((select not invite_held from public.app_users where id = test.id('a_new71')),
+               'M71: outside the set-up window nothing is held, even if the browser asks');
+
+-- Hand-over: service key only, the Coordinator only, the phrase, go-live first, once.
+select test.ok(not has_function_privilege('authenticated', 'public.run_handover(uuid, text)', 'execute')
+               and not has_function_privilege('authenticated', 'public.mark_held_invite_sent(uuid, uuid)', 'execute')
+               and not has_function_privilege('anon', 'public.run_handover(uuid, text)', 'execute'),
+               'M71: only the service key hands over and marks invitations sent');
+set role service_role;
+select test.throws(format($q$ select * from public.run_handover(%L, 'HAND OVER') $q$, test.id('b_ops')),
+                   'M71: only the Coordinator hands over');
+select test.ok(test.err(format($q$ select * from public.run_handover(%L, 'hand it over') $q$, test.id('b_coord'))) = 'Type HAND OVER to confirm',
+               'M71: the phrase must be typed');
+select test.ok(test.err(format($q$ select * from public.run_handover(%L, null) $q$, test.id('b_coord'))) = 'Hand over first',
+               'M71: "send the remaining" waits for the hand-over');
+select test.ok(test.err(format($q$ select * from public.run_handover(%L, 'HAND OVER') $q$, test.id('coord'))) like 'Reset all data for go-live first%',
+               'M71: a church that has not gone live cannot hand over');
+select test.ok((select array_agg(user_id) = array[test.id('b_held')] from public.run_handover(test.id('b_coord'), ' hand over ')),
+               'M71: the hand-over returns the held invitations to email');
+reset role; select test.login('');
+select test.ok((select handed_over_at is not null from public.church_settings where church_id = test.id('churchB')),
+               'M71: ... and marks the set-up handed over');
+select test.ok((select count(*) = 2 from public.leader_notices where church_id = test.id('churchB') and kind = 'setup_handed_over'
+                  and subject_user = test.id('b_coord')),
+               'M71: the Resident Pastor and Operations Lead are told');
+set role service_role;
+select test.ok(test.err(format($q$ select * from public.run_handover(%L, 'HAND OVER') $q$, test.id('b_coord'))) = 'The set-up has already been handed over',
+               'M71: hand-over happens once');
+select public.mark_held_invite_sent(test.id('b_coord'), test.id('b_held'));
+reset role; select test.login('');
+select test.ok((select not invite_held from public.app_users where id = test.id('b_held'))
+               and exists (select 1 from public.audit_log where action = 'invitation_email' and record_id = test.id('b_held') and detail ->> 'kind' = 'hand_over'),
+               'M71: an emailed invitation is released and recorded');
+select test.throws($q$ update public.church_settings set handed_over_at = now() - interval '1 day' where church_id = test.id('churchB') $q$,
+                   'M71: the hand-over date never changes');
+select test.login('b_coord'); set role authenticated;
+select test.ok(public.leader_invite_mode() = 'send', 'M71: after hand-over invitations are emailed at once again');
+reset role; select test.login('');
+
+-- ---------- Migration 72: Super-Admin "view as a leader", read-only (Paul, 18 Dec 2026) ----
+do $$
+declare v uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (v, 'support@example.org');
+  insert into test.ids values ('sa', v);
+  insert into public.support_admins (user_id, church_id, display_name) values (v, test.id('churchA'), 'Support');
+end $$;
+select test.throws(format($q$ insert into public.support_admins (user_id, church_id, display_name) values (%L, %L, 'X') $q$, test.id('ops'), test.id('churchA')),
+                   'M72: a leader''s sign-in cannot also be a Super-Admin');
+select test.throws(format($q$ insert into public.app_users (id, church_id, display_name) values (%L, %L, 'X') $q$, test.id('sa'), test.id('churchA')),
+                   'M72: a Super-Admin''s sign-in cannot also be a leader');
+select test.ok(not has_table_privilege('authenticated', 'public.support_admins', 'insert')
+               and not has_table_privilege('authenticated', 'public.support_sessions', 'select')
+               and not has_table_privilege('authenticated', 'public.support_sessions', 'insert'),
+               'M72: nobody grants Super-Admin or touches sessions through the API');
+
+-- On their own, a Super-Admin sees nothing of the church.
+select count(*) as a_leaders from public.app_users where church_id = test.id('churchA') and is_active \gset
+select test.login('sa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal1')::text, false);
+select test.ok((select count(*) = 0 from public.units) and (select count(*) = 0 from public.role_assignments),
+               'M72: a Super-Admin on their own reads nothing');
+select test.ok((select not two_step from public.my_support_admin()), 'M72: the start page knows two-step is still to do');
+select test.ok(test.err('select * from public.support_view_targets()') = 'Finish two-step sign-in first',
+               'M72: choosing a leader needs two-step sign-in');
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select test.ok((select count(*) from public.support_view_targets()) = :a_leaders,
+               'M72: the Super-Admin chooses from their own church''s active leaders');
+select test.ok(test.err(format('select * from public.support_view_start(%L)', test.id('b_ops'))) = 'Choose an active leader of your church',
+               'M72: ... never another church''s');
+select session_id as sv_session from public.support_view_start(test.id('ul_a')) \gset
+reset role;
+select set_config('request.jwt.claims', '', false); select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'support_view_started' and record_id = test.id('ul_a')
+                         and church_id = test.id('churchA') and detail ->> 'super_admin' = 'Support'),
+               'M72: each view is recorded in the church''s audit log');
+-- What Team Lead A sees on their own, to compare.
+select test.login('ul_a'); set role authenticated;
+select (select count(*) from public.units) as ul_units, (select count(*) from public.people) as ul_people,
+       (select count(*) from public.role_assignments) as ul_roles \gset
+reset role; select test.login('');
+
+-- A request in the view: as Team Lead A, read-only, restricted content hidden.
+begin;
+select test.login('sa');
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select set_config('request.headers', json_build_object('x-support-session', :'sv_session')::text, true);
+select set_config('request.path', '/units', true);
+select public.gsquad_pre_request();
+select auth.uid() = test.id('ul_a') as sv_is_ul,
+       (select count(*) from public.units) as sv_units,
+       (select count(*) from public.role_assignments) as sv_roles,
+       (select count(*) from public.people) as sv_people_direct,
+       (select count(*) from public.support_people()) as sv_people,
+       (select count(email) + count(phones) + count(birth_day) from public.support_people()) as sv_contacts,
+       (select count(*) from public.audit_log) as sv_audit,
+       test.err($q$update public.units set name = name$q$) as sv_write,
+       -- A security-definer function that writes (it runs as the table owner, past RLS).
+       test.err($q$select app.audit('m72_probe', 'units', null, '{}'::jsonb)$q$) as sv_rpc_write \gset
+commit;
+select test.ok(:'sv_is_ul', 'M72: in the view, the database answers as the leader being viewed');
+select test.ok(:sv_units = :ul_units and :sv_roles = :ul_roles, 'M72: ... seeing exactly what that leader sees');
+select test.ok(:sv_people_direct = 0 and :sv_people = :ul_people and :sv_contacts = 0,
+               'M72: members come with contact and personal details blank');
+select test.ok(:sv_audit = 0, 'M72: the audit log is hidden in the view');
+select test.ok(:'sv_write' like '%read-only transaction%', 'M72: nothing can be changed in the view');
+select test.ok(:'sv_rpc_write' like '%read-only transaction%', 'M72: ... not even through a function that runs with the owner''s rights');
+
+-- Restricted functions are refused; a wrong caller, no two-step or an ended view are refused.
+create or replace function pg_temp.sv_try(p_sub text, p_aal text, p_session text, p_path text) returns text
+language plpgsql as $$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p_sub, 'role', 'authenticated', 'aal', p_aal)::text, true);
+  perform set_config('request.headers', json_build_object('x-support-session', p_session)::text, true);
+  perform set_config('request.path', p_path, true);
+  perform public.gsquad_pre_request();
+  return '';
+exception when others then return sqlerrm;
+end $$;
+grant execute on function pg_temp.sv_try(text, text, text, text) to authenticated;
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/get_person_faith') = 'Hidden in support view: restricted content',
+               'M72: faith fields are refused in the view');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/get_pastoral_notes') = 'Hidden in support view: restricted content',
+               'M72: ... and pastoral notes');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal1', :'sv_session', '/units') = 'Finish two-step sign-in first',
+               'M72: the view needs two-step sign-in on every request');
+select test.ok(pg_temp.sv_try(test.id('rp')::text, 'aal2', :'sv_session', '/units') = 'This support view has ended',
+               'M72: someone else cannot use the Super-Admin''s view');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', 'not-a-session', '/units') = 'This support view has ended',
+               'M72: a made-up view id is refused');
+reset role;
+select test.ok(not has_function_privilege('authenticated', 'public.support_people()', 'execute')
+               or test.err('select * from public.support_people()') = 'Only in a support view',
+               'M72: the blanked member list exists only inside a view');
+select test.login('sa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select public.support_view_end(:'sv_session');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/units') = 'This support view has ended',
+               'M72: an ended view is refused');
+reset role;
+select set_config('request.jwt.claims', '', false); select test.login('');
+-- Every restricted table carries the support-view policy.
+select test.ok((select count(*) = 19 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
+               'M72: the restricted tables are hidden in a view');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

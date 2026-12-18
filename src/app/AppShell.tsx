@@ -13,6 +13,10 @@ import { byId, usePurposes, useUnits } from '../data/reference';
 import { roleLines, roleSummary } from '../data/profile';
 import { FeedbackButton } from '../components/FeedbackButton';
 import { CollapsibleNav } from './CollapsibleNav';
+import { getSupportView } from '../lib/supportView';
+import { endSupportView, useMySupportAdmin } from '../data/support';
+import { SupportStart } from '../pages/admin/SupportStart';
+import { LoadingState } from '../components/LoadingState';
 
 const { Button, Notice, Card } = TEC;
 
@@ -36,8 +40,15 @@ export function AppShell() {
   // Phones: the sidebar is folded away behind a Menu button (always shown on desktop).
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // Migration 72: a Super-Admin's "view as a leader" (read-only; the database enforces it).
+  const supportView = getSupportView();
+  // A sign-in with no leader account may be a Super-Admin (asked only then).
+  const supportAdmin = useMySupportAdmin(me.data === null && !supportView);
+
   // Signed in to Supabase, but no active G-Squad account: never invited here, or switched off.
   // The database already shows such a person nothing; this just explains why.
+  if (me.data === null && !supportView && supportAdmin.isPending) return <LoadingState />;
+  if (me.data === null && !supportView && supportAdmin.data) return <SupportStart admin={supportAdmin.data} />;
   if (me.data === null) {
     return (
       <main className="auth-page" id="main">
@@ -111,6 +122,16 @@ export function AppShell() {
               </Button>
             </div>
           </div>
+          {supportView && (
+            // Always on screen during a support view, so nobody mistakes it for the leader's own session.
+            <Notice tone="warn" title={`Support view: seeing the app as ${supportView.targetName}`}>
+              Read-only: nothing can be changed, approved or given. Restricted content is hidden. The view ends at{' '}
+              {new Date(supportView.expiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.{' '}
+              <Button size="sm" variant="secondary" onClick={() => void endSupportView()}>
+                End view
+              </Button>
+            </Notice>
+          )}
           <Outlet />
         </main>
       </div>

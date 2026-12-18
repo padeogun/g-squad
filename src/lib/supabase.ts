@@ -5,6 +5,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Database } from './database.types';
 import { parseEnv } from './env';
+import { getSupportView, withSupportHeader } from './supportView';
 
 // SECURITY REVIEW FIX J01: name each variable. Passing the whole import.meta.env object
 // made Vite inline EVERY VITE_* variable from the build environment into the public
@@ -16,6 +17,14 @@ const env = parseEnv({
 });
 
 export const supabase = createClient<Database>(env.supabaseUrl, env.supabaseKey, {
+  // Migration 72: during a Super-Admin's "view as a leader", database requests carry the
+  // support session id (see supportView.ts). The database decides what that means.
+  global: {
+    fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      return fetch(input, withSupportHeader(url, init, getSupportView()));
+    },
+  },
   auth: {
     // PKCE: the sign-in link returns a one-time code rather than tokens in the URL.
     flowType: 'pkce',
