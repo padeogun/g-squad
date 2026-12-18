@@ -105,7 +105,8 @@ function AreaCard({ c }: { c: FocusCardModel }) {
       </div>
       {/* 2. TEC's one-line description */}
       <p className="app-focus-short">{c.short}</p>
-      {/* 3. Headline: events aiming at it, and how far they achieved it (in words) */}
+      {/* 3. Headline: events aiming at it, and how far they achieved it (in words). Stacked, with
+          the chip at the foot of the row, so a long label never squeezes and numbers line up. */}
       <div className="app-focus-hero">
         <div>
           <span className="app-focus-big">{c.eventsAimed}</span>
@@ -115,15 +116,16 @@ function AreaCard({ c }: { c: FocusCardModel }) {
         </div>
         <Chip tone={c.rated.tone}>{c.rated.text}</Chip>
       </div>
-      {/* 4. Two counts every area shares */}
+      {/* 4. Two counts every area shares. Label (dt) before number (dd), as a dl expects; the
+          number is pinned to the tile's foot in app.css so numbers line up across cards. */}
       <dl className="app-focus-pair">
         <div>
-          <dd>{c.growing}</dd>
           <dt>Members growing in it</dt>
+          <dd>{c.growing}</dd>
         </div>
         <div>
-          <dd>{c.teams}</dd>
           <dt>Teams that talked it through</dt>
+          <dd>{c.teams}</dd>
         </div>
       </dl>
       {/* 5. Group title and "x of y" progress bars, each in a fixed-height slot */}

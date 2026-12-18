@@ -2825,3 +2825,19 @@ No finding widens access. All of them are accessibility or display issues, and t
 | M08 | Info | Current roles are also visible to a Network Pastor acting for the church, including rows of switched-off accounts and their dates. Not sensitive; matches the Leaders list. | None. | Accepted | `roles_read` |
 
 `npm run check` and `npm run db:test` (2,230 checks) pass after the fixes.
+
+## Security review 91 — Tile text wrapping and alignment (UI only, 18 Dec 2026)
+
+**Date:** 18 Dec 2026. **Scope:** uncommitted working-tree changes: `src/design-system/app.css` (Four focus areas headline stacks number, label and rating chip in one column with the chip pinned to the foot; the two count tiles pin the number to the tile's foot; a new `@supports` rule makes every TEC `StatTile` in a `.tec-stats` group a subgrid so labels, values and notes line up across a row) and `src/pages/dashboard/FocusSummary.tsx` (`dt` now before `dd` in the count tiles). No database change. Independent review by a separate reviewer agent, compared with HEAD.
+
+**Checked and sound:** the same values are shown to the same people; no new queries, URLs, fonts or external resources; no `dangerouslySetInnerHTML`; no keys. Danger-tone tiles keep their colours and nothing is clipped (no `overflow` or fixed heights). The focus card still has exactly seven direct children, so its subgrid rows still line up. Reading order now matches visual order in the count tiles (WCAG 1.3.2), and `dl > div > dt + dd` is valid HTML.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| F01 | Low | Browsers with subgrid but without `:has()` (Firefox 71–120) would give every stat tile only two rows, so a note would be drawn over the value. | The rule is guarded by `@supports (grid-template-rows: subgrid) and selector(:has(*))`; those browsers keep the plain column layout. | Fixed | `app.css` |
+| F02 | Low | The subgrid rule changes every `.tec-stats` group (dashboard, Backup and restore, Data controls, Year plan, imports, Members, TECi, My team, attendance). | Checked by screenshot at desktop, tablet and phone widths; values and notes measured at the same height across tiles. | Accepted | `app.css` |
+| F03 | Info | `row-gap: 6px` is a raw value. | It copies the TEC bundle's own `.tec-stat` gap (`bundle.css`); the comment says so. No new token needed. | Accepted | `app.css` |
+
+`npm run check` and `npm run db:test` pass.
