@@ -13,6 +13,10 @@ interface ErrorLike {
 export function friendlyError(err: unknown): string {
   const e = (err ?? {}) as ErrorLike;
   const msg = e.message ?? '';
+  // Migration 73: a Super-Admin's "view as a leader" is read-only; Postgres refuses any change
+  // (25006 = read-only transaction).
+  if (e.code === '25006' || /read-only transaction/i.test(msg))
+    return 'This is a read-only support view: nothing can be changed here.';
   // 42501 = insufficient privilege: row-level security or one of our guards said no.
   if (e.code === '42501' || /row-level security/i.test(msg)) {
     // Our guards explain themselves ("Only the Resident Pastor can ..."); RLS does not.

@@ -5,6 +5,8 @@
 //   POST { email, display_name, roles: [{ role, unit_id?, purpose_id? }], person_id }
 //        person_id (migration 53): their G-Squad member record, linked to the new login.
 //   POST { resend_user_id }   (migration 40: a fresh link for a leader who hasn't accepted)
+//   Migration 72: in the go-live set-up window a new invitation is HELD: the sign-in, account
+//   and roles are made, but no email goes until the Coordinator hands over (data-controls).
 //   Authorization: Bearer <the signed-in inviter's access token>
 //
 // Why a server function: sending a Supabase Auth invite needs the secret (service-role) key,
@@ -23,6 +25,8 @@ import {
   claimRefusal,
   corsHeaders,
   defaultOrigins,
+  HELD_ACCOUNTS_PER_HOUR,
+  inviteMode,
   invitesPerHour,
   isFreshUser,
   isResend,
@@ -103,6 +107,13 @@ Deno.serve(async (req) => {
   const refusal = checkGrants((myRoles ?? []).map((r) => r.role as AppRole), invite.roles);
   if (refusal) return json(403, { error: refusal }, cors);
 
+  // Migration 72: in the go-live set-up window the account is made now and the invitation is
+  // HELD (no email) until the Coordinator hands over. The database answers, as the caller; the
+  // account insert below is marked held by the database itself whatever happens here.
+  const { data: modeAnswer, error: modeError } = await asCaller.rpc('leader_invite_mode');
+  const mode = modeError ? null : inviteMode(modeAnswer);
+  if (!mode) return json(403, { error: 'You are not allowed to add leaders' }, cors);
+
   // SECURITY REVIEW FIX K08: a per-church hourly limit on new accounts (RLS: the caller sees
   // only their own church's accounts), checked before any email is sent.
   const since = new Date(startedAt - 3600_000).toISOString();
@@ -111,23 +122,31 @@ Deno.serve(async (req) => {
     .select('id', { count: 'exact', head: true })
     .gte('created_at', since);
   if (countError) return json(500, { error: 'Could not check recent invitations' }, cors);
-  if ((recent ?? 0) >= PER_HOUR) return json(429, { error: 'Too many invitations this hour. Try again later' }, cors);
+  const accountCap = mode === 'hold' ? HELD_ACCOUNTS_PER_HOUR : PER_HOUR;
+  if ((recent ?? 0) >= accountCap) return json(429, { error: 'Too many invitations this hour. Try again later' }, cors);
   // SECURITY REVIEW 37 X01: the count above sees new accounts only. Inviting an address that
   // is still pending makes Supabase send it a fresh link without making an account (K01 then
   // stops with 409), and resends make none either, so every email is also claimed from the
   // church's hourly budget, which counts them all. Claimed before sending, as the caller.
-  const { data: claim, error: claimError } = await asCaller.rpc('claim_invitation_email', { p_user: null, p_limit: PER_HOUR });
-  const claimRefused = claimError ? { status: 500, error: 'Could not check recent invitations' } : claimRefusal(claim);
-  if (claimRefused) return json(claimRefused.status, { error: claimRefused.error }, cors);
+  // A held invitation sends no email now, so it claims nothing; the hand-over sends them.
+  if (mode === 'send') {
+    const { data: claim, error: claimError } = await asCaller.rpc('claim_invitation_email', { p_user: null, p_limit: PER_HOUR });
+    const claimRefused = claimError ? { status: 500, error: 'Could not check recent invitations' } : claimRefusal(claim);
+    if (claimRefused) return json(claimRefused.status, { error: claimRefused.error }, cors);
+  }
 
-  // Secret-key client: used only for the invite and its rollback below.
+  // Secret-key client: used only for the invite (or held account) and its rollback below.
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const { data: invited, error: inviteError } = await admin.auth.admin.inviteUserByEmail(invite.email, {
-    redirectTo: origin + '/',
-  });
+  // 'send': Supabase makes the sign-in and emails the invitation. 'hold' (migration 72): the
+  // sign-in is made unconfirmed with no password and no email, so nobody can sign in to it
+  // until the hand-over emails the invitation (Supabase refuses a sign-in code for an address
+  // that never accepted, see the leader-invites notes).
+  const { data: invited, error: inviteError } = mode === 'send'
+    ? await admin.auth.admin.inviteUserByEmail(invite.email, { redirectTo: origin + '/' })
+    : await admin.auth.admin.createUser({ email: invite.email, email_confirm: false });
   if (inviteError || !invited.user) {
     // 422 = the address already has an account. Only admins reach this point, so saying so is fine.
     if (inviteError?.status === 422 || /already/i.test(inviteError?.message ?? '')) {
@@ -189,7 +208,20 @@ Deno.serve(async (req) => {
     return json(403, { error: safeDbMessage(roleError, 'These roles could not be given') }, cors);
   }
 
-  return json(200, { id: newId }, cors);
+  // SECURITY REVIEW 90 G06: the database decided the hold when the account was saved. If the
+  // Coordinator handed over between the mode check and the save, the account is not held but
+  // no email went: send it now, so the leader isn't left uninvited. (The other way round, an
+  // email already sent and the account held, only means a second invitation at hand-over.)
+  let held = mode === 'hold';
+  if (held) {
+    const { data: saved } = await asCaller.from('app_users').select('invite_held').eq('id', newId).maybeSingle();
+    if (saved && saved.invite_held === false) {
+      const { error: lateError } = await admin.auth.admin.inviteUserByEmail(invite.email, { redirectTo: origin + '/' });
+      if (lateError) console.error('late invite failed', lateError.status); // resend from Leaders works
+      held = false;
+    }
+  }
+  return json(200, { id: newId, held }, cors);
 });
 
 // -------------------------------------------------------------------------------------
@@ -227,9 +259,12 @@ async function resend(body: unknown, authHeader: string, origin: string, cors: R
   // 2. The database's own list: own church, inviters only, not yet accepted.
   const { data: pending, error: pendingError } = await asCaller.rpc('pending_invitations');
   if (pendingError) return json(500, { error: 'Could not check the invitation' }, cors);
-  if (!(pending ?? []).some((p: { user_id: string }) => p.user_id === userId)) {
+  const row = (pending ?? []).find((p: { user_id: string }) => p.user_id === userId) as { invite_held?: boolean } | undefined;
+  if (!row) {
     return json(409, { error: 'This leader has already accepted, or is not one of your church\'s leaders' }, cors);
   }
+  // Migration 72: a held invitation goes at hand-over, not by hand (the claim below refuses too).
+  if (row.invite_held) return json(409, { error: claimRefusal('held')!.error }, cors);
 
   // A switched-off account is not invited again (switch it on first).
   const { data: account, error: accountError } = await asCaller.from('app_users').select('is_active').eq('id', userId).maybeSingle();

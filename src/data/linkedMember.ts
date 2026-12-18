@@ -7,6 +7,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { selectPeople } from './peopleSource';
 import type { AppRole } from '../auth/useMe';
 
 // Who may change a link (mirrors app.app_user_link_guard).
@@ -29,7 +30,7 @@ export const useLinkedPeople = (ids: string[]) =>
     queryKey: ['linked-people', [...ids].sort()],
     enabled: ids.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase.from('people').select('id, first_name, surname').in('id', ids);
+      const { data, error } = await selectPeople('id, first_name, surname').in('id', ids);
       if (error) throw error;
       return new Map((data ?? []).map((p) => [p.id, `${p.first_name} ${p.surname}`]));
     },
@@ -43,9 +44,7 @@ export const useLinkSearch = (term: string) => {
     queryKey: ['link-search', pat],
     enabled: pat.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('people')
-        .select('id, first_name, surname')
+      const { data, error } = await selectPeople('id, first_name, surname')
         .eq('status', 'active')
         .is('anonymised_at', null)
         .or(`first_name.ilike.${pat}*,surname.ilike.${pat}*`)

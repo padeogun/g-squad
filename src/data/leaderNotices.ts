@@ -93,6 +93,11 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
           ? `${member} was named Deputy Team Lead of ${team}${by}. Give their login the Deputy Team Lead role for ${team} (Leaders, Add role).`
           : `${member} was named Deputy Team Lead of ${team}${by}. Invite them as a leader with the Deputy Team Lead role for ${team}.` };
     }
+    case 'setup_handed_over':
+      // Migration 72: the G-Squad Coordinator finished the go-live set-up and handed over;
+      // every leader added during set-up has now been emailed their invitation.
+      return { tag: 'Go-live', tone: 'ok', link: '/admin/leaders',
+        text: `${n.subject_name ?? 'The G-Squad Coordinator'} handed over the go-live set-up. Leaders added during set-up are now being sent their invitations.` };
     default:
       return { tag: 'Notice', tone: 'neutral', text: `${who}: ${n.kind}` };
   }

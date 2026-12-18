@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { Session } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { getSupportView, setSupportView } from '../lib/supportView';
 
 interface AuthState {
   session: Session | null;
@@ -34,7 +35,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // SECURITY REVIEW 36 Q03: drop every cached result when the session ends (sign-out here,
       // in another tab, or expiry), so the next person on this browser never sees the last
       // leader's names, roles or lists, even for a moment. Some lists are not keyed by user.
-      if (event === 'SIGNED_OUT') queryClient.clear();
+      if (event === 'SIGNED_OUT') {
+        queryClient.clear();
+        setSupportView(null); // migration 73: a support view never outlives its sign-in
+      }
       setSession(next);
       setLoading(false);
     });
@@ -46,6 +50,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       loading,
       signOut: async () => {
+        // Migration 73: end a Super-Admin's support view in the database first (as themselves).
+        const view = getSupportView();
+        if (view) {
+          setSupportView(null);
+          await supabase.rpc('support_view_end', { p_session: view.sessionId });
+        }
         // 'local' ends this browser's session only; other devices stay signed in.
         await supabase.auth.signOut({ scope: 'local' });
       },

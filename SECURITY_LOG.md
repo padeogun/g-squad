@@ -2825,6 +2825,26 @@ No finding widens access. All of them are accessibility or display issues, and t
 | M08 | Info | Current roles are also visible to a Network Pastor acting for the church, including rows of switched-off accounts and their dates. Not sensitive; matches the Leaders list. | None. | Accepted | `roles_read` |
 
 `npm run check` and `npm run db:test` (2,230 checks) pass after the fixes.
+## Security review 90 — Go-live hand-over and Super-Admin support view (migrations 72 and 73, 18 Dec 2026)
+
+**Date:** 18 Dec 2026. **Scope:** migrations `20261218100000_golive_handover.sql` (held invitations, `handed_over_at`, `run_handover`, `mark_held_invite_sent`, `setup_status`, `leader_invite_mode`, `pending_invitations`, `claim_invitation_email`) and `20261218110000_support_view.sql` (`support_admins`, `support_sessions`, `gsquad_pre_request`, the `support_view_hidden` policies, `support_people`), the invite-leader and data-controls Edge Functions, the M71/M72 database checks, and the screens (`supportView.ts`, the fetch wrapper in `supabase.ts`, `peopleSource.ts`, `support.ts`, `SupportStart.tsx`, the AppShell banner, Leaders, Sample data and go-live). Independent review by a separate reviewer agent; findings fixed before the pull request. The read-only view was also tested end to end against a real PostgREST 12.2.3 with the pre-request switched on.
+
+**Checked and sound:** once a query has run, Postgres will not switch `transaction_read_only` off again, so inserts, sequences, `pg_net` and logged reads all fail inside a view (dblink and http are not installed); only the session's own active Super-Admin, signed in with aal2, can use the header, and a bad header is refused, never ignored; `auth.uid()` reads both claim settings and both are rewritten; `app.is_system()` stays false; the four public views are `security_invoker`; storage, Realtime and Edge Functions see the Super-Admin as nobody; the hold flag is decided by the database and can't be changed by a client; `handed_over_at` is set once, by the system, after go-live; `run_handover` and `mark_held_invite_sent` are service-key only and check the Coordinator; invite-leader's rollback deletes only an account the request made; the QR code is shown only as an SVG image; the tab's stored view is strictly checked; a sign-in is never both a leader and a Super-Admin.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| G01 | High | The view kept the Super-Admin's `aal2`, which would switch on the viewed leader's network roles (network tables and functions across churches). | The pre-request lowers `aal` to aal1 for the view; network tables are also hidden. Test G01. | Fixed | pre-request, §5 |
+| G02 | High | GraphQL (`/rpc/graphql`) reached functions past the deny list. | Deny by default: only table reads and a fixed allow-list of read-only functions. Test G02. | Fixed | `app.support_view_allowed_paths` |
+| G03 | High | The deny list failed open: `newsletter_celebrations` (birthdays) and `first_pastor_to_send` (email) were missing, and an oddly spelt path could pass. | Same allow-list; anything unlisted or spelt differently is refused. Test G03. | Fixed | pre-request |
+| G04 | Medium | Some tables with care, discipleship or contact content were not hidden. | 14 more tables hidden (attendance at maturity events, courses, assimilation steps, mentors, stage changes, check-in flags, newsletter snapshots and reactions, KYC settings, feedback, network tables); `area` blanked in `support_people`. `assignments.override_reason` stays visible (rota troubleshooting). | Fixed | §5, §6 |
+| G05 | Medium | Hand-over emails skipped the hourly invitation budget, held accounts were unlimited, and two presses at once could email the same leader twice. | Hand-over shares the hourly budget (25 a press), at most 300 held per church, and each pick is marked so a second press picks others. Test G05. | Fixed | `run_handover`, hold trigger, data-controls |
+| G06 | Low | A hand-over between invite-leader's mode check and the account save left a leader uninvited. | invite-leader reads the saved flag and sends the invitation then. | Fixed | invite-leader |
+| G07 | Low | Revoking the pre-request from `anon` would break any future signed-out API call. | Granted to `anon`; it returns at once without the header. | Fixed | pre-request grant |
+| G08 | Low | Only the start of a view was recorded. | The end is recorded too; sign-out ends the view first. Test G08. | Fixed | `support_view_end`, AuthProvider |
+| G09 | Info | Whoever first signs in to a Super-Admin's address can enrol two-step. | README: the Super-Admin signs in and enrols at once after the host adds them. | Accepted | README |
+| G10 | Info | Counts of faith milestones (maturity report) and one-to-one dates (team dashboard) are visible in a view; counts and dates, not content. | Reported to Paul for a decision. | Open (decision for Paul) | allow-list |
+
+`npm run check` (469 tests), `npm run db:test` (2,284 checks) and `deno check` on the Edge Functions pass after the fixes.
 
 ## Security review 91 — Tile text wrapping and alignment (UI only, 18 Dec 2026)
 

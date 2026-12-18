@@ -16,6 +16,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { selectPeople } from './peopleSource';
 import type { Database } from '../lib/database.types';
 
 export type KycInvitation = Database['public']['Tables']['kyc_invitations']['Row'];
@@ -70,9 +71,7 @@ export const useKycSearch = (term: string) => {
     enabled: q.length >= 2,
     staleTime: 30_000,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from('people')
-        .select('id, first_name, surname, teci_stage_id')
+      const { data, error } = await selectPeople('id, first_name, surname, teci_stage_id')
         .is('anonymised_at', null)
         .neq('status', 'left')
         .or(`first_name.ilike.%${q}%,surname.ilike.%${q}%`)
@@ -87,7 +86,7 @@ export const useKycSearch = (term: string) => {
 
 // Contact details for one person, only when they are added to the invite list.
 export async function fetchKycContact(personId: string): Promise<{ email: string | null; phone: string | null }> {
-  const { data, error } = await supabase.from('people').select('email, phones').eq('id', personId).single();
+  const { data, error } = await selectPeople('email, phones').eq('id', personId).single();
   if (error) throw error;
   return { email: data.email, phone: data.phones?.[0] ?? null };
 }

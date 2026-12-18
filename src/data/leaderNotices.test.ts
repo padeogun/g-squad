@@ -38,4 +38,10 @@ describe('leaderNoticeText', () => {
     expect(done.link).toBeUndefined();
     expect(leaderNoticeText({ ...base, kind: 'deputy_named', detail: { ...d, outcome: 'no_longer_deputy' } }).text).toMatch(/no invitation is needed/);
   });
+  // Migration 72.
+  it('tells the Resident Pastor and Operations Lead about the hand-over', () => {
+    const t = leaderNoticeText({ ...base, kind: 'setup_handed_over', detail: {} });
+    expect(t.text).toMatch(/^Ada handed over the go-live set-up/);
+    expect(t.link).toBe('/admin/leaders');
+  });
 });

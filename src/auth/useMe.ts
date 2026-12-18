@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthProvider';
+import { getSupportView } from '../lib/supportView';
 
 export type AppRole = Database['public']['Enums']['app_role'];
 
@@ -36,7 +37,10 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 
 export function useMe() {
   const { session } = useAuth();
-  const userId = session?.user.id;
+  // Migration 73: in a Super-Admin's "view as a leader" the database answers as that leader,
+  // so their own account and roles are the ones to load (and to show in menus).
+  const view = session ? getSupportView() : null;
+  const userId = view?.targetId ?? session?.user.id;
 
   return useQuery({
     queryKey: ['me', userId],
