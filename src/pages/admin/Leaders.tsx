@@ -32,6 +32,7 @@ import {
   type AppRole,
 } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { usePaged } from '../../components/usePaged';
 import { LINKERS, useLinkedPeople } from '../../data/linkedMember';
 import { LinkedMember } from './LinkedMember';
 import { MemberPicker, type PickedMember } from './MemberPicker';
@@ -214,6 +215,8 @@ export function Leaders() {
       return true;
     });
   }, [leaders.data, nameFilter, roleFilter, statusFilter, rolesByUser, pending.data]);
+  // 17 Dec 2026 (Paul: lists shouldn't run endlessly): pages with a rows-per-page choice.
+  const pagedLeaders = usePaged(filteredLeaders, { label: 'Leaders' });
 
   return (
     <>
@@ -305,7 +308,7 @@ export function Leaders() {
                 <span role="columnheader">Account</span>
                 <span role="columnheader" className="app-leaders-end">Actions</span>
               </div>
-              {filteredLeaders.map((l) => {
+              {pagedLeaders.rows.map((l) => {
                 const isMe = l.id === me.data?.id;
                 const theirRoles = rolesByUser.get(l.id) ?? [];
                 // Migration 52: never your own; the Resident Pastor's login only by the Resident Pastor.
@@ -516,6 +519,7 @@ export function Leaders() {
             </div>
           </div>
         )}
+        {pagedLeaders.pager}
       </Card>
 
       {/* Migration 54: the Coordinator edits another leader's details here. */}

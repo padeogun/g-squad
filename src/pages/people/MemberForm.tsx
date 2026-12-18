@@ -366,6 +366,41 @@ function MemberFormInner({ person }: { person?: Person }) {
   // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
   const bUnits = useBoundedRows(theirMemberships);
 
+  // 17 Dec 2026 (Paul): "Unsaved changes" beside the save bar, so a leader who scrolled into
+  // the side cards knows the record still needs saving. Display only.
+  const dirty = faithTouched || JSON.stringify(v) !== JSON.stringify(person ? fromPerson(person) : EMPTY);
+
+  // The Units card: shown in the side column of an existing record (read-only; team roles are
+  // changed on My Unit), so it sits outside the form.
+  const unitsCard = person && (
+    <Card title="Units">
+      {theirMemberships.length === 0 ? (
+        <p>Not in a unit you can see.</p>
+      ) : (
+        <DataTable
+          columns={[
+            { key: 'unit', label: 'Unit' },
+            { key: 'role', label: 'Team role' },
+            { key: 'status', label: 'Status' },
+          ]}
+          rows={bUnits.shown.map((m) => ({
+            id: m.id,
+            unit: unitMap.get(m.unit_id)?.name ?? 'Unit',
+            role: m.church_role_id ? roleMap.get(m.church_role_id)?.name ?? '' : '',
+            // SECURITY REVIEW FIX M04: an ended membership was shown as "Awaiting approval",
+            // suggesting the person was still joining a unit they had left.
+            status:
+              m.status === 'active' ? <Chip tone="ok">Active</Chip>
+              : m.status === 'ended' ? <Chip tone="neutral">Ended</Chip>
+              : <Chip tone="warn">Awaiting approval</Chip>,
+          }))}
+        />
+      )}
+      {bUnits.foot}
+      <p className="type-caption" style={{ margin: 0 }}>Team roles are changed by the Team Lead on My Unit.</p>
+    </Card>
+  );
+
   return (
     <>
       <SectionHeading eyebrow="People and Teams" title={person ? fullName(person) : 'New member'} rule />
@@ -380,10 +415,15 @@ function MemberFormInner({ person }: { person?: Person }) {
         </Notice>
       )}
 
-      <form className="app-form" onSubmit={onSubmit} noValidate>
+      {/* 17 Dec 2026 (Paul: "more compact and efficiently used"): on a wide screen the record
+          (everything Save changes saves) is the main column and the separately saved cards
+          (units, settling in, courses, mentoring, maturity) sit beside it; one column on
+          narrower screens. The record's fields share one three-column grid, so they line up. */}
+      <div className={person ? 'app-member-layout' : undefined}>
+      <form id="member-form" className="app-form" onSubmit={onSubmit} noValidate>
         <Card title="About them">
           {/* A disabled fieldset makes every field in it read-only in one place. */}
-          <fieldset className="app-fieldset tec-fields" disabled={ro}>
+          <fieldset className="app-fieldset tec-fields app-grid-3" disabled={ro}>
             <TextField id="m-first" label="First name" hint={hint('first_name')} required maxLength={100} value={v.first_name} onChange={(e) => set('first_name', e.target.value)} />
             {showAll && <TextField id="m-other" label="Other names" hint="(optional)" maxLength={200} value={v.other_names} onChange={(e) => set('other_names', e.target.value)} />}
             <TextField id="m-surname" label="Surname" hint={hint('surname')} required maxLength={100} value={v.surname} onChange={(e) => set('surname', e.target.value)} />
@@ -424,6 +464,47 @@ function MemberFormInner({ person }: { person?: Person }) {
             </>
             )}
           </fieldset>
+          {showAll && (
+            // Was its own card; now a section of the same record, saving the page height of a
+            // second card head. Its fields keep their own disabled rules (TECi stage, status).
+            <div className="tec-fields app-grid-3">
+              <div className="app-section-divider"><span>In G-Squad</span></div>
+              <TextField id="m-joined" label="Date joined" hint={hint('date_joined')} type="date" required disabled={ro} value={v.date_joined} onChange={(e) => set('date_joined', e.target.value)} />
+              <SelectField
+                id="m-status"
+                label="Status"
+                options={[{ value: 'active', label: 'Active' }, { value: 'paused', label: 'Paused (taking a break)' }]}
+                value={v.status}
+                disabled={ro || !!v.date_left}
+                onChange={(e) => set('status', e.target.value)}
+              />
+              <TextField id="m-left" label="Date left" hint={hint('date_left', '(only when leaving G-Squad)')} type="date" disabled={ro} value={v.date_left} onChange={(e) => set('date_left', e.target.value)} />
+              <SelectField
+                id="m-teci"
+                label="TECi stage"
+                hint={canSetTeci ? '(optional)' : 'Set by the TECi Coordinator'}
+                disabled={!canSetTeci}
+                options={[{ value: '', label: 'Not started' }, ...(teci.data ?? []).map((s) => ({ value: s.id, label: `${s.stage_no}. ${s.name}` }))]}
+                value={v.teci_stage_id}
+                onChange={(e) => set('teci_stage_id', e.target.value)}
+              />
+              <SelectField
+                id="m-community"
+                label="Greatness Community"
+                hint="(optional)"
+                disabled={ro}
+                options={[{ value: '', label: 'None' }, ...(communities.data ?? []).filter((c) => c.is_active).map((c) => ({ value: c.id, label: c.name }))]}
+                value={v.greatness_community_id}
+                onChange={(e) => set('greatness_community_id', e.target.value)}
+              />
+            </div>
+          )}
+          {showAll && (
+            <div className="tec-fields app-grid-2">
+              <Checkbox id="m-news" label="Receives The Greatness Brief newsletter" disabled={ro} checked={v.newsletter_subscribed} onChange={(e) => set('newsletter_subscribed', e.target.checked)} />
+              <Checkbox id="m-celebrate" label="Agrees to birthday and anniversary greetings in the newsletter" disabled={ro} checked={v.celebration_opt_in} onChange={(e) => set('celebration_opt_in', e.target.checked)} />
+            </div>
+          )}
           {!showAll && (
             <Button type="button" variant="secondary" size="sm" onClick={() => setMoreDetails(true)}>
               Add more details now (optional)
@@ -431,75 +512,9 @@ function MemberFormInner({ person }: { person?: Person }) {
           )}
         </Card>
 
-        {showAll && (
-        <Card title="In G-Squad">
-          <div className="tec-fields">
-            <TextField id="m-joined" label="Date joined" hint={hint('date_joined')} type="date" required disabled={ro} value={v.date_joined} onChange={(e) => set('date_joined', e.target.value)} />
-            <SelectField
-              id="m-status"
-              label="Status"
-              options={[{ value: 'active', label: 'Active' }, { value: 'paused', label: 'Paused (taking a break)' }]}
-              value={v.status}
-              disabled={ro || !!v.date_left}
-              onChange={(e) => set('status', e.target.value)}
-            />
-            <TextField id="m-left" label="Date left" hint={hint('date_left', '(only when leaving G-Squad)')} type="date" disabled={ro} value={v.date_left} onChange={(e) => set('date_left', e.target.value)} />
-            <SelectField
-              id="m-teci"
-              label="TECi stage"
-              hint={canSetTeci ? '(optional)' : 'Set by the TECi Coordinator'}
-              disabled={!canSetTeci}
-              options={[{ value: '', label: 'Not started' }, ...(teci.data ?? []).map((s) => ({ value: s.id, label: `${s.stage_no}. ${s.name}` }))]}
-              value={v.teci_stage_id}
-              onChange={(e) => set('teci_stage_id', e.target.value)}
-            />
-            <SelectField
-              id="m-community"
-              label="Greatness Community"
-              hint="(optional)"
-              disabled={ro}
-              options={[{ value: '', label: 'None' }, ...(communities.data ?? []).filter((c) => c.is_active).map((c) => ({ value: c.id, label: c.name }))]}
-              value={v.greatness_community_id}
-              onChange={(e) => set('greatness_community_id', e.target.value)}
-            />
-          </div>
-          <div className="tec-fields" style={{ paddingTop: 0 }}>
-            <Checkbox id="m-news" label="Receives The Greatness Brief newsletter" disabled={ro} checked={v.newsletter_subscribed} onChange={(e) => set('newsletter_subscribed', e.target.checked)} />
-            <Checkbox id="m-celebrate" label="Agrees to birthday and anniversary greetings in the newsletter" disabled={ro} checked={v.celebration_opt_in} onChange={(e) => set('celebration_opt_in', e.target.checked)} />
-          </div>
-        </Card>
-        )}
-
-        {person ? (
-          <Card title="Units">
-            {theirMemberships.length === 0 ? (
-              <p>Not in a unit you can see.</p>
-            ) : (
-              <DataTable
-                columns={[
-                  { key: 'unit', label: 'Unit' },
-                  { key: 'role', label: 'Team role' },
-                  { key: 'status', label: 'Status' },
-                ]}
-                rows={bUnits.shown.map((m) => ({
-                  id: m.id,
-                  unit: unitMap.get(m.unit_id)?.name ?? 'Unit',
-                  role: m.church_role_id ? roleMap.get(m.church_role_id)?.name ?? '' : '',
-                  // SECURITY REVIEW FIX M04: an ended membership was shown as "Awaiting approval",
-                  // suggesting the person was still joining a unit they had left.
-                  status:
-                    m.status === 'active' ? <Chip tone="ok">Active</Chip>
-                    : m.status === 'ended' ? <Chip tone="neutral">Ended</Chip>
-                    : <Chip tone="warn">Awaiting approval</Chip>,
-                }))}
-              />
-            )}
-            {bUnits.foot}
-            <p className="type-caption" style={{ margin: 0 }}>Team roles are changed by the Team Lead on My Unit.</p>
-          </Card>
-        ) : (
+        {!person && (
           <Card title="Joining a unit">
-            <div className="tec-fields">
+            <div className="tec-fields app-grid-3">
               <SelectField
                 id="m-unit"
                 label="Unit"
@@ -583,6 +598,41 @@ function MemberFormInner({ person }: { person?: Person }) {
           </RestrictedPanel>
         )}
 
+      </form>
+      {/* The separately saved cards: each has its own button, so they sit apart from the record. */}
+      {person && (
+        <aside className="app-member-side" aria-label="Units, growth and maturity">
+          {unitsCard}
+          {/* Migration 34: settling in, courses completed and mentoring (saved separately). */}
+          <MemberGrowth
+            person={person}
+            canEdit={canEditRecord}
+            // Courses are treated like faith details (25 Nov 2026): shown to those app.can_see_faith
+            // lets in, recorded by them when they edit the record (or are the TECi Coordinator).
+            canSeeCourses={mayRecordFaith}
+            canRecordCourses={mayRecordFaith && (canEditRecord || hasRole(me.data, 'teci_coordinator'))}
+            canRemovePairings={hasRole(me.data, 'gsquad_coordinator')}
+          />
+          {/* Migration 35: leadership stage history, and the pathway (treated like faith fields). */}
+          <MemberMaturity person={person} canSeePathway={mayRecordFaith} canEditPathway={canEditFaith} />
+        </aside>
+      )}
+      </div>
+      {person && canAskDelete && (
+        <AskToDelete
+          label="Ask to delete this member"
+          pending={deletion.askMember.isPending}
+          error={deletion.askMember.error}
+          done={deletion.askMember.isSuccess}
+          onAsk={(reason) => deletion.askMember.mutate({ personId: person.id, reason })}
+        />
+      )}
+
+      {/* 17 Dec 2026 (Paul: "place the save changes buttons at the bottom"): the record's Save
+          and Cancel are the last thing on the page, held to the bottom of the window while the
+          page scrolls, so they are always in reach and never sit between cards. The button
+          submits the form above through its form attribute, so validation runs as before. */}
+      <div className="app-savebar">
         {save.isError && (
           <Notice tone="danger" title="Not saved">
             {/* SECURITY REVIEW FIX L06: on this form a duplicate (23505) can only be the email address. */}
@@ -591,40 +641,21 @@ function MemberFormInner({ person }: { person?: Person }) {
               : friendlyError(save.error)}
           </Notice>
         )}
-        <div className="tec-row" style={{ padding: 0 }}>
+        {Object.keys(errors).length > 0 && (
+          <span className="type-caption app-savebar-note" role="status">Check the fields marked above.</span>
+        )}
+        {canSave && dirty && Object.keys(errors).length === 0 && !save.isError && (
+          <span className="type-caption app-savebar-note">Unsaved changes</span>
+        )}
+        <span className="app-savebar-actions">
+          <Link to="/members">{canSave ? 'Cancel' : 'Back to members'}</Link>
           {canSave && (
-            <Button type="submit" variant="primary" disabled={save.isPending}>
+            <Button type="submit" form="member-form" variant="primary" disabled={save.isPending}>
               {save.isPending ? 'Saving…' : person ? 'Save changes' : 'Add member'}
             </Button>
           )}
-          <Link to="/members">{canSave ? 'Cancel' : 'Back to members'}</Link>
-        </div>
-      </form>
-      {/* Migration 34: settling in, courses completed and mentoring (saved separately). */}
-      {person && (
-        <>
-        <MemberGrowth
-          person={person}
-          canEdit={canEditRecord}
-          // Courses are treated like faith details (25 Nov 2026): shown to those app.can_see_faith
-          // lets in, recorded by them when they edit the record (or are the TECi Coordinator).
-          canSeeCourses={mayRecordFaith}
-          canRecordCourses={mayRecordFaith && (canEditRecord || hasRole(me.data, 'teci_coordinator'))}
-          canRemovePairings={hasRole(me.data, 'gsquad_coordinator')}
-        />
-        {/* Migration 35: leadership stage history, and the pathway (treated like faith fields). */}
-        <MemberMaturity person={person} canSeePathway={mayRecordFaith} canEditPathway={canEditFaith} />
-        {canAskDelete && (
-          <AskToDelete
-            label="Ask to delete this member"
-            pending={deletion.askMember.isPending}
-            error={deletion.askMember.error}
-            done={deletion.askMember.isSuccess}
-            onAsk={(reason) => deletion.askMember.mutate({ personId: person.id, reason })}
-          />
-        )}
-        </>
-      )}
+        </span>
+      </div>
     </>
   );
 }

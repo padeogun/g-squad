@@ -3,6 +3,9 @@
 // record, and sign-in email. Used on Profile (your own) and on Leaders (the G-Squad
 // Coordinator, for another leader). Each part saves on its own, so one refusal does not
 // lose the others. The database and the leader-account function decide what is allowed.
+// 17 Dec 2026 (Paul: "more compact and efficiently used"; fields were out of line): each part
+// is one row, with its name on the left and its fields and button on one grid on the right.
+// Hints sit under their box (app.css), so every label, box and button in a row lines up.
 // -------------------------------------------------------------------------------------
 import { useState, type ChangeEvent } from 'react';
 import { TEC } from '../../design-system';
@@ -28,20 +31,27 @@ export function LeaderDetailsForm({ userId, isSelf, name, signinEmail, onClose }
 
   return (
     <Card title={isSelf ? 'Edit my details' : `Edit ${name}'s details`}>
-      <div className="tec-fields">
-        <TextField id={`dn-${userId}`} label="Display name" maxLength={200} value={displayName} onChange={field(setDisplayName)} />
-        <div>
-          <Button size="sm" disabled={rename.isPending || !displayName.trim() || displayName.trim() === name}
-            onClick={() => rename.mutate(displayName)}>
-            Save name
-          </Button>
+      <div className="app-detail-row">
+        <h3 className="app-detail-name">Name</h3>
+        <div className="tec-fields app-detail-fields">
+          <TextField id={`dn-${userId}`} label="Display name" maxLength={200} value={displayName} onChange={field(setDisplayName)} />
+          <div className="app-field-action">
+            <Button size="sm" disabled={rename.isPending || !displayName.trim() || displayName.trim() === name}
+              onClick={() => rename.mutate(displayName)}>
+              Save name
+            </Button>
+          </div>
+          {rename.isError && <Notice tone="danger">{friendlyError(rename.error)}</Notice>}
+          {rename.isSuccess && <Notice tone="ok">Name saved.</Notice>}
         </div>
-        {rename.isError && <Notice tone="danger">{friendlyError(rename.error)}</Notice>}
-        {rename.isSuccess && <Notice tone="ok">Name saved.</Notice>}
       </div>
 
-      <div className="tec-fields">
-        <p className="type-caption" style={{ margin: 0 }}>Contact details on {isSelf ? 'your' : 'their'} member record.</p>
+      <div className="app-detail-row">
+        <h3 className="app-detail-name">
+          Contact
+          <span className="type-caption">On {isSelf ? 'your' : 'their'} member record</span>
+        </h3>
+        <div className="tec-fields app-detail-fields">
         {contact.isError && <Notice tone="danger">{friendlyError(contact.error)}</Notice>}
         {contact.isSuccess && !contact.data && (
           <Notice tone="info">This login is not linked to a member record yet, so there are no contact details to edit.</Notice>
@@ -53,17 +63,19 @@ export function LeaderDetailsForm({ userId, isSelf, name, signinEmail, onClose }
         )}
         {saveContact.isError && <Notice tone="danger">{friendlyError(saveContact.error)}</Notice>}
         {saveContact.isSuccess && <Notice tone="ok">Contact details saved.</Notice>}
+        </div>
       </div>
 
       {(isSelf || canSignin.data) && (
-        <div className="tec-fields">
-          <p className="type-caption" style={{ margin: 0 }}>
-            {isSelf
-              ? `Sign-in email${signinEmail ? `: now ${signinEmail}` : ''}. It changes only when you confirm the link we email.`
-              : 'Sign-in email: the Deputy Resident Pastor approves (the Resident Pastor is told); the leader is then emailed at their current address and makes the change themselves on My profile.'}
-          </p>
-          <TextField id={`si-${userId}`} label="New sign-in email" type="email" maxLength={254} value={newSignin} onChange={field(setNewSignin)} />
-          <div>
+        <div className="app-detail-row">
+        <h3 className="app-detail-name">Sign-in email</h3>
+        <div className="tec-fields app-detail-fields">
+          {/* The explanation sits under the box as its hint, so the row stays one line high. */}
+          <TextField id={`si-${userId}`} label="New sign-in email" type="email" maxLength={254} value={newSignin} onChange={field(setNewSignin)}
+            hint={isSelf
+              ? `Now ${signinEmail ?? 'not known'}. It changes only when you confirm the link we email.`
+              : 'The Deputy Resident Pastor approves (the Resident Pastor is told); the leader is then emailed at their current address and makes the change themselves on My profile.'} />
+          <div className="app-field-action">
             <Button size="sm" disabled={signin.isPending || !newSignin.includes('@')}
               onClick={() => signin.mutate(newSignin, { onSuccess: () => setNewSignin('') })}>
               {isSelf ? 'Send confirmation' : 'Ask the Deputy Resident Pastor'}
@@ -77,6 +89,7 @@ export function LeaderDetailsForm({ userId, isSelf, name, signinEmail, onClose }
                 : 'Confirmation sent. Nothing changes until it is confirmed.'}
             </Notice>
           )}
+        </div>
         </div>
       )}
       {!isSelf && canSignin.data === false && (
@@ -103,10 +116,11 @@ function ContactFields({ userId, initial, pending, onSave }: {
         onChange={(e: ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)} />
       {phones.map((ph, i) => (
         <TextField key={i} id={`ph-${userId}-${i}`} label={`Phone ${i + 1}`} hint={i === 0 ? 'With country code for WhatsApp, e.g. +44 7…' : undefined}
+          type="tel"
           maxLength={30} value={ph}
           onChange={(e: ChangeEvent<HTMLInputElement>) => setPhones(phones.map((x, j) => (j === i ? e.target.value : x)))} />
       ))}
-      <div>
+      <div className="app-field-action">
         <Button size="sm" disabled={pending} onClick={() => onSave({ email, phones: phones.filter((x) => x.trim()) })}>
           Save contact details
         </Button>
