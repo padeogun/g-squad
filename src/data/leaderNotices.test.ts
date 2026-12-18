@@ -30,4 +30,12 @@ describe('leaderNoticeText', () => {
     const l = leaderNoticeText({ ...base, kind: 'deputy_named', detail: { member: 'Ada Obi', unit: 'Ushers', has_login: true } });
     expect(l.text).toMatch(/Add role/);
   });
+  // Migration 71: a Deputy to-do that closed by itself says why, in the history.
+  it('says why a Deputy to-do closed by itself', () => {
+    const d = { member: 'Ada Obi', unit: 'Ushers', has_login: false };
+    const done = leaderNoticeText({ ...base, kind: 'deputy_named', detail: { ...d, outcome: 'role_given' } });
+    expect(done.text).toMatch(/now has the Deputy Team Lead role/);
+    expect(done.link).toBeUndefined();
+    expect(leaderNoticeText({ ...base, kind: 'deputy_named', detail: { ...d, outcome: 'no_longer_deputy' } }).text).toMatch(/no invitation is needed/);
+  });
 });

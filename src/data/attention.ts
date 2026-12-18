@@ -32,6 +32,8 @@ export const ATTENTION_TABS: { key: AttentionTab; label: string }[] = [
 // What a button in a row does. The card maps each to the existing mutation.
 export type AttentionAction =
   | { do: 'seen'; source: 'appointment' | 'notice'; id: string }
+  // Migration 71: a to-do done on another page (the Deputy invitation); the button opens it.
+  | { do: 'open'; source: 'link'; to: string; label: string }
   | { do: 'approve' | 'decline'; source: 'serving'; id: string; servingKind: 'team' | 'project' }
   | { do: 'approve' | 'decline' | 'finish'; source: 'deletion'; request: DeletionRequest }
   | { do: 'withdraw'; source: 'deletion'; id: string }
@@ -199,6 +201,29 @@ export function buildAttention(src: AttentionSources, me: AttentionViewer): Atte
   for (const n of src.notices ?? []) {
     if (n.seen_at) continue;
     const t = leaderNoticeText(n);
+    // Migration 71 (Paul, 17 Dec 2026): a Deputy Team Lead named by a Team Lead is a to-do for
+    // the Operations Lead, not just news. It sits with the decisions, with a button that opens
+    // the invitation already filled in, and closes by itself once the Deputy has the role (the
+    // database marks it done). "Seen" stays for when the Operations Lead decides not to invite.
+    if (n.kind === 'deputy_named') {
+      out.push({
+        key: `notice-${n.id}`,
+        tab: 'approvals',
+        tag: 'Invite Deputy',
+        tone: 'warn',
+        text: t.text,
+        subject: n.detail?.member ?? t.tag,
+        meta: `Named ${dayMonth(n.created_at)}`,
+        link: t.link,
+        priority: me.isOps ? 0 : 1,
+        at: n.created_at,
+        actions: [
+          ...(t.link ? [{ do: 'open' as const, source: 'link' as const, to: t.link, label: n.detail?.has_login ? 'Add role' : 'Invite' }] : []),
+          { do: 'seen', source: 'notice', id: n.id },
+        ],
+      });
+      continue;
+    }
     out.push({
       key: `notice-${n.id}`,
       tab: 'notices',
@@ -272,5 +297,7 @@ export function actionLabel(a: AttentionAction): { label: string; variant: 'lime
       return { label: 'Withdraw', variant: 'quiet' };
     case 'seen':
       return { label: 'Seen', variant: 'secondary' };
+    case 'open':
+      return { label: a.label, variant: 'lime' };
   }
 }

@@ -107,3 +107,27 @@ describe('buildAttention', () => {
     expect(dayMonth('2027-01-15')).toBe('15 Jan');
   });
 });
+
+// Migration 71: naming a Deputy Team Lead is a to-do for the Operations Lead.
+describe('Deputy Team Lead to-do', () => {
+  const m = '11111111-2222-4333-8444-555555555555';
+  const u = '66666666-7777-4888-9999-000000000000';
+  const notice = (over: Record<string, unknown> = {}) => ({
+    id: 'n1', kind: 'deputy_named', subject_name: null, changed_by_name: 'Ben', created_at: '2026-12-17T20:23:00Z', seen_at: null,
+    detail: { member: 'Ada Obi', member_id: m, unit: 'Ushers', unit_id: u, has_login: false, ...over },
+  });
+  it('sits with the decisions for the Operations Lead, with Invite opening the filled-in form', () => {
+    const [row] = buildAttention({ ...base, notices: [notice()] }, viewer({ isOps: true }));
+    expect(row.tab).toBe('approvals');
+    expect(row.priority).toBe(0);
+    expect(row.actions).toEqual([
+      { do: 'open', source: 'link', to: `/admin/leaders?invite=${m}&unit=${u}`, label: 'Invite' },
+      { do: 'seen', source: 'notice', id: 'n1' },
+    ]);
+  });
+  it('says Add role when the member already has a login, and is left out of Mark all notices seen', () => {
+    const items = buildAttention({ ...base, notices: [notice({ has_login: true })] }, viewer({ isOps: true }));
+    expect(items[0].actions[0]).toMatchObject({ do: 'open', label: 'Add role' });
+    expect(attentionCounts(items).notices).toBe(0);
+  });
+});

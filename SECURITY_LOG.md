@@ -2806,3 +2806,22 @@ No finding widens access: every one is a display or accessibility issue, and the
 No finding widens access. All of them are accessibility or display issues, and the database still decides every read and write.
 
 `npx tsc -b`, `npx oxlint --deny-warnings` and `npx vitest run` (453 tests) pass after the fixes.
+
+## Security review 89 — Leaders' roles visible, one Deputy and Welfare Coordinator per team, Deputy to-do (migration 71, 17 Dec 2026)
+
+**Date:** 17 Dec 2026. **Scope:** migration `20261217220000_leader_roles_visible_single_holders.sql` (wider `roles_read` policy on `role_assignments`, `app.membership_single_holder_guard`, `app.close_deputy_notices` and its three triggers, the `gsquad.notice_close` branch of `app.leader_notice_guard`, the backfill of Deputy notices), the M71 database checks, and the "Needs your attention" to-do with its Invite button (`attention.ts`, `useAttention.ts`, `AttentionInbox.tsx`, `leaderNotices.ts`, `Leaders.tsx`). Independent review by a separate reviewer agent; findings fixed before the migration was first applied.
+
+**Checked and sound:** no security-invoker function, view, policy or Edge Function decides anything from `role_assignments` without filtering on the caller's own id, so seeing other leaders' current roles grants nothing; ended roles stay private; another church sees none; writing is unchanged. The `gsquad.notice_close` flag cannot be set through PostgREST (`app` is not exposed, only `request.*` settings are), needs a nested trigger in the same transaction, and the column grants still block any reader change to `detail`. New functions have `search_path = ''` and are not executable by `public`, `anon` or `authenticated`. The one-holder rule held on every route tried (insert, update, multi-row update, `create_member`, `import_members`, approvals, reopening); the per-church advisory lock closes the race. The Invite button only opens an in-app path built from uuid-shaped values.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M01 | Low | Missing tests: reopening a labelled place, linking a login after the role, a system change, the reader route. | M71 checks added for each (the column-grant check covers the reader route). | Fixed | tests |
+| M02 | Low | The single-holder guard skipped the check during the Leadership-team sync for any team. | Skips only on the Leadership team's own places. | Fixed | `membership_single_holder_guard` |
+| M03 | Low | If the Deputy role was taken away while the member stayed labelled Deputy, no to-do came back. | Ending or deleting that role reopens the to-do (Add role). Test M03. | Fixed | `deputy_role_closes_notice` |
+| M04 | Info | A place handed to another person (system changes only) was not re-checked. | The guard also checks a change of person. | Fixed | `membership_single_holder_guard` |
+| M05 | Info | "Already a Welfare/Deputy" confirms a member holds the other label somewhere; a Team Lead can usually read that already. The message names no team. | None. | Accepted | `membership_single_holder_guard` |
+| M06 | Info | A to-do closed by itself is marked seen by the leader whose change did it (often a Team Lead); `detail.outcome` and `seen_by` are the record. | None; the audit log already holds the role and membership changes. | Accepted | `close_deputy_notices` |
+| M07 | Info | Unneeded `service_role` grants on the new trigger functions. | Removed. | Fixed | migration 71 |
+| M08 | Info | Current roles are also visible to a Network Pastor acting for the church, including rows of switched-off accounts and their dates. Not sensitive; matches the Leaders list. | None. | Accepted | `roles_read` |
+
+`npm run check` and `npm run db:test` (2,230 checks) pass after the fixes.

@@ -15,7 +15,10 @@ export interface LeaderNotice {
     project?: string; project_name?: string; line?: string; amount?: number; closed?: boolean;
     // Migration 70 (deputy_named): the member named Deputy Team Lead, their team, and whether
     // they already have a login.
-    member_id?: string; unit?: string; unit_id?: string; has_login?: boolean } | null;
+    member_id?: string; unit?: string; unit_id?: string; has_login?: boolean;
+    // Migration 71: why a Deputy to-do closed by itself (the role was given, or the member is
+    // no longer that team's Deputy).
+    outcome?: 'role_given' | 'no_longer_deputy' | string } | null;
   created_at: string;
   seen_at: string | null;
 }
@@ -79,6 +82,11 @@ export function leaderNoticeText(n: LeaderNotice): { tag: string; tone: 'ok' | '
       const member = d.member ?? 'A member';
       const team = d.unit ?? 'their team';
       const prefill = !d.has_login && isId(d.member_id) && isId(d.unit_id);
+      // Migration 71: closed by itself once the work was done; shown in the history only.
+      if (d.outcome === 'role_given')
+        return { tag: 'Deputy Team Lead', tone: 'ok', text: `${member} was named Deputy Team Lead of ${team}${by}, and now has the Deputy Team Lead role.` };
+      if (d.outcome === 'no_longer_deputy')
+        return { tag: 'Deputy Team Lead', tone: 'neutral', text: `${member} was named Deputy Team Lead of ${team}${by}, but is no longer its Deputy, so no invitation is needed.` };
       return { tag: 'Deputy Team Lead', tone: 'warn',
         link: prefill ? `/admin/leaders?invite=${d.member_id}&unit=${d.unit_id}` : '/admin/leaders',
         text: d.has_login
