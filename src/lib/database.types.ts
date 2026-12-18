@@ -92,14 +92,14 @@ isOneToOne: false
                   ]
                 },"app_users": {
                   Row: {
-                    "church_id": string,"created_at": string,"display_name": string,"id": string,"invite_held": boolean,"is_active": boolean,"person_id": string | null
+                    "church_id": string,"created_at": string,"display_name": string,"id": string,"invite_claimed_at": string | null,"invite_held": boolean,"is_active": boolean,"person_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id"?: string,"created_at"?: string,"display_name": string,"id": string,"invite_held"?: boolean,"is_active"?: boolean,"person_id"?: string | null
+                    "church_id"?: string,"created_at"?: string,"display_name": string,"id": string,"invite_claimed_at"?: string | null,"invite_held"?: boolean,"is_active"?: boolean,"person_id"?: string | null
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"display_name"?: string,"id"?: string,"invite_held"?: boolean,"is_active"?: boolean,"person_id"?: string | null
+                    "church_id"?: string,"created_at"?: string,"display_name"?: string,"id"?: string,"invite_claimed_at"?: string | null,"invite_held"?: boolean,"is_active"?: boolean,"person_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -3206,8 +3206,8 @@ isOneToOne: false
 { Args: { "p_action": string,"p_actor": string,"p_phrase": string }; Returns: Json
                            },
 "run_handover":
-{ Args: { "p_actor": string,"p_phrase": string }; Returns: {
-              "user_id": string
+{ Args: { "p_actor": string,"p_limit"?: number,"p_phrase": string }; Returns: {
+              "held_total": number,"user_id": string
             }[]
                            },
 "run_of_show_rights":

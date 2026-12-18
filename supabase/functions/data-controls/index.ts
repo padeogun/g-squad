@@ -22,18 +22,20 @@
 //   ALLOWED_ORIGINS. Nothing personal is logged.
 // -------------------------------------------------------------------------------------
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
-import { corsHeaders, defaultOrigins, parseOrigins } from '../invite-leader/logic.ts';
+import { corsHeaders, defaultOrigins, invitesPerHour, parseOrigins } from '../invite-leader/logic.ts';
 import { readLimited } from '../_shared/http.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ALLOWED = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
+// Migration 71 / review 88 G05: hand-over emails share the church's hourly invitation budget.
+const PER_HOUR = invitesPerHour(Deno.env.get('INVITES_PER_HOUR'));
 // A fixed list: nothing else is passed on to the database.
 const ACTIONS = new Set(['load_sample', 'remove_sample', 'go_live_reset', 'hand_over', 'send_held']);
 // Migration 71: at most this many invitation emails per request, so one press stays well
 // inside the function's time limit; the page offers "Send the remaining invitations".
-const SEND_PER_CALL = 25;
+const SEND_PER_CALL = 25; // the database picks at most this many too
 
 // Only the database's own refusals (our rule messages) reach the browser; anything else
 // becomes a plain sentence, so no internal detail leaks.
@@ -110,12 +112,16 @@ Deno.serve(async (req) => {
 // -------------------------------------------------------------------------------------
 // deno-lint-ignore no-explicit-any
 async function handOver(admin: any, actor: string, phrase: string | null, origin: string, cors: Record<string, string>): Promise<Response> {
-  const { data: held, error } = await admin.rpc('run_handover', { p_actor: actor, p_phrase: phrase });
+  const { data: held, error } = await admin.rpc('run_handover', { p_actor: actor, p_phrase: phrase, p_limit: PER_HOUR });
   if (error) {
     console.error('data-controls refused', phrase === null ? 'send_held' : 'hand_over', error.code ?? 'unknown');
     return json(error.code === '42501' ? 403 : 400, { error: safeMessage(error) }, cors);
   }
-  const ids: string[] = (held ?? []).map((r: { user_id: string }) => r.user_id);
+  // The rows picked for this press (each marked by the database, so a second press at the same
+  // time picks others), and how many are held in all.
+  const rows = (held ?? []) as { user_id: string | null; held_total: number }[];
+  const ids = rows.map((r) => r.user_id).filter((id): id is string => !!id);
+  const total = Number(rows[0]?.held_total ?? 0);
   let sent = 0;
   let failed = 0;
   let limited = false;
@@ -141,6 +147,8 @@ async function handOver(admin: any, actor: string, phrase: string | null, origin
     if (markError) console.error('held invite not marked', markError.code ?? 'unknown');
     sent++;
   }
-  const remaining = ids.length - sent;
+  const remaining = Math.max(total - sent, 0);
+  // Fewer picked than held means the hourly budget (or the per-press cap) stopped it.
+  if (ids.length < total) limited = true;
   return json(200, { status: 'done', result: { action: phrase === null ? 'send_held' : 'hand_over', sent, failed, remaining, limited } }, cors);
 }

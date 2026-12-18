@@ -91,7 +91,7 @@ export function handOverSummary(r: HandOverResult): string {
   if (r.remaining > 0) {
     parts.push(
       r.limited
-        ? `${r.remaining} still to send: the email limit was reached. Try "Send the remaining invitations" in an hour.`
+        ? `${r.remaining} still to send: the hourly email limit was reached. Use "Send the remaining invitations" in an hour.`
         : `${r.remaining} still to send. Use "Send the remaining invitations".`,
     );
   }

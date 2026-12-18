@@ -9403,9 +9403,9 @@ select test.ok((select not invite_held from public.app_users where id = test.id(
                'M71: outside the set-up window nothing is held, even if the browser asks');
 
 -- Hand-over: service key only, the Coordinator only, the phrase, go-live first, once.
-select test.ok(not has_function_privilege('authenticated', 'public.run_handover(uuid, text)', 'execute')
+select test.ok(not has_function_privilege('authenticated', 'public.run_handover(uuid, text, integer)', 'execute')
                and not has_function_privilege('authenticated', 'public.mark_held_invite_sent(uuid, uuid)', 'execute')
-               and not has_function_privilege('anon', 'public.run_handover(uuid, text)', 'execute'),
+               and not has_function_privilege('anon', 'public.run_handover(uuid, text, integer)', 'execute'),
                'M71: only the service key hands over and marks invitations sent');
 set role service_role;
 select test.throws(format($q$ select * from public.run_handover(%L, 'HAND OVER') $q$, test.id('b_ops')),
@@ -9416,8 +9416,11 @@ select test.ok(test.err(format($q$ select * from public.run_handover(%L, null) $
                'M71: "send the remaining" waits for the hand-over');
 select test.ok(test.err(format($q$ select * from public.run_handover(%L, 'HAND OVER') $q$, test.id('coord'))) like 'Reset all data for go-live first%',
                'M71: a church that has not gone live cannot hand over');
-select test.ok((select array_agg(user_id) = array[test.id('b_held')] from public.run_handover(test.id('b_coord'), ' hand over ')),
+select test.ok((select array_agg(user_id) = array[test.id('b_held')] and min(held_total) = 1 from public.run_handover(test.id('b_coord'), ' hand over ')),
                'M71: the hand-over returns the held invitations to email');
+-- Review 88 G05: a second press at the same moment does not pick the same leader again.
+select test.ok((select bool_and(user_id is null) and min(held_total) = 1 from public.run_handover(test.id('b_coord'), null)),
+               'G05: a leader just picked is not emailed twice');
 reset role; select test.login('');
 select test.ok((select handed_over_at is not null from public.church_settings where church_id = test.id('churchB')),
                'M71: ... and marks the set-up handed over');
@@ -9496,6 +9499,7 @@ select auth.uid() = test.id('ul_a') as sv_is_ul,
        (select count(*) from public.support_people()) as sv_people,
        (select count(email) + count(phones) + count(birth_day) from public.support_people()) as sv_contacts,
        (select count(*) from public.audit_log) as sv_audit,
+       coalesce(app.session_aal(), '') as sv_aal,
        test.err($q$update public.units set name = name$q$) as sv_write,
        -- A security-definer function that writes (it runs as the table owner, past RLS).
        test.err($q$select app.audit('m72_probe', 'units', null, '{}'::jsonb)$q$) as sv_rpc_write \gset
@@ -9505,6 +9509,7 @@ select test.ok(:sv_units = :ul_units and :sv_roles = :ul_roles, 'M72: ... seeing
 select test.ok(:sv_people_direct = 0 and :sv_people = :ul_people and :sv_contacts = 0,
                'M72: members come with contact and personal details blank');
 select test.ok(:sv_audit = 0, 'M72: the audit log is hidden in the view');
+select test.ok(:'sv_aal' = 'aal1', 'G01: in the view the two-step level is aal1, so the leader''s network roles stay off');
 select test.ok(:'sv_write' like '%read-only transaction%', 'M72: nothing can be changed in the view');
 select test.ok(:'sv_rpc_write' like '%read-only transaction%', 'M72: ... not even through a function that runs with the owner''s rights');
 
@@ -9531,6 +9536,15 @@ select test.ok(pg_temp.sv_try(test.id('rp')::text, 'aal2', :'sv_session', '/unit
                'M72: someone else cannot use the Super-Admin''s view');
 select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', 'not-a-session', '/units') = 'This support view has ended',
                'M72: a made-up view id is refused');
+-- Review 88 G02/G03: only listed functions run in a view: GraphQL, unlisted or oddly spelt names are refused.
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/graphql') = 'Hidden in support view: restricted content',
+               'G02: GraphQL is refused in the view');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/newsletter_celebrations') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/kyc_duplicate_chec%6B') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/church_dashboard/') = 'Hidden in support view: restricted content',
+               'G03: functions not on the list, however spelt, are refused');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/rpc/church_dashboard') = '',
+               'G03: a listed read-only function runs');
 reset role;
 select test.ok(not has_function_privilege('authenticated', 'public.support_people()', 'execute')
                or test.err('select * from public.support_people()') = 'Only in a support view',
@@ -9540,10 +9554,13 @@ select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 
 select public.support_view_end(:'sv_session');
 select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'sv_session', '/units') = 'This support view has ended',
                'M72: an ended view is refused');
+reset role; select set_config('request.jwt.claims', '', false); select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'support_view_ended' and record_id = test.id('ul_a')),
+               'G08: the end of a view is recorded too');
 reset role;
 select set_config('request.jwt.claims', '', false); select test.login('');
 -- Every restricted table carries the support-view policy.
-select test.ok((select count(*) = 19 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
+select test.ok((select count(*) = 33 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
                'M72: the restricted tables are hidden in a view');
 
 -- ---------- report ---------------------------------------------------------------------

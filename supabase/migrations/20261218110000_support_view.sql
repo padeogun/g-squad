@@ -19,12 +19,16 @@
 --       1. makes the whole transaction READ ONLY (transaction_read_only): Postgres itself then
 --          refuses every insert, update and delete, in tables and inside every function, so no
 --          approval, role grant or edit can happen, whatever a screen or a function tries;
---       2. refuses the endpoints that return restricted content (deny list below);
+--       2. allows only table reads and a fixed list of read-only functions that return no
+--          restricted content (allow list below; SECURITY REVIEW 88 G02/G03: deny by default,
+--          so GraphQL, a new function, or an oddly spelt path is refused, not let through);
 --       3. sets the request's user id (the JWT "sub" claim) to the leader being viewed, so
 --          every existing access rule answers exactly as it does for that leader;
 --       4. sets gsquad.support_view, which the restrictive policies below use to hide
 --          restricted tables even where that leader could read them.
---     Two-step sign-in level and every other claim stay the Super-Admin's own.
+--     Every other claim stays the Super-Admin's own, except the two-step level, which becomes
+--     aal1 (SECURITY REVIEW 88 G01: otherwise the Super-Admin's two-step sign-in would switch
+--     on the viewed leader's network roles, which need aal2).
 --   * Restricted in support view (Paul's rule: "cannot view restricted data content"): faith
 --     fields, pastoral notes, one-to-ones and their walk/answers, discipleship pathway,
 --     time off (reasons), safeguarding, sign-in email requests, KYC invitations, newsletter
@@ -208,24 +212,42 @@ begin
   end if;
   update public.support_sessions s set ended_at = now()
   where s.id = p_session and s.admin_user_id = (select auth.uid()) and s.ended_at is null;
+  -- SECURITY REVIEW 88 G08: the end is recorded too, beside the start.
+  if found then
+    insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
+    select s.church_id, s.admin_user_id, 'support_view_ended', 'app_users', s.target_user_id, jsonb_build_object('session', s.id)
+    from public.support_sessions s where s.id = p_session;
+  end if;
 end $fn$;
 revoke all on function public.support_view_end(uuid) from public, anon;
 grant execute on function public.support_view_end(uuid) to authenticated;
 
 -- 4. The pre-request -------------------------------------------------------------------
--- Endpoints that return restricted content: refused in a support view. Tables are also
--- hidden by the restrictive policies below (which also cover embedded selects); this list is
--- for functions, which run with their owner's rights and so are not covered by RLS.
-create or replace function app.support_view_refused_paths() returns text[]
+-- SECURITY REVIEW 88 G02/G03: the functions a support view may call. Everything else under
+-- /rpc/ is refused (including /rpc/graphql, new functions, and any other spelling of a name),
+-- so a restricted function can't slip through by being forgotten. Each one here is read-only
+-- and returns no restricted content: counts, names, dates and statuses only. Left out on
+-- purpose: faith, pastoral, one-to-one walk, pathway, leader contacts, safeguarding, time off
+-- (reasons), member export, KYC duplicate check (contact lookup), newsletter content and
+-- member search (birthdays, emails), person_engagement (faith detail), and every function
+-- that changes something (the transaction is read-only anyway).
+create or replace function app.support_view_allowed_paths() returns text[]
 language sql immutable set search_path = ''
 as $$
   select array[
-    '/rpc/get_person_faith', '/rpc/get_pastoral_notes', '/rpc/get_one_to_one_walk',
-    '/rpc/get_person_pathway', '/rpc/leader_contact', '/rpc/get_event_safeguarding',
-    '/rpc/absence_list', '/rpc/export_person', '/rpc/kyc_duplicate_check',
-    '/rpc/newsletter_member_search', '/rpc/newsletter_team_list'
+    '/rpc/absence_counts', '/rpc/absence_proxy_options', '/rpc/budget_alerts', '/rpc/can_change_signin_email',
+    '/rpc/capacity_calendar', '/rpc/church_dashboard', '/rpc/combined_senior_roles', '/rpc/data_controls_status',
+    '/rpc/event_attendance_candidates', '/rpc/fair_share', '/rpc/focus_areas_summary', '/rpc/goals_i_decide',
+    '/rpc/goals_overview', '/rpc/grid_segment_leaders', '/rpc/leaders_carrying_too_much', '/rpc/maturity_report',
+    '/rpc/my_acting_for', '/rpc/newsletter_issue_stats', '/rpc/newsletter_recipient_count', '/rpc/pending_invitations',
+    '/rpc/programme_report_figures', '/rpc/project_money', '/rpc/project_readiness', '/rpc/rota_candidates',
+    '/rpc/run_of_show_rights', '/rpc/serving_approvals', '/rpc/setup_status', '/rpc/support_people',
+    '/rpc/team_engagement', '/rpc/unit_dashboard', '/rpc/unlinked_leaders', '/rpc/values_in_action_counts',
+    '/rpc/volunteer_shortfalls'
   ]
 $$;
+revoke all on function app.support_view_allowed_paths() from public, anon;
+grant execute on function app.support_view_allowed_paths() to authenticated;
 
 create or replace function public.gsquad_pre_request() returns void
 language plpgsql volatile security definer set search_path = ''
@@ -236,6 +258,7 @@ declare
   v_claims jsonb;
   v_caller uuid;
   v_target uuid;
+  v_path text;
 begin
   -- Ordinary requests: nothing to do. (Any request header named so starts the checks.)
   v_raw := nullif(current_setting('request.headers', true), '')::jsonb ->> 'x-support-session';
@@ -264,7 +287,9 @@ begin
   if v_target is null then
     raise exception 'This support view has ended' using errcode = '42501';
   end if;
-  if coalesce(current_setting('request.path', true), '') = any (app.support_view_refused_paths()) then
+  -- 2. Table reads (RLS and the restrictive policies decide), or an allowed function only.
+  v_path := coalesce(current_setting('request.path', true), '');
+  if v_path = '' or v_path like '/rpc/%' and not (v_path = any (app.support_view_allowed_paths())) then
     raise exception 'Hidden in support view: restricted content' using errcode = '42501';
   end if;
   -- 1. Read only, for the whole request (Postgres refuses any write from here on).
@@ -272,11 +297,15 @@ begin
   -- 4. Marks the request as a support view (restrictive policies, my_support_* helpers).
   perform set_config('gsquad.support_view', v_caller::text, true);
   -- 3. Every access rule now answers for the leader being viewed.
-  perform set_config('request.jwt.claims', (v_claims || jsonb_build_object('sub', v_target::text))::text, true);
+  -- G01: and the two-step level drops to aal1, so the viewed leader's network roles stay off.
+  perform set_config('request.jwt.claims', (v_claims || jsonb_build_object('sub', v_target::text, 'aal', 'aal1'))::text, true);
   perform set_config('request.jwt.claim.sub', v_target::text, true);
+  perform set_config('request.jwt.claim.aal', 'aal1', true);
 end $fn$;
-revoke all on function public.gsquad_pre_request() from public, anon;
-grant execute on function public.gsquad_pre_request() to authenticated;
+revoke all on function public.gsquad_pre_request() from public;
+-- SECURITY REVIEW 88 G07: PostgREST runs it as the request's role, signed out too; without a
+-- support header it returns at once, and with one a signed-out caller is refused.
+grant execute on function public.gsquad_pre_request() to anon, authenticated;
 comment on function public.gsquad_pre_request() is
   'Migration 72: PostgREST pre-request. Turns a request carrying a live x-support-session into a read-only view as that leader.';
 
@@ -301,7 +330,13 @@ begin
     'people', 'person_faith', 'pastoral_notes', 'one_to_ones', 'one_to_one_answers', 'one_to_one_walk',
     'person_pathway', 'event_safeguarding', 'absences', 'absence_emails', 'signin_email_requests',
     'kyc_invitations', 'email_link_tokens', 'newsletter_deliveries', 'newsletter_poll_votes',
-    'newsletter_rsvps', 'deletion_requests', 'audit_log', 'support_admins'
+    'newsletter_rsvps', 'deletion_requests', 'audit_log', 'support_admins',
+    -- SECURITY REVIEW 88 G04: discipleship and care records, newsletter content and reactions,
+    -- KYC test phones, feedback text, and the network's own tables (G01).
+    'event_attendance', 'course_completions', 'assimilation_steps', 'member_mentors',
+    'leadership_stage_changes', 'checkin_flags', 'newsletter_snapshots', 'newsletter_reactions',
+    'kyc_settings', 'app_feedback', 'network_users', 'network_role_assignments', 'network_audit_log',
+    'first_pastor_requests'
   ] loop
     execute format(
       'create policy support_view_hidden on public.%I as restrictive for select to authenticated using (not app.in_support_view())', t);
@@ -325,7 +360,7 @@ begin
   end if;
   return query
   select p.id, p.first_name, p.other_names, p.surname, p.date_joined, p.date_left, p.status,
-         null::smallint, null::smallint, null::text, p.area,
+         null::smallint, null::smallint, null::text, null::text,   -- area too (G04: location)
          null::public.marital_status, null::smallint, null::smallint,
          p.teci_stage_id, p.teci_verified_at, p.greatness_community_id,
          p.newsletter_subscribed, p.celebration_opt_in, p.anonymised_at,

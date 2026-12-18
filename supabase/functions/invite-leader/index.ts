@@ -208,7 +208,20 @@ Deno.serve(async (req) => {
     return json(403, { error: safeDbMessage(roleError, 'These roles could not be given') }, cors);
   }
 
-  return json(200, { id: newId, held: mode === 'hold' }, cors);
+  // SECURITY REVIEW 88 G06: the database decided the hold when the account was saved. If the
+  // Coordinator handed over between the mode check and the save, the account is not held but
+  // no email went: send it now, so the leader isn't left uninvited. (The other way round, an
+  // email already sent and the account held, only means a second invitation at hand-over.)
+  let held = mode === 'hold';
+  if (held) {
+    const { data: saved } = await asCaller.from('app_users').select('invite_held').eq('id', newId).maybeSingle();
+    if (saved && saved.invite_held === false) {
+      const { error: lateError } = await admin.auth.admin.inviteUserByEmail(invite.email, { redirectTo: origin + '/' });
+      if (lateError) console.error('late invite failed', lateError.status); // resend from Leaders works
+      held = false;
+    }
+  }
+  return json(200, { id: newId, held }, cors);
 });
 
 // -------------------------------------------------------------------------------------

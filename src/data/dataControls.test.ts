@@ -34,6 +34,6 @@ describe('go-live set-up', () => {
   });
   it('reports what was sent and what is left', () => {
     expect(handOverSummary({ sent: 12, failed: 0, remaining: 0, limited: false })).toBe('12 invitations sent.');
-    expect(handOverSummary({ sent: 1, failed: 0, remaining: 4, limited: true })).toMatch(/^1 invitation sent\. 4 still to send: the email limit/);
+    expect(handOverSummary({ sent: 1, failed: 0, remaining: 4, limited: true })).toMatch(/^1 invitation sent\. 4 still to send: the hourly email limit/);
   });
 });

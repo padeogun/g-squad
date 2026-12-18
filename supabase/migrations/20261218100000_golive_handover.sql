@@ -70,6 +70,9 @@ grant execute on function app.in_setup_window(uuid) to authenticated, service_ro
 
 -- 2. Held invitations -------------------------------------------------------------------
 alter table public.app_users add column invite_held boolean not null default false;
+-- SECURITY REVIEW 88 G05: when the hand-over last picked this invitation to email, so two
+-- presses at once never email the same leader twice (a pick older than 10 minutes is retried).
+alter table public.app_users add column invite_claimed_at timestamptz;
 comment on column public.app_users.invite_held is
   'Migration 71: added during the go-live set-up window; their invitation is emailed at hand-over. Set and cleared by the database only.';
 
@@ -85,7 +88,15 @@ begin
   end if;
   if tg_op = 'INSERT' then
     new.invite_held := app.in_setup_window(new.church_id);
-  elsif new.invite_held is distinct from old.invite_held then
+    new.invite_claimed_at := null;
+    -- SECURITY REVIEW 88 G05: a bounded number of held invitations per church, so a misused
+    -- session can't queue an unlimited batch of emails for the hand-over.
+    if new.invite_held and (select count(*) from public.app_users u
+                            where u.church_id = new.church_id and u.invite_held) >= 300 then
+      raise exception 'At most 300 invitations can wait for hand-over' using errcode = '42501';
+    end if;
+  elsif new.invite_held is distinct from old.invite_held
+     or new.invite_claimed_at is distinct from old.invite_claimed_at then
     raise exception 'Held invitations are sent at hand-over' using errcode = '42501';
   end if;
   return new;
@@ -191,15 +202,21 @@ alter table public.leader_notices add constraint leader_notices_kind_check check
 
 -- 4. Hand over, and mark each held invitation sent (service key only) -------------------
 -- The Coordinator presses "Hand over" (typed phrase); the data-controls Edge Function names
--- them from their verified sign-in. Returns the held accounts to email. With p_phrase null it
--- is "Send the remaining invitations": allowed only once handed over.
-create or replace function public.run_handover(p_actor uuid, p_phrase text)
-returns table (user_id uuid)
+-- them from their verified sign-in. Returns the held accounts to email now. With p_phrase null
+-- it is "Send the remaining invitations": allowed only once handed over.
+-- SECURITY REVIEW 88 G05: the emails count against the church's hourly invitation budget
+-- (p_limit, the function's INVITES_PER_HOUR, same audit rows as every other invitation), at
+-- most 25 a press, and each pick is marked so a second press at once picks other leaders.
+-- held_total says how many are still held in all (a row with no user when none fit now).
+create or replace function public.run_handover(p_actor uuid, p_phrase text, p_limit integer default 20)
+returns table (user_id uuid, held_total bigint)
 language plpgsql security definer set search_path = ''
 as $fn$
 declare
   v_church uuid;
   v_settings public.church_settings;
+  v_budget integer;
+  v_total bigint;
 begin
   if not app.is_system() then
     raise exception 'Not allowed' using errcode = '42501';
@@ -239,13 +256,32 @@ begin
   end if;
 
   -- Switched-off accounts are not invited (switch them on and resend from Leaders).
+  select count(*) into v_total from public.app_users u where u.church_id = v_church and u.invite_held and u.is_active;
+  v_budget := least(25, least(greatest(coalesce(p_limit, 20), 1), 200)
+                        - (select count(*) from public.audit_log a
+                           where a.church_id = v_church and a.action = 'invitation_email' and a.at > now() - interval '1 hour')::integer);
+  if v_budget <= 0 or v_total = 0 then
+    return query select null::uuid, v_total;
+    return;
+  end if;
   return query
-  select u.id from public.app_users u
-  where u.church_id = v_church and u.invite_held and u.is_active
-  order by u.created_at;
+  with picked as (
+    select u.id from public.app_users u
+    where u.church_id = v_church and u.invite_held and u.is_active
+      and (u.invite_claimed_at is null or u.invite_claimed_at < now() - interval '10 minutes')
+    order by u.created_at
+    limit v_budget
+    for update skip locked
+  )
+  update public.app_users u set invite_claimed_at = now()
+  from picked where u.id = picked.id
+  returning u.id, v_total;
+  if not found then
+    return query select null::uuid, v_total;
+  end if;
 end $fn$;
-revoke all on function public.run_handover(uuid, text) from public, anon, authenticated;
-grant execute on function public.run_handover(uuid, text) to service_role;
+revoke all on function public.run_handover(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.run_handover(uuid, text, integer) to service_role;
 
 -- After the email went: clear the hold and record it (no personal details).
 create or replace function public.mark_held_invite_sent(p_actor uuid, p_user uuid)
@@ -266,7 +302,7 @@ begin
   if v_church is null then
     raise exception 'Only the G-Squad Coordinator can hand over' using errcode = '42501';
   end if;
-  update public.app_users set invite_held = false
+  update public.app_users set invite_held = false, invite_claimed_at = null
   where id = p_user and church_id = v_church and invite_held
     and exists (select 1 from public.church_settings s where s.church_id = v_church and s.handed_over_at is not null);
   if found then
