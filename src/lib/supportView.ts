@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// Super-Admin "view as a leader" (migration 72, Paul 18 Dec 2026).
+// Super-Admin "view as a leader" (migration 73, Paul 18 Dec 2026).
 //
 // While a support view is on, every database request carries the support session's id in an
 // "x-support-session" header (added by the fetch wrapper in supabase.ts). The database's

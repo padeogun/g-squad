@@ -217,7 +217,7 @@ describe('senior roles are never combined in one invitation', () => {
   });
 });
 
-// Migration 71: held invitations in the go-live set-up window.
+// Migration 72: held invitations in the go-live set-up window.
 describe('held invitations', () => {
   it('acts only on the two answers the database gives', () => {
     expect(inviteMode('hold')).toBe('hold');

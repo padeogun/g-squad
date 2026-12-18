@@ -37,7 +37,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // leader's names, roles or lists, even for a moment. Some lists are not keyed by user.
       if (event === 'SIGNED_OUT') {
         queryClient.clear();
-        setSupportView(null); // migration 72: a support view never outlives its sign-in
+        setSupportView(null); // migration 73: a support view never outlives its sign-in
       }
       setSession(next);
       setLoading(false);
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       loading,
       signOut: async () => {
-        // Migration 72: end a Super-Admin's support view in the database first (as themselves).
+        // Migration 73: end a Super-Admin's support view in the database first (as themselves).
         const view = getSupportView();
         if (view) {
           setSupportView(null);

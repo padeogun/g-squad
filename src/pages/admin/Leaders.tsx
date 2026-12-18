@@ -9,6 +9,8 @@
 // only to someone who already holds Purpose Head or Resident Pastor.
 // Migration 52: the Resident Pastor or G-Squad Coordinator links a login to its member record
 // ("Member record" column), which is how the app knows who is in the Maturity Purpose.
+// Migration 71: every leader reads the church's current roles, so the Roles column is filled
+// in for Team Leads too (before, the database showed them only their own).
 // This screen mirrors those rules in what it offers, and shows the database's message if a
 // change is refused anyway.
 // -------------------------------------------------------------------------------------
@@ -32,6 +34,7 @@ import {
   type AppRole,
 } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { usePaged } from '../../components/usePaged';
 import { LINKERS, useLinkedPeople } from '../../data/linkedMember';
 import { LinkedMember } from './LinkedMember';
 import { MemberPicker, type PickedMember } from './MemberPicker';
@@ -100,7 +103,7 @@ export function Leaders() {
       return new Map(data.map((p) => [p.user_id, p.invited_at]));
     },
   });
-  // Migration 71: which of them are held until the go-live hand-over (emailed then, so they
+  // Migration 72: which of them are held until the go-live hand-over (emailed then, so they
   // are not resent by hand). Same database call; its key sits under pending_invitations so
   // every refresh of that list refreshes this too.
   const held = useQuery({
@@ -226,6 +229,8 @@ export function Leaders() {
       return true;
     });
   }, [leaders.data, nameFilter, roleFilter, statusFilter, rolesByUser, pending.data]);
+  // 17 Dec 2026 (Paul: lists shouldn't run endlessly): pages with a rows-per-page choice.
+  const pagedLeaders = usePaged(filteredLeaders, { label: 'Leaders' });
 
   return (
     <>
@@ -317,7 +322,7 @@ export function Leaders() {
                 <span role="columnheader">Account</span>
                 <span role="columnheader" className="app-leaders-end">Actions</span>
               </div>
-              {filteredLeaders.map((l) => {
+              {pagedLeaders.rows.map((l) => {
                 const isMe = l.id === me.data?.id;
                 const theirRoles = rolesByUser.get(l.id) ?? [];
                 // Migration 52: never your own; the Resident Pastor's login only by the Resident Pastor.
@@ -334,7 +339,7 @@ export function Leaders() {
                   : combined.data?.has(l.id)
                     ? { tone: 'warn' as const, label: 'Two senior roles' }
                     : held.data?.has(l.id)
-                      ? // Migration 71: added during the go-live set-up; emailed at hand-over.
+                      ? // Migration 72: added during the go-live set-up; emailed at hand-over.
                         { tone: 'neutral' as const, label: 'Invite held until hand-over' }
                       : pending.data?.has(l.id)
                         ? // Never accepted: the link may have expired, so they can't sign in yet.
@@ -531,6 +536,7 @@ export function Leaders() {
             </div>
           </div>
         )}
+        {pagedLeaders.pager}
       </Card>
 
       {/* Migration 54: the Coordinator edits another leader's details here. */}
@@ -680,6 +686,8 @@ function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<
       qc.invalidateQueries({ queryKey: ['leaders'] });
       qc.invalidateQueries({ queryKey: ['pending_invitations'] });
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
+      // Migration 71: giving the Deputy role closes the Operations Lead's to-do in the database.
+      qc.invalidateQueries({ queryKey: ['leader-notices'] });
     },
   });
 
@@ -760,6 +768,8 @@ function AddRole({ userId, offer, ledTeams }: { userId: string; offer: AppRole[]
     onSuccess: () => {
       setOpen(false);
       qc.invalidateQueries({ queryKey: ['role_assignments'] });
+      // Migration 71: a Deputy role given here closes the matching to-do too.
+      qc.invalidateQueries({ queryKey: ['leader-notices'] });
     },
   });
 

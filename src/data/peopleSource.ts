@@ -1,7 +1,7 @@
 // -------------------------------------------------------------------------------------
 // Where member (people) rows are read from.
 // Normally the people table, through row-level security. In a Super-Admin's "view as a
-// leader" (migration 72) the database hides that table and offers support_people() instead:
+// leader" (migration 73) the database hides that table and offers support_people() instead:
 // the same rows the leader sees, with contact and personal details left blank. Both accept the
 // same column list and filters (.eq, .in, .is, .neq, .order), so callers don't change.
 // -------------------------------------------------------------------------------------

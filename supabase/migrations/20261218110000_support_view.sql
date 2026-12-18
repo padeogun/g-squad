@@ -1,5 +1,5 @@
 -- -------------------------------------------------------------------------------------
--- Migration 72 (Paul, 18 Dec 2026): a Super-Admin for troubleshooting.
+-- Migration 73 (Paul, 18 Dec 2026): a Super-Admin for troubleshooting.
 --
 -- Paul chose "View as any leader, read-only": a Super-Admin picks one of the church's leaders
 -- and sees the app exactly as that leader does (menus, lists, dashboards, "No roles" and all),
@@ -20,14 +20,14 @@
 --          refuses every insert, update and delete, in tables and inside every function, so no
 --          approval, role grant or edit can happen, whatever a screen or a function tries;
 --       2. allows only table reads and a fixed list of read-only functions that return no
---          restricted content (allow list below; SECURITY REVIEW 88 G02/G03: deny by default,
+--          restricted content (allow list below; SECURITY REVIEW 90 G02/G03: deny by default,
 --          so GraphQL, a new function, or an oddly spelt path is refused, not let through);
 --       3. sets the request's user id (the JWT "sub" claim) to the leader being viewed, so
 --          every existing access rule answers exactly as it does for that leader;
 --       4. sets gsquad.support_view, which the restrictive policies below use to hide
 --          restricted tables even where that leader could read them.
 --     Every other claim stays the Super-Admin's own, except the two-step level, which becomes
---     aal1 (SECURITY REVIEW 88 G01: otherwise the Super-Admin's two-step sign-in would switch
+--     aal1 (SECURITY REVIEW 90 G01: otherwise the Super-Admin's two-step sign-in would switch
 --     on the viewed leader's network roles, which need aal2).
 --   * Restricted in support view (Paul's rule: "cannot view restricted data content"): faith
 --     fields, pastoral notes, one-to-ones and their walk/answers, discipleship pathway,
@@ -49,7 +49,7 @@ create table public.support_admins (
   created_at    timestamptz not null default now()
 );
 comment on table public.support_admins is
-  'Migration 72: troubleshooting sign-ins (view as a leader, read-only). Added by the host in SQL only; never also an app_users account.';
+  'Migration 73: troubleshooting sign-ins (view as a leader, read-only). Added by the host in SQL only; never also an app_users account.';
 alter table public.support_admins enable row level security;
 -- A Super-Admin reads their own row (to know they are one); nobody else reads or writes it
 -- through the API. The host uses the service role or SQL.
@@ -90,7 +90,7 @@ create table public.support_sessions (
   check (expires_at > started_at and expires_at <= started_at + interval '1 hour')
 );
 comment on table public.support_sessions is
-  'Migration 72: one row per "view as a leader". Written only by support_view_start/end; read by the pre-request.';
+  'Migration 73: one row per "view as a leader". Written only by support_view_start/end; read by the pre-request.';
 alter table public.support_sessions enable row level security;
 -- No policies: nobody reads or writes it through the API; the functions below do.
 revoke all on public.support_sessions from anon, authenticated;
@@ -212,7 +212,7 @@ begin
   end if;
   update public.support_sessions s set ended_at = now()
   where s.id = p_session and s.admin_user_id = (select auth.uid()) and s.ended_at is null;
-  -- SECURITY REVIEW 88 G08: the end is recorded too, beside the start.
+  -- SECURITY REVIEW 90 G08: the end is recorded too, beside the start.
   if found then
     insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
     select s.church_id, s.admin_user_id, 'support_view_ended', 'app_users', s.target_user_id, jsonb_build_object('session', s.id)
@@ -223,7 +223,7 @@ revoke all on function public.support_view_end(uuid) from public, anon;
 grant execute on function public.support_view_end(uuid) to authenticated;
 
 -- 4. The pre-request -------------------------------------------------------------------
--- SECURITY REVIEW 88 G02/G03: the functions a support view may call. Everything else under
+-- SECURITY REVIEW 90 G02/G03: the functions a support view may call. Everything else under
 -- /rpc/ is refused (including /rpc/graphql, new functions, and any other spelling of a name),
 -- so a restricted function can't slip through by being forgotten. Each one here is read-only
 -- and returns no restricted content: counts, names, dates and statuses only. Left out on
@@ -303,11 +303,11 @@ begin
   perform set_config('request.jwt.claim.aal', 'aal1', true);
 end $fn$;
 revoke all on function public.gsquad_pre_request() from public;
--- SECURITY REVIEW 88 G07: PostgREST runs it as the request's role, signed out too; without a
+-- SECURITY REVIEW 90 G07: PostgREST runs it as the request's role, signed out too; without a
 -- support header it returns at once, and with one a signed-out caller is refused.
 grant execute on function public.gsquad_pre_request() to anon, authenticated;
 comment on function public.gsquad_pre_request() is
-  'Migration 72: PostgREST pre-request. Turns a request carrying a live x-support-session into a read-only view as that leader.';
+  'Migration 73: PostgREST pre-request. Turns a request carrying a live x-support-session into a read-only view as that leader.';
 
 -- PostgREST runs it before every API request (Supabase: role "authenticator"). Skipped where
 -- the role does not exist (the local test database has no PostgREST).
@@ -331,7 +331,7 @@ begin
     'person_pathway', 'event_safeguarding', 'absences', 'absence_emails', 'signin_email_requests',
     'kyc_invitations', 'email_link_tokens', 'newsletter_deliveries', 'newsletter_poll_votes',
     'newsletter_rsvps', 'deletion_requests', 'audit_log', 'support_admins',
-    -- SECURITY REVIEW 88 G04: discipleship and care records, newsletter content and reactions,
+    -- SECURITY REVIEW 90 G04: discipleship and care records, newsletter content and reactions,
     -- KYC test phones, feedback text, and the network's own tables (G01).
     'event_attendance', 'course_completions', 'assimilation_steps', 'member_mentors',
     'leadership_stage_changes', 'checkin_flags', 'newsletter_snapshots', 'newsletter_reactions',

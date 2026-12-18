@@ -87,6 +87,9 @@ export function useAttention() {
   // the ones the old cards asked, word for word, for the two that cannot be undone.
   async function run(a: AttentionAction): Promise<string | null> {
     switch (a.source) {
+      // Migration 71: opening another page is done by the card itself (it can navigate).
+      case 'link':
+        return null;
       case 'appointment':
       case 'notice':
         await seen.mutateAsync({ source: a.source, ids: [a.id] });

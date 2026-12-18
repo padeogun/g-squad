@@ -1,6 +1,9 @@
 // -------------------------------------------------------------------------------------
 // G-Squad Members: everyone this leader may see (row-level security decides: a Unit Lead
 // sees their own unit's members), with their units and team roles, and a search box.
+// 17 Dec 2026 (Paul: "lists shouldn't just run endlessly ... group where efficient"): the
+// table pages itself (DataTable) and can be grouped by team or by status. Grouped by team,
+// someone in two teams is listed under each, since that is how a Team Lead reads the list.
 // -------------------------------------------------------------------------------------
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -12,13 +15,17 @@ import { fullName, useMemberships, usePeople } from '../../data/people';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, TextField, Chip, Notice, StatTile } = TEC;
+const { SectionHeading, Card, TextField, SelectField, Chip, Notice, StatTile } = TEC;
 
 const STATUS_CHIP = {
   active: <Chip tone="ok">Active</Chip>,
   paused: <Chip tone="warn">Paused</Chip>,
   left: <Chip tone="neutral">Left</Chip>,
 } as const;
+
+// Status groups in the order a leader works through them.
+const STATUS_ORDER = { active: 0, paused: 1, left: 2 } as const;
+const STATUS_GROUP = { active: 'Active', paused: 'Paused', left: 'Left' } as const;
 
 export function Members() {
   const me = useMe();
@@ -27,6 +34,7 @@ export function Members() {
   const unitMap = byId(useUnits().data);
   const roleMap = byId(useChurchRoles().data);
   const [query, setQuery] = useState('');
+  const [groupBy, setGroupBy] = useState<'none' | 'team' | 'status'>('none');
   // Team Leads, the Operations Lead and the G-Squad Coordinator add members one at a time
   // (people_insert policy, migration 23). Uploading a spreadsheet is the G-Squad Coordinator's
   // alone (migration 60; public.import_members refuses everyone else).
@@ -58,6 +66,26 @@ export function Members() {
   );
   const active = (people.data ?? []).filter((p) => p.status === 'active').length;
 
+  // The rows to show, with a group name when grouping. Sorted by group, then as before (the
+  // database's name order), so each group is one run of rows under its heading.
+  const grouped = (() => {
+    if (groupBy === 'status')
+      return [...shown]
+        .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status])
+        .map((p) => ({ p, key: p.id, group: STATUS_GROUP[p.status] }));
+    if (groupBy === 'team') {
+      const out: { p: (typeof shown)[number]; key: string; group: string }[] = [];
+      for (const p of shown) {
+        const teams = [...new Set((memberships.data ?? []).filter((m) => m.person_id === p.id && m.status !== 'ended').map((m) => m.unit_id))];
+        if (teams.length === 0) out.push({ p, key: `${p.id}:none`, group: 'No unit' });
+        for (const t of teams) out.push({ p, key: `${p.id}:${t}`, group: unitMap.get(t)?.name ?? 'Unit' });
+      }
+      // "No unit" goes last; teams in alphabetical order. The sort is stable, so names keep their order.
+      return out.sort((a, b) => (a.group === 'No unit' ? 1 : 0) - (b.group === 'No unit' ? 1 : 0) || a.group.localeCompare(b.group));
+    }
+    return shown.map((p) => ({ p, key: p.id, group: '' }));
+  })();
+
   return (
     <>
       <SectionHeading eyebrow="People and Teams" title="G-Squad members" rule />
@@ -83,14 +111,27 @@ export function Members() {
           ) : undefined
         }
       >
-        <TextField
-          id="member-search"
-          label="Search"
-          hint="name, email, area or unit"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <div className="app-filter-bar">
+          <TextField
+            id="member-search"
+            label="Search"
+            hint="name, email, area or unit"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <SelectField
+            id="member-group"
+            label="Group by"
+            options={[
+              { value: 'none', label: 'No grouping' },
+              { value: 'team', label: 'Team' },
+              { value: 'status', label: 'Status' },
+            ]}
+            value={groupBy}
+            onChange={(e) => setGroupBy(e.target.value as typeof groupBy)}
+          />
+        </div>
         {people.isPending && <LoadingState />}
         {people.error && <Notice tone="danger">{friendlyError(people.error)}</Notice>}
         {people.data && shown.length === 0 && <p>{q ? 'No one matches that search.' : 'No members yet.'}</p>}
@@ -105,8 +146,11 @@ export function Members() {
               { key: 'status', label: 'Status' },
               { key: 'open', label: '' },
             ]}
-            rows={shown.map((p) => ({
-              id: p.id,
+            label="Members"
+            groupBy={groupBy === 'none' ? undefined : 'group'}
+            rows={grouped.map(({ p, key, group }) => ({
+              id: key,
+              group,
               name: fullName(p),
               units: (unitsByPerson.get(p.id) ?? []).join(', ') || <span className="type-caption">No unit</span>,
               area: p.area ?? '',

@@ -8,7 +8,7 @@
 // (public.run_data_action, through the data-controls Edge Function) checks the role, the
 // phrase and "never once live" itself.
 //
-// Migration 71 (Paul, 18 Dec 2026): after the reset, the page becomes the go-live set-up: the
+// Migration 72 (Paul, 18 Dec 2026): after the reset, the page becomes the go-live set-up: the
 // Coordinator adds every leader (their invitations are held, not emailed), checks the list of
 // gaps, then presses "Hand over", which emails all the held invitations together. The
 // database (public.run_handover) checks the role, the phrase and the order of steps.
@@ -112,7 +112,7 @@ export function DataControls() {
 
   const s = status.data;
   // Once live, nothing here runs again: real data is never wiped by a button. What is left is
-  // the go-live set-up and its hand-over (migration 71).
+  // the go-live set-up and its hand-over (migration 72).
   if (s?.went_live_at) return <GoLiveSetup wentLiveAt={s.went_live_at} />;
 
   const loaded = (s?.sample_people ?? 0) > 0;
@@ -173,7 +173,7 @@ export function DataControls() {
 }
 
 // -------------------------------------------------------------------------------------
-// Migration 71: the go-live set-up and hand-over, shown once the church has gone live.
+// Migration 72: the go-live set-up and hand-over, shown once the church has gone live.
 // -------------------------------------------------------------------------------------
 const longDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 

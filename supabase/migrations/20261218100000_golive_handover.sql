@@ -1,5 +1,5 @@
 -- -------------------------------------------------------------------------------------
--- Migration 71 (Paul, 18 Dec 2026): go-live set-up by the G-Squad Coordinator, then hand-over.
+-- Migration 72 (Paul, 18 Dec 2026): go-live set-up by the G-Squad Coordinator, then hand-over.
 --
 -- Paul chose "Quiet set-up, invite at hand-over":
 --   * The set-up window opens when the Coordinator presses "Reset all data for go-live"
@@ -27,7 +27,7 @@
 -- 1. When the set-up was handed over ---------------------------------------------------
 alter table public.church_settings add column handed_over_at timestamptz;
 comment on column public.church_settings.handed_over_at is
-  'Migration 71: set once by "Hand over" after the go-live reset; never changed after. Ends the set-up window.';
+  'Migration 72: set once by "Hand over" after the go-live reset; never changed after. Ends the set-up window.';
 
 -- Set only by the system (the hand-over, through the Edge Function), only after go-live, and
 -- never changed once set. Same pattern as app.went_live_guard (migration 59).
@@ -70,11 +70,11 @@ grant execute on function app.in_setup_window(uuid) to authenticated, service_ro
 
 -- 2. Held invitations -------------------------------------------------------------------
 alter table public.app_users add column invite_held boolean not null default false;
--- SECURITY REVIEW 88 G05: when the hand-over last picked this invitation to email, so two
+-- SECURITY REVIEW 90 G05: when the hand-over last picked this invitation to email, so two
 -- presses at once never email the same leader twice (a pick older than 10 minutes is retried).
 alter table public.app_users add column invite_claimed_at timestamptz;
 comment on column public.app_users.invite_held is
-  'Migration 71: added during the go-live set-up window; their invitation is emailed at hand-over. Set and cleared by the database only.';
+  'Migration 72: added during the go-live set-up window; their invitation is emailed at hand-over. Set and cleared by the database only.';
 
 -- The database decides the flag: held for every leader added in the set-up window (whatever
 -- the browser sent), never held otherwise, and only the system (the hand-over sending) clears
@@ -89,7 +89,7 @@ begin
   if tg_op = 'INSERT' then
     new.invite_held := app.in_setup_window(new.church_id);
     new.invite_claimed_at := null;
-    -- SECURITY REVIEW 88 G05: a bounded number of held invitations per church, so a misused
+    -- SECURITY REVIEW 90 G05: a bounded number of held invitations per church, so a misused
     -- session can't queue an unlimited batch of emails for the hand-over.
     if new.invite_held and (select count(*) from public.app_users u
                             where u.church_id = new.church_id and u.invite_held) >= 300 then
@@ -166,7 +166,7 @@ begin
     ) then
       return 'not_pending';
     end if;
-    -- Migration 71: held until hand-over.
+    -- Migration 72: held until hand-over.
     if exists (select 1 from public.app_users u where u.id = p_user and u.invite_held) then
       return 'held';
     end if;
@@ -204,7 +204,7 @@ alter table public.leader_notices add constraint leader_notices_kind_check check
 -- The Coordinator presses "Hand over" (typed phrase); the data-controls Edge Function names
 -- them from their verified sign-in. Returns the held accounts to email now. With p_phrase null
 -- it is "Send the remaining invitations": allowed only once handed over.
--- SECURITY REVIEW 88 G05: the emails count against the church's hourly invitation budget
+-- SECURITY REVIEW 90 G05: the emails count against the church's hourly invitation budget
 -- (p_limit, the function's INVITES_PER_HOUR, same audit rows as every other invitation), at
 -- most 25 a press, and each pick is marked so a second press at once picks other leaders.
 -- held_total says how many are still held in all (a row with no user when none fit now).

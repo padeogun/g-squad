@@ -5,7 +5,7 @@
 //   POST { email, display_name, roles: [{ role, unit_id?, purpose_id? }], person_id }
 //        person_id (migration 53): their G-Squad member record, linked to the new login.
 //   POST { resend_user_id }   (migration 40: a fresh link for a leader who hasn't accepted)
-//   Migration 71: in the go-live set-up window a new invitation is HELD: the sign-in, account
+//   Migration 72: in the go-live set-up window a new invitation is HELD: the sign-in, account
 //   and roles are made, but no email goes until the Coordinator hands over (data-controls).
 //   Authorization: Bearer <the signed-in inviter's access token>
 //
@@ -107,7 +107,7 @@ Deno.serve(async (req) => {
   const refusal = checkGrants((myRoles ?? []).map((r) => r.role as AppRole), invite.roles);
   if (refusal) return json(403, { error: refusal }, cors);
 
-  // Migration 71: in the go-live set-up window the account is made now and the invitation is
+  // Migration 72: in the go-live set-up window the account is made now and the invitation is
   // HELD (no email) until the Coordinator hands over. The database answers, as the caller; the
   // account insert below is marked held by the database itself whatever happens here.
   const { data: modeAnswer, error: modeError } = await asCaller.rpc('leader_invite_mode');
@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  // 'send': Supabase makes the sign-in and emails the invitation. 'hold' (migration 71): the
+  // 'send': Supabase makes the sign-in and emails the invitation. 'hold' (migration 72): the
   // sign-in is made unconfirmed with no password and no email, so nobody can sign in to it
   // until the hand-over emails the invitation (Supabase refuses a sign-in code for an address
   // that never accepted, see the leader-invites notes).
@@ -208,7 +208,7 @@ Deno.serve(async (req) => {
     return json(403, { error: safeDbMessage(roleError, 'These roles could not be given') }, cors);
   }
 
-  // SECURITY REVIEW 88 G06: the database decided the hold when the account was saved. If the
+  // SECURITY REVIEW 90 G06: the database decided the hold when the account was saved. If the
   // Coordinator handed over between the mode check and the save, the account is not held but
   // no email went: send it now, so the leader isn't left uninvited. (The other way round, an
   // email already sent and the account held, only means a second invitation at hand-over.)
@@ -263,7 +263,7 @@ async function resend(body: unknown, authHeader: string, origin: string, cors: R
   if (!row) {
     return json(409, { error: 'This leader has already accepted, or is not one of your church\'s leaders' }, cors);
   }
-  // Migration 71: a held invitation goes at hand-over, not by hand (the claim below refuses too).
+  // Migration 72: a held invitation goes at hand-over, not by hand (the claim below refuses too).
   if (row.invite_held) return json(409, { error: claimRefusal('held')!.error }, cors);
 
   // A switched-off account is not invited again (switch it on first).

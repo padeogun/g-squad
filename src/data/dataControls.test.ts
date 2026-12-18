@@ -14,7 +14,7 @@ describe('data controls phrases', () => {
   });
 });
 
-// Migration 71: the go-live set-up checklist and the hand-over's report.
+// Migration 72: the go-live set-up checklist and the hand-over's report.
 
 describe('go-live set-up', () => {
   const ready: SetupStatus = {

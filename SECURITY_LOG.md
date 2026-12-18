@@ -2778,7 +2778,54 @@ No finding widens access: every one is a display or accessibility issue, and the
 
 `npx tsc -b`, `npx oxlint --deny-warnings` and `npx vitest run src/data/dashboards.test.ts` (14 tests) pass after the fixes.
 
-## Security review 88 — Go-live hand-over and Super-Admin support view (migrations 71 and 72, 18 Dec 2026)
+## Security review 88 — Compact member and profile pages, aligned forms, paged lists (UI only, 17 Dec 2026)
+
+**Date:** 17 Dec 2026. **Scope:** uncommitted working-tree changes: app-wide alignment rules in `src/design-system/app.css` (tabular figures, hints under their box, rows of fields aligned to the top) and the new `--field-label` token in `tokens.json` / `tokens.css`; the member record page `src/pages/people/MemberForm.tsx` (two-column layout, "In G-Squad" fields folded into the "About them" card, Units card moved to the side column, sticky save bar whose Save button submits the form through `form="member-form"`); `src/pages/Profile.tsx` and `src/pages/admin/LeaderDetailsForm.tsx` (compact layout); paging in `DataTable` (new `paginate`, `groupBy` and `label` props), `BoundedList` and `Leaders.tsx`, through the new `src/components/Pager.tsx`, `src/components/usePaged.tsx` and `src/components/pageSizes.ts`; grouping by team or status on `src/pages/people/Members.tsx`; new `DataTable` tests. No database change. Independent review by a separate reviewer agent, compared with HEAD.
+
+**Checked and sound:**
+- **No permission logic changed on the member page.** `canEditRecord`, `canSetTeci`, `ro`, `canEditFaith`, `mayRecordFaith` and `canSave` are untouched. The "About them" fieldset is still `disabled={ro}`. The "In G-Squad" fields that left their own card keep exactly their old rules: date joined, date left, Greatness Community and both newsletter ticks `disabled={ro}`, status `ro || !!v.date_left`, TECi stage `!canSetTeci`. They were outside the fieldset before too. The side column receives the same `canEdit`, `canSeeCourses`, `canRecordCourses`, `canRemovePairings`, `canSeePathway` and `canEditPathway` values as before. `AskToDelete` keeps `person && canAskDelete`.
+- **The external Save button cannot bypass anything.** A `form`-attribute submit button fires the same `submit` event, so `onSubmit` still runs `checkPerson` (and the new-member unit check) before `save.mutate()`, and `noValidate` is unchanged. The button is still rendered only when `canSave`. A view-only user gets only "Back to members", and every field is disabled. The save still sends only `changedColumns`, the faith fields still only when `sendFaith`, and RLS checks every write.
+- **Faith and pastoral data unchanged.** Faith fields still load through `fetchFaith` only after "Show faith journey" (`showFaith`), with no retry, `staleTime: Infinity` and `gcTime: 0`. The faith fieldset is still `disabled={!canEditFaith}`, and saving still uses `saveFaith`. The new `dirty` flag reads only form state already in memory and shows nothing but "Unsaved changes" to someone who may save. No pastoral-notes code is touched.
+- **Grouping and paging show nothing new.** Members grouped by team uses `memberships.data` and `unitMap`, the same RLS-returned rows that already fill the Units column (ended memberships left out, pending ones grouped as the column already shows them). Status groups use `people.data`. Rows on other pages are not rendered. Search still runs over every row the database returned, as before.
+- **localStorage.** `gsq.rowsPerPage` holds only the chosen number. It is read with `Number()` and accepted only if it is one of `PAGE_SIZES`, and failures fall back to 25. Reading and writing are inside `try`. There is a test for a stored value that is not offered.
+- **No unsafe HTML.** There is no `dangerouslySetInnerHTML`. Group headings, pager text and hints are React text. Ids built from data use only the person id, unit id and a fixed separator, and they serve only as React keys.
+- **Hints moved by CSS stay attached.** The design system's `TextField` and `SelectField` render the hint inside the `<label>`, and the CSS changes only visual order (`display: contents` on a role-less span, `order` on the control). The hint is still part of the field's accessible name and is read in the same DOM order. The sign-in email explanation is now that field's hint. For another leader's account it shows no address, as before.
+- **R20, secrets, tokens.** Nothing touches ASHLIE values, there is no key in the change, and the new size is a token.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| P01 | Low | The pager's "Rows per page" select id came from the list's name, so two pagers with the same name (or with none, both `pager-size-list`) rendered duplicate ids, and the second label pointed at the first select. | `useId()` per pager. Test added (two tables on one page get two distinct, labelled selects). | Fixed | `Pager.tsx`, `DataTable.test.tsx` |
+| P02 | Low | Pressing Next onto the last page (or Previous onto the first) disabled the focused button, so keyboard focus dropped to the document. | After the page changes, focus moves to the other, enabled button. | Fixed | `Pager.tsx` |
+| P03 | Low | The sticky save bar could cover a field near the bottom of the window when Tab moved focus to it (WCAG 2.4.11). | `scroll-padding-bottom` on the page while a save bar is present, so a focused field scrolls clear of it. | Fixed | `app.css` save bar |
+| P04 | Info | Group heading rows use `role="columnheader"` with `scope="colgroup"` inside `tbody`. Some screen readers will read the group name with each cell below it. That is informative rather than wrong, but `scope="colgroup"` has no `<colgroup>` to refer to. | None now. If users report it, consider a `tbody` per group with `<th scope="rowgroup">`. | Accepted | `DataTable.tsx` |
+| P05 | Info | Grouped by team, someone in two teams is listed twice (by design), so the pager's "of N" counts list entries, not people. The page's stat tiles still count people. | None. The header comment explains it. | Accepted | `Members.tsx` |
+| P06 | Info | Every `DataTable` now pages past ten rows by default, including the order of service on a Sunday grid. The PDF is built from the data, not the screen, so it is complete, but a long order of service on screen is split across pages. | `paginate={false}` on the order of service, so it reads as one running order. | Fixed | `ServiceGrid.tsx` |
+
+No finding widens access. All of them are accessibility or display issues, and the database still decides every read and write.
+
+`npx tsc -b`, `npx oxlint --deny-warnings` and `npx vitest run` (453 tests) pass after the fixes.
+
+## Security review 89 — Leaders' roles visible, one Deputy and Welfare Coordinator per team, Deputy to-do (migration 71, 17 Dec 2026)
+
+**Date:** 17 Dec 2026. **Scope:** migration `20261217220000_leader_roles_visible_single_holders.sql` (wider `roles_read` policy on `role_assignments`, `app.membership_single_holder_guard`, `app.close_deputy_notices` and its three triggers, the `gsquad.notice_close` branch of `app.leader_notice_guard`, the backfill of Deputy notices), the M71 database checks, and the "Needs your attention" to-do with its Invite button (`attention.ts`, `useAttention.ts`, `AttentionInbox.tsx`, `leaderNotices.ts`, `Leaders.tsx`). Independent review by a separate reviewer agent; findings fixed before the migration was first applied.
+
+**Checked and sound:** no security-invoker function, view, policy or Edge Function decides anything from `role_assignments` without filtering on the caller's own id, so seeing other leaders' current roles grants nothing; ended roles stay private; another church sees none; writing is unchanged. The `gsquad.notice_close` flag cannot be set through PostgREST (`app` is not exposed, only `request.*` settings are), needs a nested trigger in the same transaction, and the column grants still block any reader change to `detail`. New functions have `search_path = ''` and are not executable by `public`, `anon` or `authenticated`. The one-holder rule held on every route tried (insert, update, multi-row update, `create_member`, `import_members`, approvals, reopening); the per-church advisory lock closes the race. The Invite button only opens an in-app path built from uuid-shaped values.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M01 | Low | Missing tests: reopening a labelled place, linking a login after the role, a system change, the reader route. | M71 checks added for each (the column-grant check covers the reader route). | Fixed | tests |
+| M02 | Low | The single-holder guard skipped the check during the Leadership-team sync for any team. | Skips only on the Leadership team's own places. | Fixed | `membership_single_holder_guard` |
+| M03 | Low | If the Deputy role was taken away while the member stayed labelled Deputy, no to-do came back. | Ending or deleting that role reopens the to-do (Add role). Test M03. | Fixed | `deputy_role_closes_notice` |
+| M04 | Info | A place handed to another person (system changes only) was not re-checked. | The guard also checks a change of person. | Fixed | `membership_single_holder_guard` |
+| M05 | Info | "Already a Welfare/Deputy" confirms a member holds the other label somewhere; a Team Lead can usually read that already. The message names no team. | None. | Accepted | `membership_single_holder_guard` |
+| M06 | Info | A to-do closed by itself is marked seen by the leader whose change did it (often a Team Lead); `detail.outcome` and `seen_by` are the record. | None; the audit log already holds the role and membership changes. | Accepted | `close_deputy_notices` |
+| M07 | Info | Unneeded `service_role` grants on the new trigger functions. | Removed. | Fixed | migration 71 |
+| M08 | Info | Current roles are also visible to a Network Pastor acting for the church, including rows of switched-off accounts and their dates. Not sensitive; matches the Leaders list. | None. | Accepted | `roles_read` |
+
+`npm run check` and `npm run db:test` (2,230 checks) pass after the fixes.
+## Security review 90 — Go-live hand-over and Super-Admin support view (migrations 72 and 73, 18 Dec 2026)
 
 **Date:** 18 Dec 2026. **Scope:** migrations `20261218100000_golive_handover.sql` (held invitations, `handed_over_at`, `run_handover`, `mark_held_invite_sent`, `setup_status`, `leader_invite_mode`, `pending_invitations`, `claim_invitation_email`) and `20261218110000_support_view.sql` (`support_admins`, `support_sessions`, `gsquad_pre_request`, the `support_view_hidden` policies, `support_people`), the invite-leader and data-controls Edge Functions, the M71/M72 database checks, and the screens (`supportView.ts`, the fetch wrapper in `supabase.ts`, `peopleSource.ts`, `support.ts`, `SupportStart.tsx`, the AppShell banner, Leaders, Sample data and go-live). Independent review by a separate reviewer agent; findings fixed before the pull request. The read-only view was also tested end to end against a real PostgREST 12.2.3 with the pre-request switched on.
 
@@ -2797,4 +2844,4 @@ No finding widens access: every one is a display or accessibility issue, and the
 | G09 | Info | Whoever first signs in to a Super-Admin's address can enrol two-step. | README: the Super-Admin signs in and enrols at once after the host adds them. | Accepted | README |
 | G10 | Info | Counts of faith milestones (maturity report) and one-to-one dates (team dashboard) are visible in a view; counts and dates, not content. | Reported to Paul for a decision. | Open (decision for Paul) | allow-list |
 
-`npm run check` (460 tests), `npm run db:test` (2,260 checks) and `deno check` on the Edge Functions pass after the fixes.
+`npm run check` (469 tests), `npm run db:test` (2,284 checks) and `deno check` on the Edge Functions pass after the fixes.

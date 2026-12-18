@@ -3,9 +3,9 @@
 // and remove the sample data, and to reset all data ready for go-live.
 //
 //   POST { action: 'load_sample' | 'remove_sample' | 'go_live_reset', phrase }
-//   POST { action: 'hand_over', phrase }   (migration 71: ends the go-live set-up window and
+//   POST { action: 'hand_over', phrase }   (migration 72: ends the go-live set-up window and
 //        emails every invitation held during it)
-//   POST { action: 'send_held' }           (migration 71: after hand-over, emails any held
+//   POST { action: 'send_held' }           (migration 72: after hand-over, emails any held
 //        invitations an email limit stopped)
 //
 // Why a function and not a plain database call: the load and the reset must run as a system
@@ -29,11 +29,11 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const ALLOWED = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
-// Migration 71 / review 88 G05: hand-over emails share the church's hourly invitation budget.
+// Migration 72 / review 90 G05: hand-over emails share the church's hourly invitation budget.
 const PER_HOUR = invitesPerHour(Deno.env.get('INVITES_PER_HOUR'));
 // A fixed list: nothing else is passed on to the database.
 const ACTIONS = new Set(['load_sample', 'remove_sample', 'go_live_reset', 'hand_over', 'send_held']);
-// Migration 71: at most this many invitation emails per request, so one press stays well
+// Migration 72: at most this many invitation emails per request, so one press stays well
 // inside the function's time limit; the page offers "Send the remaining invitations".
 const SEND_PER_CALL = 25; // the database picks at most this many too
 
@@ -100,7 +100,7 @@ Deno.serve(async (req) => {
 });
 
 // -------------------------------------------------------------------------------------
-// Migration 71: hand over the go-live set-up and email the held invitations.
+// Migration 72: hand over the go-live set-up and email the held invitations.
 // 1. public.run_handover checks (as the database) that the caller is the Coordinator, the
 //    phrase, that the church went live and (for hand_over) has not handed over yet; it marks
 //    the hand-over and returns the held accounts. For send_held it only returns them, and only

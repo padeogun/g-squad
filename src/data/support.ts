@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// Super-Admin "view as a leader" (migration 72, Paul 18 Dec 2026): the start page's calls.
+// Super-Admin "view as a leader" (migration 73, Paul 18 Dec 2026): the start page's calls.
 // The database decides everything (who is a Super-Admin, two-step sign-in, which leaders,
 // the one-hour session, read-only, what is hidden); these hooks only ask.
 // -------------------------------------------------------------------------------------

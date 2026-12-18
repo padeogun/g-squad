@@ -40,7 +40,7 @@ export function AppShell() {
   // Phones: the sidebar is folded away behind a Menu button (always shown on desktop).
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // Migration 72: a Super-Admin's "view as a leader" (read-only; the database enforces it).
+  // Migration 73: a Super-Admin's "view as a leader" (read-only; the database enforces it).
   const supportView = getSupportView();
   // A sign-in with no leader account may be a Super-Admin (asked only then).
   const supportAdmin = useMySupportAdmin(me.data === null && !supportView);

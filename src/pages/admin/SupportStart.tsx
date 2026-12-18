@@ -1,5 +1,5 @@
 // -------------------------------------------------------------------------------------
-// Super-Admin start page (migration 72, Paul 18 Dec 2026).
+// Super-Admin start page (migration 73, Paul 18 Dec 2026).
 // Shown to a sign-in that is a Super-Admin (it has no leader account of its own):
 //   1. two-step sign-in (an authenticator app code), set up here the first time;
 //   2. choose a leader to view the app as, read-only.

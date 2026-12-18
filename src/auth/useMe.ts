@@ -37,7 +37,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
 
 export function useMe() {
   const { session } = useAuth();
-  // Migration 72: in a Super-Admin's "view as a leader" the database answers as that leader,
+  // Migration 73: in a Super-Admin's "view as a leader" the database answers as that leader,
   // so their own account and roles are the ones to load (and to show in menus).
   const view = session ? getSupportView() : null;
   const userId = view?.targetId ?? session?.user.id;

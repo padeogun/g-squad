@@ -8,7 +8,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 
-// Migration 71: 'hand_over' ends the go-live set-up window and emails the held invitations.
+// Migration 72: 'hand_over' ends the go-live set-up window and emails the held invitations.
 export type DataAction = 'load_sample' | 'remove_sample' | 'go_live_reset' | 'hand_over';
 
 // The words a person types to confirm. Must match app.data_action_phrase (migration 59).
@@ -16,7 +16,7 @@ export const DATA_ACTION_PHRASES: Record<DataAction, string> = {
   load_sample: 'LOAD SAMPLE DATA',
   remove_sample: 'REMOVE SAMPLE DATA',
   go_live_reset: 'RESET ALL DATA FOR GO-LIVE',
-  hand_over: 'HAND OVER', // must match public.run_handover (migration 71)
+  hand_over: 'HAND OVER', // must match public.run_handover (migration 72)
 };
 
 // Same rule as the database: spaces at either end and letter case do not matter.
@@ -43,7 +43,7 @@ export const useDataControlsStatus = (enabled: boolean) =>
     },
   });
 
-// Migration 71: the go-live set-up checklist (counts only). Coordinator only.
+// Migration 72: the go-live set-up checklist (counts only). Coordinator only.
 export interface SetupStatus {
   went_live_at: string | null;
   handed_over_at: string | null;
@@ -124,7 +124,7 @@ export function useDataAction() {
   });
 }
 
-// Migration 71: after hand-over, email any held invitations an email limit stopped.
+// Migration 72: after hand-over, email any held invitations an email limit stopped.
 export function useSendHeld() {
   const qc = useQueryClient();
   return useMutation({
