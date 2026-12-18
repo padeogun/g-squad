@@ -1136,3 +1136,118 @@
 .app-skin-head input { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--link); }
 .app-skin-swatches { display: flex; gap: var(--space-1); }
 .app-skin-swatches span { width: var(--space-8); height: var(--space-5); border-radius: var(--radius-sm); border: 1px solid var(--line); }
+
+/* ---------- Geometric alignment, compact records and paged lists (Paul, 17 Dec 2026) ----------
+   "Ensure geometric alignment of text and numbers on all cards and forms." Three rules do it
+   app-wide rather than page by page:
+   1. Numbers use tabular (equal-width) figures wherever they are read in columns or change
+      in place (table cells, chips, stat tiles, date / phone / number boxes, pagers, counts),
+      so they line up and don't shift. Not on prose and names: Inter's tabular setting also
+      widens hyphens, which spaced out "G-Squad" and email addresses.
+   2. A field's hint (and its error) moves from beside the label to under the box. Before, a
+      long hint wrapped its label onto two lines, so labels in one row started at different
+      heights (Profile, Phone 1). Now every label is one line on top, every box below it.
+      The label's span becomes display:contents so its text and hint can be reordered.
+   3. Rows of fields align to the top (labels on one line, boxes on the next); a button,
+      checkbox or segmented control beside labelled fields drops by --field-label so it sits
+      level with the boxes, not with the labels. */
+.app-content :is(td, th, .tec-chip, .tec-stat, .app-pager, .app-num, time,
+  input[type="date"], input[type="tel"], input[type="number"], input[type="time"]) { font-variant-numeric: tabular-nums; }
+
+.tec-field > span:first-child { display: contents; }
+.tec-field > input, .tec-field > select, .tec-field > textarea { order: 1; }
+.tec-field > span:first-child > .tec-hint { order: 2; }
+/* The hint's leading space was there to separate it from the label; under the box it isn't needed. */
+.tec-field .tec-hint { margin-top: calc(var(--space-1) * -0.5); }
+
+.tec-fields, .tec-row:has(> .tec-field), .app-inline-row:has(> .tec-field), .app-filter-bar:has(> .tec-field) { align-items: start; }
+:is(.tec-fields, .tec-row, .app-inline-row, .app-filter-bar):has(> .tec-field) > :is(.tec-btn, .tec-check, .tec-seg, .app-field-action, div:has(> .tec-btn:only-child)) {
+  margin-top: var(--field-label);
+}
+/* A checkbox that opens a field group (faith ticks) lines up with the boxes beside it. */
+.tec-fields:has(> .tec-field) > div > .tec-check:first-child { margin-top: var(--field-label); }
+/* Buttons beside boxes are as tall as the boxes, so their text centres on the same line. */
+.app-field-action { display: flex; align-items: center; min-height: var(--control-height); }
+
+/* Even grids for records: three or two equal columns on wide screens, so fields in one
+   section line up with the sections above and below; one column on phones. */
+.app-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.app-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tec-card > .tec-fields.app-grid-3, .tec-card > .tec-fields.app-grid-2, .tec-card > .app-fieldset.app-grid-3 { padding: 0; gap: var(--space-3) var(--space-4); }
+@media (max-width: 640px) { .app-grid-3, .app-grid-2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* Member page: the record and the separately saved cards side by side on wide screens. */
+.app-member-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.app-member-side { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+@media (min-width: 1100px) {
+  .app-member-layout { grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--space-16) * 6)); }
+}
+/* In the narrow side column the cards' own forms take one field per line. */
+.app-member-side .tec-fields { grid-template-columns: minmax(0, 1fr); padding-left: 0; padding-right: 0; }
+
+/* Save bar: the last thing on the member page, held to the bottom of the window. */
+.app-savebar {
+  position: sticky; bottom: 0; z-index: 5;
+  /* Actions on the left: the Feedback button is fixed at the window's bottom right. */
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: var(--surface-raised); box-shadow: var(--shadow-sheet);
+}
+.app-savebar > .tec-notice { flex: 1 1 100%; }
+/* SECURITY REVIEW 88 P03 (WCAG 2.4.11, focus not obscured): the sticky bar covered a field
+   that Tab moved focus to at the bottom of the window. While the bar is on the page, the
+   browser keeps a bar's height clear below anything it scrolls into view. */
+html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var(--space-16)); }
+.app-savebar-note { order: 2; }
+.app-savebar-actions { order: 1; display: inline-flex; flex-direction: row-reverse; align-items: center; gap: var(--space-4); }
+.app-savebar-actions a { display: inline-flex; align-items: center; min-height: var(--control-height); font-weight: 600; }
+
+/* Profile: who you are beside the Look picker; the details form is one row per part. */
+.app-profile-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+@media (min-width: 1000px) { .app-profile-top { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.app-profile { align-items: baseline; }
+.app-profile-roles { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.app-profile-roles li { gap: var(--space-1); }
+.app-profile-top .app-skin-list { grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-16) * 3), 1fr)); }
+
+.app-detail-row { display: grid; grid-template-columns: calc(var(--space-16) * 2) minmax(0, 1fr); gap: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.tec-card-head + .app-detail-row { padding-top: 0; border-top: 0; }
+/* The part's name sits on the label line of its fields, so the two read as one row. */
+.app-detail-name { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; font: 600 14px/18px var(--font-sans); color: var(--ink); }
+/* Fields share the row (an email box gets twice a phone box's width, as addresses are longer),
+   the button keeps its own width, a lone box stops at a readable width, notices take a line. */
+.app-detail-fields { display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0; gap: var(--space-3) var(--space-4); }
+.app-detail-fields > .tec-field { flex: 1 1 calc(var(--space-16) * 2.5); }
+.app-detail-fields > .tec-field:has(input[type="email"]) { flex-grow: 2; }
+.app-detail-fields > .tec-field:only-of-type { flex: 0 1 calc(var(--space-16) * 7.5); }
+.app-detail-fields > .app-field-action { flex: none; }
+.app-detail-fields > .tec-notice { flex-basis: 100%; }
+@media (max-width: 640px) { .app-detail-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); } }
+
+/* Pager under a long list: rows-per-page left, range in the middle, Previous / Next right. */
+.app-pager {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: var(--space-3);
+  min-height: var(--control-height); padding-top: var(--space-3); border-top: 1px solid var(--line);
+}
+.app-pager-size { display: inline-flex; align-items: center; gap: var(--space-2); justify-self: start; }
+.app-pager-size .tec-select { width: auto; min-width: calc(var(--space-16) + var(--space-4)); min-height: calc(var(--control-height) - var(--space-2)); }
+.app-pager-range { justify-self: center; white-space: nowrap; }
+.app-pager-nav { display: inline-flex; align-items: center; gap: var(--space-2); justify-self: end; }
+.app-pager-page { white-space: nowrap; }
+@media (max-width: 640px) {
+  .app-pager { grid-template-columns: 1fr auto; }
+  .app-pager-range { justify-self: end; }
+  .app-pager-nav { grid-column: 1 / -1; justify-self: stretch; justify-content: space-between; }
+}
+
+/* Group headings inside a table (DataTable groupBy). */
+.tec-table .app-group-row th {
+  padding: var(--space-3) var(--space-3) var(--space-2); background: var(--surface-tint);
+  font: 700 12px/16px var(--font-display); letter-spacing: .1em; text-transform: uppercase; color: var(--link);
+  border-bottom: 1px solid var(--line); white-space: normal;
+}
+@media (max-width: 640px) {
+  .app-stack .tec-table tr.app-group-row { padding: 0; border: 0; background: none; }
+  .app-stack .tec-table tr.app-group-row th { display: block; padding: var(--space-2) 0 0; background: none; border: 0; }
+}

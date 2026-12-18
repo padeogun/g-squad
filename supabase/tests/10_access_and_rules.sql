@@ -9440,7 +9440,7 @@ select test.login('ops'); set role authenticated;
 select test.ok(test.err($q$update public.leader_notices set detail = detail || '{"outcome":"x"}' where kind = 'deputy_named'$q$) <> '',
                'M71: a reader still cannot change a notice beyond the seen tick');
 reset role; select test.login('');
--- Review 88 M03: the Deputy role taken away while the label stays brings the to-do back.
+-- Review 89 M03: the Deputy role taken away while the label stays brings the to-do back.
 select test.login('coord'); set role authenticated;
 select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('m71_login'), 'deputy_unit_lead'),
                   'M71: the Coordinator takes the Deputy role off m71_a''s login');
@@ -9448,7 +9448,7 @@ reset role; select test.login('');
 select test.ok((select count(*) = 1 from public.leader_notices where kind = 'deputy_named' and seen_at is null and detail ->> 'member_id' = test.id('m71_a')::text
                   and (detail ->> 'has_login')::boolean),
                'M03: ... while m71_a is still labelled Deputy, so the to-do is back (Add role)');
--- Review 88 M01, route (b): a login given the role first and linked to the member afterwards.
+-- Review 89 M01, route (b): a login given the role first and linked to the member afterwards.
 -- (Leaders give roles only to linked logins, so here the system does it, as for a login unlinked later.)
 update public.app_users set person_id = null where id = test.id('m71_login');
 insert into public.role_assignments (church_id, user_id, role, unit_id)

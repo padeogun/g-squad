@@ -28,7 +28,7 @@
 --          invitation from the notice does exactly that), or
 --        * when the member stops being that team's Deputy (label changed or place ended).
 --      If the Deputy role is later taken away while the member is still labelled Deputy, the
---      to-do comes back (review 88 M03).
+--      to-do comes back (Review 89 M03).
 --      The screens show it as a to-do with an Invite button until then. Changes made by the
 --      system (SQL editor, scheduled jobs) leave it open for the Operations Lead to tick.
 --      Deputies named before migration 70 reached the database get their notice now.
@@ -54,14 +54,14 @@ declare
   v_key text;
   v_other text;
 begin
-  -- The Leadership team's sync, on its own team only (review 88 M02); nothing to check on an
+  -- The Leadership team's sync, on its own team only (Review 89 M02); nothing to check on an
   -- ended place.
   if (app.in_leadership_sync() and app.is_leadership_unit(new.unit_id))
      or new.status = 'ended' or new.church_role_id is null then return new; end if;
   -- Only when this place newly carries the label: given now, moved to another team, or a
   -- place reopened. Edits to stage, notes and so on are not checked, so places that already
   -- broke the rule before this migration can still be edited.
-  -- Review 88 M04: a place handed to another person (system changes only) is checked too.
+  -- Review 89 M04: a place handed to another person (system changes only) is checked too.
   if tg_op = 'UPDATE' and new.church_role_id is not distinct from old.church_role_id
      and new.unit_id is not distinct from old.unit_id
      and new.person_id is not distinct from old.person_id
@@ -73,7 +73,7 @@ begin
   if v_key is distinct from 'deputy_team_lead' and v_key is distinct from 'welfare_pastoral' then return new; end if;
   v_other := case v_key when 'deputy_team_lead' then 'welfare_pastoral' else 'deputy_team_lead' end;
 
-  -- Review 88 (race): two leaders naming two different Deputies of the same team at the same
+  -- Review 89 (race): two leaders naming two different Deputies of the same team at the same
   -- moment would each see no other holder. One lock per church for these two labels makes
   -- the second wait for the first; it is rare, so the wider lock costs nothing in practice.
   perform pg_advisory_xact_lock(hashtext('gsquad.single_holder'), hashtext(new.church_id::text));
@@ -187,7 +187,7 @@ revoke all on function app.close_deputy_notices(uuid, uuid, uuid, text) from pub
 
 -- (a) A login is given the Deputy Team Lead role for a team: the invitation (invite-leader
 -- creates the login linked to the member, then gives the role) or Leaders > Add role.
--- Review 88 M03: and the other way round, when that role is taken away (ended or deleted)
+-- Review 89 M03: and the other way round, when that role is taken away (ended or deleted)
 -- while the member is still labelled their team's Deputy, the to-do comes back, so the
 -- Operations Lead is reminded to sort it out (as for any notice, their own change comes seen).
 create or replace function app.deputy_role_closes_notice() returns trigger
