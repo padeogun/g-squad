@@ -1,52 +1,52 @@
 // -------------------------------------------------------------------------------------
-// WhatsApp sending for Edge Functions (Paul, 4 Dec 2026): Twilio first, Meta Cloud API as the
-// fallback. Which one is used depends only on which secrets are set (Supabase > Edge
-// Functions > Secrets), so nothing in the browser chooses it.
+// WhatsApp sending for Edge Functions: Meta's WhatsApp Cloud API only.
 //
-//   Twilio (preferred):
-//     TWILIO_ACCOUNT_SID      Account SID (starts AC)
-//     TWILIO_AUTH_TOKEN       Auth token
-//     TWILIO_WHATSAPP_FROM    The WhatsApp sender, e.g. +441612345678 (or whatsapp:+44...)
-//     TWILIO_KYC_CONTENT_SID  Optional: approved WhatsApp template (Content SID, starts HX),
-//                             variables {{1}} name, {{2}} session, {{3}} date. Without it a
-//                             plain message is sent, which WhatsApp delivers only within 24
-//                             hours of the person last messaging the number.
-//   Meta Cloud API (fallback): WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, optional
-//     WHATSAPP_TEMPLATE_ID and WHATSAPP_TEMPLATE_LANG (as before).
+// Paul decided on 18 Dec 2026 to send through Meta directly, with no Twilio or other
+// provider, so there is one sending route to set up, review and secure. Sending is
+// switched on only by the secrets (Supabase > Edge Functions > Secrets), so nothing in the
+// browser chooses it:
 //
+//   WHATSAPP_TOKEN          Permanent system-user access token (never a temporary one)
+//   WHATSAPP_PHONE_ID       The Phone number ID from WhatsApp > API Setup (not the number)
+//   WHATSAPP_TEMPLATE_ID    Name of the approved template, e.g. kyc_invite. Its body has
+//                           three variables: {{1}} name, {{2}} session, {{3}} date.
+//                           Without it a plain message is sent, which WhatsApp delivers
+//                           only within 24 hours of the person last messaging the number.
+//   WHATSAPP_TEMPLATE_LANG  The template's language code, matched exactly (default en_GB)
+//
+// Set-up guide: the "WhatsApp set-up guide for KYC invitations" doc in the project.
 // The pure helpers (number format, request building) are unit-tested from src/lib.
-// No phone number or message text is ever logged.
+// No phone number, token or message text is ever logged.
 // -------------------------------------------------------------------------------------
 
+// Graph API version. Meta retires each version about two years after release (v19.0, used
+// before, expired on 21 May 2026), so raise this when Meta announces the next expiry.
+export const GRAPH_VERSION = 'v26.0';
+
 export interface WhatsAppConfig {
-  provider: 'twilio' | 'meta' | null;
-  twilioSid?: string;
-  twilioToken?: string;
-  twilioFrom?: string;
-  twilioContentSid?: string;
-  metaToken?: string;
-  metaPhoneId?: string;
-  metaTemplate?: string;
-  metaLang?: string;
+  configured: boolean;
+  token?: string;
+  phoneId?: string;
+  template?: string;
+  lang: string;
 }
 
-// Reads the secrets once. Twilio wins when its three required secrets are all set.
+// Reads the secrets once. Sending is configured only when both the token and phone ID are set.
+// Review 92 W03: Meta's phone number IDs are digits only. Anything else (for example "." or
+// "..", which encodeURIComponent leaves as they are) could move the request, with the token,
+// to another Graph API path, so such a value counts as not configured.
 export function whatsAppConfig(env: (k: string) => string | undefined): WhatsAppConfig {
   const v = (k: string) => (env(k) ?? '').trim();
-  const cfg: WhatsAppConfig = {
-    provider: null,
-    twilioSid: v('TWILIO_ACCOUNT_SID'),
-    twilioToken: v('TWILIO_AUTH_TOKEN'),
-    twilioFrom: v('TWILIO_WHATSAPP_FROM'),
-    twilioContentSid: v('TWILIO_KYC_CONTENT_SID'),
-    metaToken: v('WHATSAPP_TOKEN'),
-    metaPhoneId: v('WHATSAPP_PHONE_ID'),
-    metaTemplate: v('WHATSAPP_TEMPLATE_ID'),
-    metaLang: v('WHATSAPP_TEMPLATE_LANG') || 'en',
+  const token = v('WHATSAPP_TOKEN');
+  const phoneId = v('WHATSAPP_PHONE_ID');
+  return {
+    configured: Boolean(token && /^\d{1,30}$/.test(phoneId)),
+    token,
+    phoneId,
+    template: v('WHATSAPP_TEMPLATE_ID'),
+    // en_GB matches the guide's template; an exact match is required by Meta.
+    lang: v('WHATSAPP_TEMPLATE_LANG') || 'en_GB',
   };
-  if (cfg.twilioSid && cfg.twilioToken && cfg.twilioFrom) cfg.provider = 'twilio';
-  else if (cfg.metaToken && cfg.metaPhoneId) cfg.provider = 'meta';
-  return cfg;
 }
 
 // A phone number in international (E.164) form, or null if it cannot be made one.
@@ -78,6 +78,17 @@ export interface KycMessage {
   church?: string; // the church's own name (network platform: each church sends as itself)
 }
 
+// Template variables must not be empty (Meta refuses the message) and must not carry new
+// lines, tabs or runs of 4+ spaces (Meta refuses those too), so values are flattened and
+// capped. The cap also keeps a long session name from pushing the body past Meta's limit.
+// Review 92 W01/W02: every kind of white space and control character is flattened (not only
+// \r \n \t: also U+2028/2029, vertical tab, no-break spaces), and the cap counts whole
+// characters, so an emoji at the cut is never split into half a surrogate pair.
+export function templateValue(raw: string, fallback: string): string {
+  const flat = Array.from(raw.replace(/[\s\p{Cc}]+/gu, ' ').trim()).slice(0, 100).join('').trim();
+  return flat || fallback;
+}
+
 // The plain text used when no approved template is set.
 export function plainText(m: KycMessage): string {
   const when = m.date ? ` on ${m.date}` : '';
@@ -85,47 +96,31 @@ export function plainText(m: KycMessage): string {
   return `Hi ${m.name}, you're invited to ${m.session}${when}: Know Your Church at ${m.church || 'TEC Manchester'}. We look forward to seeing you!`;
 }
 
-// The Twilio Messages API request (form-encoded, Basic auth).
-export function twilioRequest(cfg: WhatsAppConfig, to: string, m: KycMessage): { url: string; init: RequestInit } {
-  // Review 56 S09: the prefix is matched in any case.
-  const from = /^whatsapp:/i.test(cfg.twilioFrom!) ? `whatsapp:${cfg.twilioFrom!.slice(9)}` : `whatsapp:${cfg.twilioFrom}`;
-  const form = new URLSearchParams({ From: from, To: `whatsapp:${to}` });
-  if (cfg.twilioContentSid) {
-    form.set('ContentSid', cfg.twilioContentSid);
-    form.set('ContentVariables', JSON.stringify({ '1': m.name, '2': m.session, '3': m.date || 'soon' }));
-  } else {
-    form.set('Body', plainText(m));
-  }
-  return {
-    url: `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(cfg.twilioSid!)}/Messages.json`,
-    init: {
-      method: 'POST',
-      headers: {
-        Authorization: 'Basic ' + btoa(`${cfg.twilioSid}:${cfg.twilioToken}`),
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: form.toString(),
-    },
-  };
-}
-
-// The Meta Cloud API request (unchanged behaviour from migration 46).
+// The Cloud API request. With a template, the body variables are {{1}} name, {{2}} session
+// and {{3}} date ("soon" when the session has no date yet), matching the email's content.
 export function metaRequest(cfg: WhatsAppConfig, to: string, m: KycMessage): { url: string; init: RequestInit } {
-  const message: Record<string, unknown> = cfg.metaTemplate
+  const message: Record<string, unknown> = cfg.template
     ? {
         type: 'template',
         template: {
-          name: cfg.metaTemplate,
-          language: { code: cfg.metaLang },
-          components: [{ type: 'body', parameters: [{ type: 'text', text: m.name }, { type: 'text', text: m.session }] }],
+          name: cfg.template,
+          language: { code: cfg.lang },
+          components: [{
+            type: 'body',
+            parameters: [
+              { type: 'text', text: templateValue(m.name, 'there') },
+              { type: 'text', text: templateValue(m.session, 'Know Your Church') },
+              { type: 'text', text: templateValue(m.date, 'soon') },
+            ],
+          }],
         },
       }
     : { type: 'text', text: { body: plainText(m) } };
   return {
-    url: `https://graph.facebook.com/v19.0/${encodeURIComponent(cfg.metaPhoneId!)}/messages`,
+    url: `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(cfg.phoneId!)}/messages`,
     init: {
       method: 'POST',
-      headers: { Authorization: `Bearer ${cfg.metaToken}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', to: to.replace(/\D/g, ''), ...message }),
     },
   };
@@ -133,10 +128,10 @@ export function metaRequest(cfg: WhatsAppConfig, to: string, m: KycMessage): { u
 
 // Sends one message. Returns null when accepted, otherwise a short reason for the screen.
 export async function sendWhatsApp(cfg: WhatsAppConfig, phone: string | null, m: KycMessage): Promise<string | null> {
-  if (!cfg.provider) return 'WhatsApp service is not configured on this server';
+  if (!cfg.configured) return 'WhatsApp service is not configured on this server';
   const to = toE164(phone);
   if (!to) return 'The phone number needs a country code (for example +44 7...)';
-  const { url, init } = cfg.provider === 'twilio' ? twilioRequest(cfg, to, m) : metaRequest(cfg, to, m);
+  const { url, init } = metaRequest(cfg, to, m);
   let res: Response;
   try {
     res = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) });
@@ -145,7 +140,7 @@ export async function sendWhatsApp(cfg: WhatsAppConfig, phone: string | null, m:
   }
   if (res.status === 429) return 'The WhatsApp service rate limit was reached; try again later';
   if (!res.ok) {
-    console.error(`kyc whatsapp send failed (${cfg.provider})`, res.status); // no number or text in logs
+    console.error('kyc whatsapp send failed', res.status); // no number, token or text in logs
     return `WhatsApp service error (${res.status})`;
   }
   return null;

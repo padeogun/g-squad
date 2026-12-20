@@ -9,8 +9,9 @@
 // After the KYC session, attendees are recorded as TECi Stage 1 via the existing
 // Add a TECi graduate form on the /teci page.
 //
-// WhatsApp sending uses the Meta WhatsApp Cloud API: WHATSAPP_TOKEN and WHATSAPP_PHONE_ID
-// (optionally WHATSAPP_TEMPLATE_ID / WHATSAPP_TEMPLATE_LANG) as Edge Function secrets.
+// WhatsApp sending uses only the Meta WhatsApp Cloud API (no Twilio, 18 Dec 2026):
+// WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, WHATSAPP_TEMPLATE_ID and WHATSAPP_TEMPLATE_LANG as Edge
+// Function secrets; the template's three variables are name, session and date.
 // -------------------------------------------------------------------------------------
 import { useDeferredValue, useState, type FormEvent, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -279,7 +280,9 @@ export function KycInvite() {
       <Notice tone="info" title="WhatsApp prerequisites">
         WhatsApp sending needs the Meta WhatsApp Cloud API set up in the Edge Function
         secrets (<code>WHATSAPP_TOKEN</code>, <code>WHATSAPP_PHONE_ID</code>, and an approved
-        template in <code>WHATSAPP_TEMPLATE_ID</code>). Email uses the existing Resend setup.
+        template in <code>WHATSAPP_TEMPLATE_ID</code> and <code>WHATSAPP_TEMPLATE_LANG</code>).
+        The template fills three details: name, session and date. Email uses the existing
+        Resend setup.
       </Notice>
 
       {dupCheckFailed && (

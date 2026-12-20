@@ -455,7 +455,7 @@ verify_jwt = false
 enabled = true
 verify_jwt = false
 
-# G-Squad (3 Dec 2026): KYC invitations by email and WhatsApp (Twilio or Meta). Listed so the
+# G-Squad (3 Dec 2026): KYC invitations by email and WhatsApp (Meta Cloud API). Listed so the
 # GitHub integration deploys it on merge (4 Dec 2026: it was missing, so merges did not).
 [functions.send-kyc-invite]
 enabled = true
