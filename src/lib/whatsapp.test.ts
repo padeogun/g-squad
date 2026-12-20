@@ -11,6 +11,11 @@ describe('whatsAppConfig', () => {
     expect(whatsAppConfig(env({ WHATSAPP_TOKEN: 'm' })).configured).toBe(false);
     expect(whatsAppConfig(env({ WHATSAPP_TOKEN: ' ', WHATSAPP_PHONE_ID: '1' })).configured).toBe(false);
   });
+  it('refuses a phone ID that is not digits (review 92 W03)', () => {
+    for (const id of ['..', '.', '1/../x', '123?a=b', '+447700900123']) {
+      expect(whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: id })).configured).toBe(false);
+    }
+  });
   it('ignores Twilio secrets, which are no longer used', () => {
     expect(whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: '+441610000000' })).configured).toBe(false);
   });
@@ -77,6 +82,15 @@ describe('templateValue', () => {
   it('caps long values and falls back when empty', () => {
     expect(templateValue('x'.repeat(300), 'f')).toHaveLength(100);
     expect(templateValue('  \t ', 'f')).toBe('f');
+  });
+  it('flattens every kind of line break and white space (review 92 W02)', () => {
+    expect(templateValue('a\u2028b\u2029c\vd\fe\u00a0\u00a0\u00a0\u00a0f\u0000g', 'x')).toBe('a b c d e f g');
+  });
+  it('never cuts an emoji in half (review 92 W01)', () => {
+    const v = templateValue('x'.repeat(99) + '😀😀', 'f');
+    expect(Array.from(v)).toHaveLength(100);
+    expect(v.endsWith('😀')).toBe(true);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(v)).toBe(false);
   });
 });
 

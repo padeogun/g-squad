@@ -2861,3 +2861,22 @@ No finding widens access. All of them are accessibility or display issues, and t
 | F03 | Info | `row-gap: 6px` is a raw value. | It copies the TEC bundle's own `.tec-stat` gap (`bundle.css`); the comment says so. No new token needed. | Accepted | `app.css` |
 
 `npm run check` and `npm run db:test` pass.
+
+## Security review 92 — KYC WhatsApp through Meta only (no migration, 20 Dec 2026)
+
+**Date:** 20 Dec 2026. **Scope:** commit `f618b9b` ("KYC WhatsApp: Meta Cloud API only, Graph v26.0, date as third template variable"): `supabase/functions/_shared/whatsapp.ts` (Twilio route removed, `GRAPH_VERSION` v26.0, `templateValue`, date as `{{3}}`, `configured` flag, default language `en_GB`), `supabase/functions/send-kyc-invite/index.ts` (how the helper is used), `src/lib/whatsapp.test.ts`, the WhatsApp notice in `src/pages/teci/KycInvite.tsx` and the `supabase/config.toml` comment. No database change. Independent review by a separate reviewer agent (independent AI review agent); findings fixed in the working tree before the pull request.
+
+**Checked and sound:** the token and phone ID come only from Edge Function secrets, are never logged and never returned; the browser notice names the secrets but shows no values, and no key is added to `src/` or any `VITE_*` variable. Error strings for the screen carry only the HTTP status, never Meta's response body. The log line has only the status (no number, name, token or text). The request body is built with `JSON.stringify` and the message object's keys are fixed (`type`, `template`/`text`), so neither a template value nor a secret can add or replace fields such as `to`; the recipient is `toE164` output with non-digits removed. Who may send, the channels, test mode and the daily limit are still decided by RLS and `kyc_claim_send`, not by the screen. Leftover `TWILIO_*` secrets are ignored (tested): with only Twilio secrets set, WhatsApp reports "not configured" rather than sending some other way. No dead references to `twilioRequest` or the old `provider`/`meta*` fields remain in code. `invitee_name` is `not null`, so `templateValue` always gets a string. Business rule R20 and the faith/pastoral rules are not touched.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| W01 | Low | `templateValue` cut at 100 UTF-16 units, so an emoji at the cut became a lone surrogate, which Meta can refuse or show as a broken character. | The cap counts whole characters (`Array.from`). Test W01. | Fixed | `whatsapp.ts` `templateValue` |
+| W02 | Low | Only `\r`, `\n` and `\t` were flattened; U+2028/U+2029, vertical tab, form feed, other control characters and runs of no-break spaces still reached Meta, which refuses new lines and 4+ spaces in a template value. | All white space and control characters (`[\s\p{Cc}]+`) become one space. Test W02. | Fixed | `whatsapp.ts` `templateValue` |
+| W03 | Low | `WHATSAPP_PHONE_ID` was only `encodeURIComponent`-ed; that leaves `.` and `..` as they are, so a mistyped secret could send the request, with the bearer token, to another Graph API path. Only someone who can set secrets could do this. | Sending counts as configured only when the phone ID is digits only. Test W03. | Fixed | `whatsapp.ts` `whatsAppConfig` |
+| W04 | Info | A leftover comment in send-kyc-invite still said "Twilio first, Meta Cloud API as the fallback". | Comment now says Meta only. | Fixed | `send-kyc-invite/index.ts` |
+| W05 | Info | Old `TWILIO_*` secrets may still be stored in Supabase. They are no longer read, but are live credentials kept for no purpose. | Delete them under Supabase > Edge Functions > Secrets and revoke or rotate the Twilio auth token. | Open (action for the host) | Supabase secrets |
+| W06 | Info | The default template language changed from `en` to `en_GB`; a deployment with an `en` template and no `WHATSAPP_TEMPLATE_LANG` would get Meta errors (fails closed, nothing sent wrongly). | Set `WHATSAPP_TEMPLATE_LANG` to match the approved template, as the set-up guide says. | Accepted | `whatsapp.ts` |
+
+No findings above Low. `npm run check` (476 tests) passes after the fixes.

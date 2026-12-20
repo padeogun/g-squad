@@ -28,7 +28,7 @@ const ANON_KEY    = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const RESEND_KEY  = Deno.env.get('RESEND_API_KEY') ?? '';
 const FROM        = validFrom(Deno.env.get('KYC_FROM') ?? Deno.env.get('NEWSLETTER_FROM'));
-// Twilio first, Meta Cloud API as the fallback (Paul, 4 Dec 2026).
+// Meta Cloud API only (decision of 18 Dec 2026); see ../_shared/whatsapp.ts.
 const WHATSAPP    = whatsAppConfig((k) => Deno.env.get(k));
 const ALLOWED     = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUPABASE_URL));
 

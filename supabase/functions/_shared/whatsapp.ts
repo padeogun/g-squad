@@ -32,12 +32,15 @@ export interface WhatsAppConfig {
 }
 
 // Reads the secrets once. Sending is configured only when both the token and phone ID are set.
+// Review 92 W03: Meta's phone number IDs are digits only. Anything else (for example "." or
+// "..", which encodeURIComponent leaves as they are) could move the request, with the token,
+// to another Graph API path, so such a value counts as not configured.
 export function whatsAppConfig(env: (k: string) => string | undefined): WhatsAppConfig {
   const v = (k: string) => (env(k) ?? '').trim();
   const token = v('WHATSAPP_TOKEN');
   const phoneId = v('WHATSAPP_PHONE_ID');
   return {
-    configured: Boolean(token && phoneId),
+    configured: Boolean(token && /^\d{1,30}$/.test(phoneId)),
     token,
     phoneId,
     template: v('WHATSAPP_TEMPLATE_ID'),
@@ -78,8 +81,11 @@ export interface KycMessage {
 // Template variables must not be empty (Meta refuses the message) and must not carry new
 // lines, tabs or runs of 4+ spaces (Meta refuses those too), so values are flattened and
 // capped. The cap also keeps a long session name from pushing the body past Meta's limit.
+// Review 92 W01/W02: every kind of white space and control character is flattened (not only
+// \r \n \t: also U+2028/2029, vertical tab, no-break spaces), and the cap counts whole
+// characters, so an emoji at the cut is never split into half a surrogate pair.
 export function templateValue(raw: string, fallback: string): string {
-  const flat = raw.replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 100);
+  const flat = Array.from(raw.replace(/[\s\p{Cc}]+/gu, ' ').trim()).slice(0, 100).join('').trim();
   return flat || fallback;
 }
 
