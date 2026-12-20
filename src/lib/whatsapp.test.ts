@@ -1,18 +1,22 @@
-// Tests for WhatsApp sending (supabase/functions/_shared/whatsapp.ts): provider choice,
-// number format and the Twilio / Meta requests. No network is used.
+// Tests for WhatsApp sending (supabase/functions/_shared/whatsapp.ts): configuration, number
+// format and the Meta Cloud API request (Meta only since 18 Dec 2026). No network is used.
 import { describe, expect, it } from 'vitest';
-import { metaRequest, plainText, toE164, twilioRequest, whatsAppConfig } from '../../supabase/functions/_shared/whatsapp';
+import { GRAPH_VERSION, metaRequest, plainText, templateValue, toE164, whatsAppConfig } from '../../supabase/functions/_shared/whatsapp';
 
 const env = (vals: Record<string, string>) => (k: string) => vals[k];
 
 describe('whatsAppConfig', () => {
-  it('prefers Twilio when its secrets are set', () => {
-    const c = whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: '+441610000000', WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '1' }));
-    expect(c.provider).toBe('twilio');
+  it('is configured only with both the Meta token and phone ID', () => {
+    expect(whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '1' })).configured).toBe(true);
+    expect(whatsAppConfig(env({ WHATSAPP_TOKEN: 'm' })).configured).toBe(false);
+    expect(whatsAppConfig(env({ WHATSAPP_TOKEN: ' ', WHATSAPP_PHONE_ID: '1' })).configured).toBe(false);
   });
-  it('falls back to Meta, then to none', () => {
-    expect(whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '1' })).provider).toBe('meta');
-    expect(whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1' })).provider).toBeNull();
+  it('ignores Twilio secrets, which are no longer used', () => {
+    expect(whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: '+441610000000' })).configured).toBe(false);
+  });
+  it('defaults the template language to en_GB', () => {
+    expect(whatsAppConfig(env({})).lang).toBe('en_GB');
+    expect(whatsAppConfig(env({ WHATSAPP_TEMPLATE_LANG: 'en' })).lang).toBe('en');
   });
 });
 
@@ -36,28 +40,43 @@ describe('toE164', () => {
 
 describe('requests', () => {
   const m = { name: 'Ada', session: 'KYC December', date: 'Saturday 12 December 2026' };
-  it('builds a Twilio template message', () => {
-    const c = whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: '+441610000000', TWILIO_KYC_CONTENT_SID: 'HX9' }));
-    const { url, init } = twilioRequest(c, '+447700900123', m);
-    expect(url).toBe('https://api.twilio.com/2010-04-01/Accounts/AC1/Messages.json');
-    const body = new URLSearchParams(String(init.body));
-    expect(body.get('From')).toBe('whatsapp:+441610000000');
-    expect(body.get('To')).toBe('whatsapp:+447700900123');
-    expect(body.get('ContentSid')).toBe('HX9');
-    expect(JSON.parse(body.get('ContentVariables')!)).toEqual({ '1': 'Ada', '2': 'KYC December', '3': 'Saturday 12 December 2026' });
-    expect(body.get('Body')).toBeNull();
+  it('uses a current Graph API version, not the retired v19.0', () => {
+    expect(GRAPH_VERSION).not.toBe('v19.0');
+    expect(Number(GRAPH_VERSION.slice(1))).toBeGreaterThanOrEqual(25);
   });
-  it('sends plain text through Twilio without a template', () => {
-    const c = whatsAppConfig(env({ TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_WHATSAPP_FROM: 'WhatsApp:+441610000000' }));
-    const body = new URLSearchParams(String(twilioRequest(c, '+447700900123', m).init.body));
-    expect(body.get('From')).toBe('whatsapp:+441610000000');
-    expect(body.get('Body')).toBe(plainText(m));
-  });
-  it('keeps the Meta request as before', () => {
-    const c = whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '123' }));
+  it('sends the template with name, session and date', () => {
+    const c = whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '123', WHATSAPP_TEMPLATE_ID: 'kyc_invite' }));
     const { url, init } = metaRequest(c, '+447700900123', m);
-    expect(url).toBe('https://graph.facebook.com/v19.0/123/messages');
-    expect(JSON.parse(String(init.body)).to).toBe('447700900123');
+    expect(url).toBe(`https://graph.facebook.com/${GRAPH_VERSION}/123/messages`);
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer m');
+    const body = JSON.parse(String(init.body));
+    expect(body.to).toBe('447700900123');
+    expect(body.template.name).toBe('kyc_invite');
+    expect(body.template.language.code).toBe('en_GB');
+    expect(body.template.components[0].parameters.map((p: { text: string }) => p.text))
+      .toEqual(['Ada', 'KYC December', 'Saturday 12 December 2026']);
+  });
+  it('fills an empty date with "soon" and flattens values Meta would refuse', () => {
+    const c = whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '123', WHATSAPP_TEMPLATE_ID: 'kyc_invite' }));
+    const body = JSON.parse(String(metaRequest(c, '+447700900123', { name: 'Ada\nB', session: 'KYC    Jan', date: '' }).init.body));
+    expect(body.template.components[0].parameters.map((p: { text: string }) => p.text)).toEqual(['Ada B', 'KYC Jan', 'soon']);
+  });
+  it('sends plain text without a template', () => {
+    const c = whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '123' }));
+    const body = JSON.parse(String(metaRequest(c, '+447700900123', m).init.body));
+    expect(body.type).toBe('text');
+    expect(body.text.body).toBe(plainText(m));
+  });
+  it('keeps the phone ID inside the path', () => {
+    const c = whatsAppConfig(env({ WHATSAPP_TOKEN: 'm', WHATSAPP_PHONE_ID: '1/../x?y' }));
+    expect(metaRequest(c, '+447700900123', m).url).toBe(`https://graph.facebook.com/${GRAPH_VERSION}/1%2F..%2Fx%3Fy/messages`);
+  });
+});
+
+describe('templateValue', () => {
+  it('caps long values and falls back when empty', () => {
+    expect(templateValue('x'.repeat(300), 'f')).toHaveLength(100);
+    expect(templateValue('  \t ', 'f')).toBe('f');
   });
 });
 

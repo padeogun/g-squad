@@ -13,10 +13,9 @@
 //   RESEND_API_KEY       Resend API key (email channel)
 //   KYC_FROM             "Name <addr@domain>" — sender for KYC invite emails; falls back
 //                        to NEWSLETTER_FROM if absent
-//   WhatsApp: Twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM, optional
-//                     TWILIO_KYC_CONTENT_SID) or, if Twilio is not set, Meta Cloud API
-//                     (WHATSAPP_TOKEN, WHATSAPP_PHONE_ID, optional WHATSAPP_TEMPLATE_ID /
-//                     WHATSAPP_TEMPLATE_LANG). See ../_shared/whatsapp.ts.
+//   WhatsApp: Meta Cloud API only (decision of 18 Dec 2026, no Twilio): WHATSAPP_TOKEN,
+//             WHATSAPP_PHONE_ID, WHATSAPP_TEMPLATE_ID (approved template with {{1}} name,
+//             {{2}} session, {{3}} date), WHATSAPP_TEMPLATE_LANG. See ../_shared/whatsapp.ts.
 //   ALLOWED_ORIGINS      Optional; comma-separated allowed browser origins
 // -------------------------------------------------------------------------------------
 import { createClient } from 'npm:@supabase/supabase-js@2.120.0';
