@@ -2880,3 +2880,13 @@ No finding widens access. All of them are accessibility or display issues, and t
 | W06 | Info | The default template language changed from `en` to `en_GB`; a deployment with an `en` template and no `WHATSAPP_TEMPLATE_LANG` would get Meta errors (fails closed, nothing sent wrongly). | Set `WHATSAPP_TEMPLATE_LANG` to match the approved template, as the set-up guide says. | Accepted | `whatsapp.ts` |
 
 No findings above Low. `npm run check` (476 tests) passes after the fixes.
+
+## Security review 93 — KYC invite page: set-up notice removed (UI only, 21 Dec 2026)
+
+**Date:** 21 Dec 2026. **Scope:** uncommitted change to `src/pages/teci/KycInvite.tsx`: the "WhatsApp prerequisites" info notice is removed and replaced by a JSX comment. No database, Edge Function or dependency change. Independent review by a separate reviewer agent (independent AI review agent).
+
+**Checked and sound:** only static text is removed; no query, mutation, state, prop or condition changes. The test-mode notice, the live switch logic and the duplicate-check notice are unchanged. `Notice` is still used elsewhere on the page, so no import is left unused. Who may send, the channels, test mode and the daily limit are still decided by RLS and `kyc_claim_send`, not by the screen, so access and data behaviour are unchanged. The removed notice named Edge Function secrets (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_TEMPLATE_ID`, `WHATSAPP_TEMPLATE_LANG`) but never their values; removing those names from a page shown to non-admins slightly reduces information exposure. The set-up details stay in the file header and the project's set-up guide.
+
+**Findings:** No findings.
+
+`npm run lint` passes.

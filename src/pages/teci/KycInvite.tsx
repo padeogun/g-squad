@@ -277,13 +277,8 @@ export function KycInvite() {
         </Notice>
       )}
 
-      <Notice tone="info" title="WhatsApp prerequisites">
-        WhatsApp sending needs the Meta WhatsApp Cloud API set up in the Edge Function
-        secrets (<code>WHATSAPP_TOKEN</code>, <code>WHATSAPP_PHONE_ID</code>, and an approved
-        template in <code>WHATSAPP_TEMPLATE_ID</code> and <code>WHATSAPP_TEMPLATE_LANG</code>).
-        The template fills three details: name, session and date. Email uses the existing
-        Resend setup.
-      </Notice>
+      {/* Paul, 21 Dec 2026: no set-up (secrets) notice on this page; users don't need it.
+          The WhatsApp set-up is in the file header above and the project's set-up guide. */}
 
       {dupCheckFailed && (
         <Notice tone="warn" title="Duplicate check did not run">
