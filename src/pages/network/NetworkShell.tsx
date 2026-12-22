@@ -7,7 +7,7 @@
 //      first time;
 //   3. the pages, with menu items shown by network role (a courtesy: the database decides).
 // A church leader who also holds a network role reaches this from "Network" in the church
-// sidebar, and can go back with "Church app".
+// sidebar, and can go back with "Switch to Church" (migration 77: the one-sign-in switch).
 // Migration 75: a network Super-Admin viewing as a network leader sees these screens too,
 // read-only, with a banner and "End view" in place of "Sign out" (the database enforces it).
 // -------------------------------------------------------------------------------------
@@ -64,13 +64,13 @@ export function NetworkShell() {
         <div className="auth-card">
           <Card title="No network access">
             <Notice tone="warn" title="This sign-in has no network role">
-              {session?.user.email} is not set up as a network leader. The Network Admin invites portfolio leaders; the
-              Network Admin and Network Pastor are appointed by TEC Manchester.
+              {session?.user.email} is not set up as a network leader. The Network Admin invites portfolio leaders and
+              marks a Resident Pastor as Network Pastor; the Network Admin is appointed by TEC Manchester.
             </Notice>
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
               {st.has_church_account && !supportView && (
                 <Button variant="secondary" onClick={() => navigate('/')}>
-                  Church app
+                  Switch to Church
                 </Button>
               )}
               <Button variant="secondary" onClick={leave}>
@@ -141,7 +141,7 @@ export function NetworkShell() {
       </span>
       {st.has_church_account && !supportView && (
         <a className="app-nav-signout" href="/">
-          Church app
+          Switch to Church
         </a>
       )}
       {!supportView && supportAdmin.data && (

@@ -2895,6 +2895,9 @@ isOneToOne: false
 "anonymise_person":
 { Args: { "p_person": string }; Returns: undefined
                            },
+"appoint_network_pastor":
+{ Args: { "p_user": string }; Returns: string
+                           },
 "baptism_counts":
 { Args: { "p_month": string }; Returns: {
               "holy_spirit_baptisms": number,"water_baptisms": number
@@ -3127,7 +3130,7 @@ isOneToOne: false
                            },
 "my_network_status":
 { Args: Record<PropertyKey, never>; Returns: {
-              "display_name": string,"has_church_account": boolean,"has_two_step": boolean,"is_network_user": boolean,"network_name": string,"roles": (Database["public"]['Enums']["network_role"])[]
+              "can_decide_for_churches": boolean,"display_name": string,"has_church_account": boolean,"has_two_step": boolean,"is_network_user": boolean,"network_name": string,"roles": (Database["public"]['Enums']["network_role"])[]
             }[]
                            },
 "my_support_admin":

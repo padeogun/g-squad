@@ -24,6 +24,9 @@ export interface NetworkStatus {
   roles: NetworkRole[];
   has_two_step: boolean;
   has_church_account: boolean;
+  // Migration 77: may this sign-in decide for a church with no Resident Pastor? (A network-only
+  // sign-in, or one whose only church role is Resident Pastor.) The database still decides.
+  can_decide_for_churches: boolean;
 }
 
 // Asked by any sign-in; answers only about the caller (works before the two-step code).
@@ -43,6 +46,7 @@ export const useNetworkStatus = (enabled = true) =>
         roles: (row?.roles ?? []) as NetworkRole[],
         has_two_step: !!row?.has_two_step,
         has_church_account: !!row?.has_church_account,
+        can_decide_for_churches: !!row?.can_decide_for_churches,
       };
     },
   });
@@ -262,6 +266,16 @@ export const useInvitePortfolioLeader = () =>
     }),
   );
 
+// Migration 77 (Paul chose "Network Admin sets it"): the Network Admin marks a church's Resident
+// Pastor as the network's Network Pastor. The database checks the role, the network and that
+// there is no Network Pastor already, and logs it in both the network and church logs.
+export const useAppointNetworkPastor = () =>
+  useNetworkMutation(async (userId: string) => {
+    const { error } = await supabase.rpc('appoint_network_pastor', { p_user: userId });
+    if (error) throw error;
+  });
+
+// Ends a portfolio role or (migration 77) the Network Pastor role; never a Network Admin's.
 export const useEndNetworkRole = () =>
   useNetworkMutation(async (assignmentId: string) => {
     const { error } = await supabase.rpc('end_network_role', { p_assignment: assignmentId });
@@ -309,6 +323,7 @@ export const LOG_ACTION_LABELS: Record<string, string> = {
   network_settings: 'Network definitions changed',
   figures_pack_received: 'Figures pack received',
   grant_network_role: 'Network role given',
+  appoint_network_pastor: 'Resident Pastor made Network Pastor',
   end_network_role: 'Network role ended',
   add_network_user: 'Network sign-in added',
   invite_network_user: 'Network leader invited',

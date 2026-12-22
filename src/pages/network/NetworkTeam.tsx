@@ -1,7 +1,7 @@
 // -------------------------------------------------------------------------------------
 // Network team (migrations 65 and 67): who holds a network role. The host appoints the
-// Network Admin and Network Pastor by hand; a Network Admin can only invite portfolio
-// leaders and end portfolio roles here (the database and the Edge Function both check).
+// Network Admin by hand; a Network Admin invites portfolio leaders and ends portfolio roles
+// and (migration 77) the Network Pastor role here (the database and the Edge Function check).
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { TEC } from '../../design-system';
@@ -76,9 +76,10 @@ export function NetworkTeam() {
 
   async function onEnd(id: string, who: string, portfolio: string | null) {
     setError(null);
+    const what = portfolio ?? 'Network Pastor';
     const ok = await confirm({
-      title: 'End portfolio role',
-      message: `End ${who}'s ${portfolio ?? 'portfolio'} role? They lose network access unless they hold another role.`,
+      title: `End ${portfolio ? 'portfolio' : 'Network Pastor'} role`,
+      message: `End ${who}'s ${what} role? They lose network access unless they hold another role. Any church role stays.`,
       confirmLabel: 'End role',
     });
     if (!ok) return;
@@ -92,7 +93,8 @@ export function NetworkTeam() {
   return (
     <>
       <PageHeader eyebrow={st.network_name ?? 'Network'} title="Network team">
-        Everyone with a network sign-in. The Network Admin and Network Pastor are appointed by TEC Manchester as host.
+        Everyone with a network sign-in. The Network Admin is appointed by TEC Manchester as host; the Network Admin marks a
+        Resident Pastor as Network Pastor on the Churches page.
       </PageHeader>
       {isAdmin && <InvitePortfolio />}
       {team.isPending && <LoadingState />}
@@ -114,8 +116,9 @@ export function NetworkTeam() {
                 {m.roles.map((r) => (
                   <span key={r.id} style={{ display: 'inline-flex', gap: 'var(--space-1)', alignItems: 'center' }}>
                     <Chip tone="neutral">{r.portfolio ? `${NETWORK_ROLE_LABELS[r.role]}: ${r.portfolio}` : NETWORK_ROLE_LABELS[r.role]}</Chip>
-                    {/* Only portfolio roles can be ended here; the host handles the others. */}
-                    {isAdmin && r.role === 'network_portfolio' && (
+                    {/* Portfolio roles, and (migration 77) the Network Pastor role, can be ended here;
+                        a Network Admin's role stays with the host. */}
+                    {isAdmin && (r.role === 'network_portfolio' || r.role === 'network_pastor') && (
                       <Button size="sm" variant="quiet" onClick={() => void onEnd(r.id, m.display_name, r.portfolio)}>
                         End
                       </Button>

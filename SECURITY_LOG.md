@@ -2947,3 +2947,23 @@ No findings above Low. `npm run check` (476 tests) passes after the fixes.
 | T06 | Info | Its own support views appear in the network log it can read (not change); the Network Pastor reads them too. | Accepted; the log labels them. | Accepted | — |
 
 `npm run check` and `npm run db:test` (2360 of 2360 checks) pass after the fixes.
+
+## Security review 97 — One pastor as Resident Pastor and Network Pastor (migration 77, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222220000_resident_and_network_pastor.sql`, its checks, `NetworkChurches.tsx`, `NetworkTeam.tsx`, `NetworkDecisions.tsx`, `NetworkShell.tsx`, `AppShell.tsx`, `src/data/network.ts`.
+
+**Checked and sound:** `appoint_network_pastor` is not on the support-view allow list (denied by default, and a view is read-only); other-network churches are refused by the church's network; the church `audit_log` insert is correct; error messages give nothing a Network Admin can't see in `network_church_leaders`; while deciding for another church `has_role('resident_pastor')` is true either way; `network_decide` keeps time off on the Resident Pastor's route; the pastor owns no rows in the other church, so can't approve their own work there; checks tied to `app_users.church_id` only refuse more. Screens decide nothing; publishable key only.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| U01 | Medium | One Network Pastor per network was check-then-insert: two calls at once could both pass. | The function locks the network's row before the check (a lock, not a unique index, so the host can still set roles by hand). | Fixed | `appoint_network_pastor` |
+| U02 | Medium | The "second network leader approves the first Resident Pastor" rule (migration 67, review 79) relied on a host-appointed Network Pastor. A Network Admin can now end the Network Pastor and appoint a Resident Pastor of their choice, who could approve that admin's own request. Needs two people colluding; `decide_first_pastor` logs `approver_appointed_by_requester`. | Options put to Paul: keep it (logged and flagged), or refuse an approval by a Network Pastor the requester appointed. | Open: Paul's decision | `decide_first_pastor` |
+| U03 | Low | Roles the pastor holds while covering a leader's time off (`app.acting_assignments()`) would count in the other church. | A pastor covering time off is not "Resident Pastor only" until the cover ends. Checks added. | Fixed | `app.is_resident_pastor_only` |
+| U04 | Low | The target could already be a Network Admin (both senior roles on one account), or have a switched-off network sign-in with roles still on, which `add_network_user` would bring back. | Both refused. Checks added. | Fixed | `appoint_network_pastor` |
+| U05 | Low | `end_network_role` now ends the Network Pastor role. | Paul's choice ("Network Admin sets it"). A Network Admin's role still can't be ended in the app, nor one's own. | Accepted | `end_network_role` |
+| U06 | Info | `can_decide_for_churches` in a network support view hints whether the person viewed has other church roles; the Super-Admin already sees roles in its targets. | Accepted. | Accepted | `my_network_status` |
+| U07 | Info | The U01 race can't be tested in one session. | Accepted. | Accepted | tests |
+
+Score 84/100 (about 92 once U02 is settled). `npm run check` (497 tests) and `npm run db:test` (2380 of 2380 checks) pass after the fixes.
