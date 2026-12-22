@@ -1,10 +1,9 @@
 // -------------------------------------------------------------------------------------
-// Church Dashboard: the leadership group's view of G-Squad as a whole. Totals only: no
-// names or personal details beyond each leader's own scope (spec). Figures come from
-// public.church_dashboard() (counts), the capacity calendar (shortfalls) and the outstanding
-// project inputs list. Leaders without a dashboard role see the welcome page instead.
-// Layout (bounded cards, Paul 4 Dec 2026): one 12-column grid; six stat tiles of two columns
-// each; cards side by side share one height; lists show four rows and say how many there are.
+// Church Dashboard (Bento Command layout): asymmetric hero bento pairing the obsidian-
+// emerald Sunday & volunteer readiness pillar with live risk signals and the Attention
+// Inbox right above the fold, followed by tabbed Operations / Health & focus bento grids.
+// Totals only: no names or personal details beyond each leader's own scope (spec).
+// Figures come from public.church_dashboard(), capacity_calendar (R04), and v_project_inputs.
 // -------------------------------------------------------------------------------------
 import { useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
@@ -14,7 +13,6 @@ import { friendlyError } from '../../data/errors';
 import { CAPACITY_ROLES, DASHBOARD_ROLES, useChurchDashboard } from '../../data/dashboards';
 import { longDate, shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
-// Bounded cards (Paul, 4 Dec 2026): the six "needs attention" cards became one inbox.
 import { AttentionInbox } from './AttentionInbox';
 import { BoundedFoot, CARD_ROWS } from '../../components/BoundedList';
 import { GridStatus } from '../sunday/GridStatus';
@@ -28,7 +26,7 @@ import { supabase } from '../../lib/supabase';
 import { LoadingState } from '../../components/LoadingState';
 import { Tabs, type TabItem } from '../../components/Tabs';
 
-const { SectionHeading, Card, Notice, StatTile, Chip, Button } = TEC;
+const { Card, Notice, StatTile, Chip, Button } = TEC;
 
 type DashboardView = 'operations' | 'health' | 'all';
 const DASHBOARD_TABS: readonly TabItem<DashboardView>[] = [
@@ -64,6 +62,33 @@ function EventRhythm({ counts }: { counts: readonly number[] }) {
   );
 }
 
+// Circular SVG readiness ring showing the percentage of active volunteers.
+function ReadinessRing({ pct, label }: { pct: number; label: string }) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const r = 36;
+  const circ = 2 * Math.PI * r;
+  const offset = circ - (clamped / 100) * circ;
+  return (
+    <div className="bento-ring" role="img" aria-label={`${clamped}% ${label}`}>
+      <svg viewBox="0 0 88 88" width={88} height={88} aria-hidden="true">
+        <circle className="bento-ring-track" cx="44" cy="44" r={r} />
+        <circle
+          className="bento-ring-fill"
+          cx="44"
+          cy="44"
+          r={r}
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+        />
+      </svg>
+      <div className="bento-ring-center">
+        <strong className="bento-ring-pct">{clamped}%</strong>
+        <span className="bento-ring-lbl">{label}</span>
+      </div>
+    </div>
+  );
+}
+
 export function ChurchDashboard() {
   const me = useMe();
   const allowed = hasRole(me.data, ...DASHBOARD_ROLES);
@@ -74,6 +99,7 @@ export function ChurchDashboard() {
   const [year] = useState(() => new Date().getFullYear());
   const [allUnits, setAllUnits] = useState(false);
   const [view, setView] = useState<DashboardView>('operations');
+
   // DOW distribution of project/event start dates (counts only; RLS on `projects` applies).
   const projectsByDow = useQuery({
     queryKey: ['projects_by_dow'],
@@ -85,7 +111,6 @@ export function ChurchDashboard() {
         .select('starts_at')
         .not('starts_at', 'is', null);
       if (error) throw error;
-      // Convert JS getDay (Sun=0…Sat=6) to ISO week order (Mon=0…Sun=6).
       const counts = Array<number>(7).fill(0);
       for (const p of data ?? []) {
         if (!p.starts_at) continue;
@@ -106,30 +131,104 @@ export function ChurchDashboard() {
   const unitRows = [...d.units_table].sort((a, b) => b.open_8_weeks - a.open_8_weeks || a.name.localeCompare(b.name));
   const unitsShown = allUnits ? unitRows : unitRows.slice(0, CARD_ROWS);
   const showRhythm = !!projectsByDow.data && projectsByDow.data.some((n) => n > 0);
+  const activePct = d.volunteers > 0 ? Math.round((d.engagement.active / d.volunteers) * 100) : 0;
 
   return (
     <>
-      <SectionHeading eyebrow={longDate(d.as_of)} title="Church Dashboard" rule>
-        Leadership group view: totals only, plus the requests and notices that are yours to act on.
-      </SectionHeading>
+      {/* Asymmetric Bento Hero: Obsidian-Emerald Sunday & Volunteer pillar + Live Signals & Triage */}
+      <section className="bento-hero-grid" aria-label="Church overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">{longDate(d.as_of)}</span>
+              <h1 className="bento-hero-title">Church Dashboard</h1>
+              <p className="bento-hero-sub">
+                Leadership totals only, plus requests and notices yours to act on.
+              </p>
+            </div>
+            <ReadinessRing pct={activePct} label="Active" />
+          </div>
 
-      {/* Six tiles, each two of the twelve columns ("Units" now sits in the Volunteers note). */}
-      <div className="tec-stats app-stats6">
-        <StatTile label="Volunteers" value={d.volunteers} note={`across ${d.units} units`} tone="brand" />
-        <StatTile label="Team places" value={d.team_places} note={`${d.multi_unit} serve in 2+ units`} />
-        <StatTile label="Active members" value={d.engagement.active} note="served 2+ times in 8 weeks" />
-        <StatTile label="Over limit" value={d.over_limit} note="more hours than their monthly limit, across all serving" tone={d.over_limit ? 'danger' : 'default'} />
-        <StatTile label="Check-ins open" value={d.checkins_open} note="flags only, no reasons" />
-        <StatTile
-          label="Inputs overdue"
-          value={d.inputs_overdue}
-          note={`of ${d.inputs_outstanding} outstanding`}
-          tone={d.inputs_overdue ? 'danger' : 'default'}
-        />
-      </div>
+          {d.next_sunday && (
+            <div className="bento-hero-sunday">
+              <div className="bento-hero-sunday-head">
+                <span className="bento-hero-sunday-label">
+                  Next Sunday · {shortDate(d.next_sunday.service_date)}
+                </span>
+                <GridStatus grid={d.next_sunday} />
+              </div>
+              <p className="bento-hero-sunday-note">
+                {d.next_sunday.units_needed} unit{d.next_sunday.units_needed === 1 ? '' : 's'} on the rota ·{' '}
+                {d.next_sunday.open_slots
+                  ? `${d.next_sunday.open_slots} slot${d.next_sunday.open_slots === 1 ? '' : 's'} still open`
+                  : 'Every slot filled'}
+              </p>
+            </div>
+          )}
 
-      <h2 className="type-caption app-zone-label">Needs attention</h2>
-      <AttentionInbox />
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Volunteers</dt>
+              <dd>{d.volunteers}</dd>
+              <span>across {d.units} units</span>
+            </div>
+            <div>
+              <dt>Active</dt>
+              <dd>{d.engagement.active}</dd>
+              <span>2+ times / 8 wks</span>
+            </div>
+            <div>
+              <dt>Team places</dt>
+              <dd>{d.team_places}</dd>
+              <span>{d.multi_unit} in 2+ units</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            {d.next_sunday ? (
+              <Link to={`/sundays/${d.next_sunday.grid_id}`} className="tec-btn tec-btn-lime tec-btn-sm">
+                Open Sunday grid →
+              </Link>
+            ) : (
+              <Link to="/sundays" className="tec-btn tec-btn-lime tec-btn-sm">
+                Sunday Operations →
+              </Link>
+            )}
+            <Link to="/rota" className="bento-hero-ghost">
+              Rota
+            </Link>
+            {seesCapacity && (
+              <Link to="/capacity" className="bento-hero-ghost">
+                Capacity
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile
+              label="Over limit"
+              value={d.over_limit}
+              note="more hours than monthly limit"
+              tone={d.over_limit ? 'danger' : 'default'}
+            />
+            <StatTile
+              label="Check-ins open"
+              value={d.checkins_open}
+              note="flags only, no reasons"
+            />
+            <StatTile
+              label="Inputs overdue"
+              value={d.inputs_overdue}
+              note={`of ${d.inputs_outstanding} outstanding`}
+              tone={d.inputs_overdue ? 'danger' : 'default'}
+            />
+          </div>
+
+          <AttentionInbox />
+        </div>
+      </section>
 
       <div className="app-zone-bar">
         <h2 className="type-caption app-zone-label">Overview</h2>
@@ -150,8 +249,16 @@ export function ChurchDashboard() {
       >
         {(view === 'operations' || view === 'all') && (
           <>
-            <div className={d.next_sunday ? 'app-span-8' : 'app-span-12'}>
-              <Card className="app-bounded" title="Units" action={unitRows.some((u) => u.open_8_weeks) ? <Chip tone="warn">{`${unitRows.filter((u) => u.open_8_weeks).length} with gaps`}</Chip> : undefined}>
+            <div className="app-span-8">
+              <Card
+                className="app-bounded"
+                title="Units"
+                action={
+                  unitRows.some((u) => u.open_8_weeks) ? (
+                    <Chip tone="warn">{`${unitRows.filter((u) => u.open_8_weeks).length} with gaps`}</Chip>
+                  ) : undefined
+                }
+              >
                 {d.units_table.length === 0 ? (
                   <p>
                     No units yet. Add them under <Link to="/admin/forms/units">Reference forms</Link>.
@@ -194,21 +301,10 @@ export function ChurchDashboard() {
                 )}
               </Card>
             </div>
-            {d.next_sunday && (
-              <div className="app-span-4">
-                <Card className="app-bounded" title={`Next Sunday · ${shortDate(d.next_sunday.service_date)}`}>
-                  <GridStatus grid={d.next_sunday} />
-                  <p style={{ margin: 0 }}>
-                    {d.next_sunday.units_needed} unit{d.next_sunday.units_needed === 1 ? '' : 's'} on the rota;{' '}
-                    {d.next_sunday.open_slots ? `${d.next_sunday.open_slots} slot${d.next_sunday.open_slots === 1 ? '' : 's'} still open.` : 'every slot filled.'}
-                  </p>
-                  <div className="app-bounded-foot">
-                    <span className="type-caption">Service grid</span>
-                    <Link to={`/sundays/${d.next_sunday.grid_id}`}>Open the grid →</Link>
-                  </div>
-                </Card>
-              </div>
-            )}
+            {/* Decision of 25 Oct 2026: volunteer shortfalls are always shown on the dashboard. */}
+            <div className="app-span-4">
+              <ShortfallsCard />
+            </div>
 
             {/* Redesigned 17 Dec 2026: one-line rows with how late, and a 12-month heat strip per unit. */}
             <div className={seesCapacity ? 'app-span-6' : 'app-span-12'}>
@@ -220,12 +316,8 @@ export function ChurchDashboard() {
               </div>
             )}
 
-            {/* Decision of 25 Oct 2026: volunteer shortfalls are always shown on the dashboard. */}
-            <div className="app-span-6">
-              <ShortfallsCard />
-            </div>
             {/* Steps 3 to 5 (migration 30): fair share, rest and leaders' load. */}
-            <div className="app-span-6">
+            <div className="app-span-12">
               <FairShareCard month={d.as_of.slice(0, 7) + '-01'} />
             </div>
           </>
