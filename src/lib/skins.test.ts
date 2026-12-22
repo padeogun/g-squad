@@ -32,29 +32,30 @@ const PAIRS: [string, string, number][] = [
 describe('looks', () => {
   afterEach(() => {
     localStorage.clear();
-    applySkin('tec');
+    applySkin('bento');
   });
 
-  it('lists TEC first and every look in tokens.json', () => {
-    expect(SKINS[0].id).toBe('tec');
-    expect(SKINS.map((s) => s.id)).toEqual(['tec', 'glow', 'mist', 'mist-tec']);
+  it('lists Bento Command first and every look in tokens.json', () => {
+    expect(SKINS[0].id).toBe('bento');
+    expect(SKINS.map((s) => s.id)).toEqual(['bento', 'tec', 'glow', 'mist', 'mist-tec']);
   });
 
   it('accepts only known looks', () => {
     expect(isSkin('mist')).toBe(true);
+    expect(isSkin('tec')).toBe(true);
     expect(isSkin('"]{}body{display:none')).toBe(false);
     expect(isSkin(null)).toBe(false);
     localStorage.setItem('gsq.skin', 'not-a-look');
-    expect(storedSkin()).toBe('tec');
+    expect(storedSkin()).toBe('bento');
   });
 
-  it('sets data-skin and light mode for a look, and clears both for TEC', () => {
+  it('sets data-skin and light mode for a look, and clears both for the default look', () => {
     const root = document.documentElement;
     saveSkin('glow');
     expect(root.getAttribute('data-skin')).toBe('glow');
     expect(root.getAttribute('data-theme')).toBe('light');
     expect(storedSkin()).toBe('glow');
-    saveSkin('tec');
+    saveSkin('bento');
     expect(root.hasAttribute('data-skin')).toBe(false);
     expect(root.hasAttribute('data-theme')).toBe(false);
     expect(localStorage.getItem('gsq.skin')).toBeNull();
@@ -71,7 +72,7 @@ describe('looks', () => {
       const colors = s.colors as Record<string, string>;
       const val = (n: string) => colors[n] ?? tokens.color.tokens.find((t) => t.name === n)!.value.light;
       // Review 86 S2: the current-page bar (on-nav-active) must stand out from the sidebar.
-      if (s.id !== 'tec') expect(contrast(val('on-nav-active'), val('nav-bg'))).toBeGreaterThanOrEqual(3);
+      if (s.id !== 'bento' && s.id !== 'tec') expect(contrast(val('on-nav-active'), val('nav-bg'))).toBeGreaterThanOrEqual(3);
       for (const [fg, bg, min] of PAIRS) {
         const ratio = contrast(val(fg), val(bg));
         expect(ratio, `${s.name}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(min);

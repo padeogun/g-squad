@@ -1,11 +1,11 @@
 // -------------------------------------------------------------------------------------
-// The signed-in layout: the navy sidebar (CollapsibleNav, styled as the design system's
-// SideNav) with the signed-in leader pinned at its foot, a compact mobile top bar with
-// slide-over drawer, and the current page inside DialogProvider.
-// SideNav renders plain <a href> links; clicks on them are routed inside the app (no full
-// page reload) by onNavClick below.
+// Bento Command AppShell: full-bleed canvas with a Floating Glass Top Island on desktop
+// (grouped dropdown spaces + Cmd+K quick-jump palette + account orb) and a compact top
+// bar + slide-over CollapsibleNav drawer on phones.
+// All navigation links are still filtered by navFor(roles) as a courtesy; Postgres RLS
+// remains the sole authority for data access.
 // -------------------------------------------------------------------------------------
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { TEC, tecMark } from '../design-system';
 import { useAuth } from '../auth/AuthProvider';
@@ -20,6 +20,7 @@ import { endSupportView, useMySupportAdmin } from '../data/support';
 import { SupportStart } from '../pages/admin/SupportStart';
 import { LoadingState } from '../components/LoadingState';
 import { DialogProvider } from '../components/ConfirmDialog';
+import { CommandPalette, type CommandItem } from '../components/CommandPalette';
 
 const { Button, Notice, Card } = TEC;
 
@@ -31,13 +32,23 @@ function userInitials(name: string | undefined): string {
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
+// Shorter desktop top-bar labels for multi-word groups while keeping full names inside menus.
+const ISLAND_LABEL: Record<string, string> = {
+  Overview: 'Overview',
+  'People and Teams': 'People',
+  'Sundays and events': 'Sundays & events',
+  Communication: 'Brief',
+  'Leader resources': 'Resources',
+  Admin: 'Admin',
+};
+
 export function AppShell() {
   const { session, signOut } = useAuth();
   const me = useMe();
   const location = useLocation();
   const navigate = useNavigate();
 
-  // Sidebar items this leader can use, with the current page (or its parent section) marked.
+  // Navigation items this leader can use, with the current page (or its parent section) marked.
   const rawGroups = navFor((me.data?.roles ?? []).map((r) => r.role));
   const allPaths = rawGroups.flatMap((g) => g.items.map((i) => i.path));
   const groups = rawGroups.map((g) => ({
@@ -49,31 +60,75 @@ export function AppShell() {
     })),
   }));
 
-  // The signed-in leader's roles in plain words, most senior first, for the account footer.
+  // Flat list for Cmd+K quick jump (only the leader's visible nav items + My profile).
+  const commandItems = useMemo<CommandItem[]>(
+    () => [
+      ...groups.flatMap((g) =>
+        g.items.map((it) => ({
+          label: it.label,
+          group: g.label,
+          href: it.href,
+          current: it.current,
+        })),
+      ),
+      {
+        label: 'My profile & Look',
+        group: 'Account',
+        href: '/profile',
+        current: location.pathname === '/profile',
+      },
+    ],
+    [groups, location.pathname],
+  );
+
+  // The signed-in leader's roles in plain words, most senior first.
   const units = useUnits();
   const purposes = usePurposes();
   const myRoles = roleLines(me.data?.roles, byId(units.data), byId(purposes.data));
 
-  // Phones: the sidebar slides over behind a Menu button (always shown on desktop).
+  // Interactive shell menus: desktop island dropdown, account popover, phone drawer, Cmd+K palette.
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const islandRef = useRef<HTMLDivElement>(null);
 
-  // Close the phone drawer on Escape.
+  // Global Cmd+K / Ctrl+K shortcut and Escape dismissal for open menus.
   useEffect(() => {
-    if (!menuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false);
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpenGroup(null);
+        setAccountOpen(false);
+        setMenuOpen(false);
+        setCmdOpen((cur) => !cur);
+      } else if (e.key === 'Escape') {
+        setOpenGroup(null);
+        setAccountOpen(false);
+        setMenuOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [menuOpen]);
+  }, []);
+
+  // Close floating island dropdowns when clicking outside the island.
+  useEffect(() => {
+    if (!openGroup && !accountOpen) return;
+    const onPointer = (e: globalThis.MouseEvent) => {
+      if (islandRef.current && !islandRef.current.contains(e.target as Node)) {
+        setOpenGroup(null);
+        setAccountOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointer);
+    return () => document.removeEventListener('mousedown', onPointer);
+  }, [openGroup, accountOpen]);
 
   // Migration 73: a Super-Admin's "view as a leader" (read-only; the database enforces it).
   const supportView = getSupportView();
-  // A sign-in with no leader account may be a Super-Admin (asked only then).
   const supportAdmin = useMySupportAdmin(me.data === null && !supportView);
 
-  // Signed in to Supabase, but no active G-Squad account: never invited here, or switched off.
-  // The database already shows such a person nothing; this just explains why.
   if (me.data === null && !supportView && supportAdmin.isPending) return <LoadingState variant="page" />;
   if (me.data === null && !supportView && supportAdmin.data) return <SupportStart admin={supportAdmin.data} />;
   if (me.data === null) {
@@ -94,8 +149,7 @@ export function AppShell() {
     );
   }
 
-  // Route same-origin link clicks through the router; leave modified clicks
-  // (new tab, new window) and external links to the browser.
+  // Route same-origin link clicks through the router; leave modified clicks and external links alone.
   function onNavClick(e: MouseEvent<HTMLElement>) {
     const link = (e.target as HTMLElement).closest('a');
     if (!link || e.defaultPrevented || e.button !== 0) return;
@@ -103,7 +157,9 @@ export function AppShell() {
     const url = new URL(link.href, window.location.href);
     if (url.origin !== window.location.origin) return;
     e.preventDefault();
-    setMenuOpen(false); // close the phone drawer once a page is chosen
+    setMenuOpen(false);
+    setOpenGroup(null);
+    setAccountOpen(false);
     navigate(url.pathname);
   }
 
@@ -113,9 +169,8 @@ export function AppShell() {
   const roleLine = me.data ? roleSummary(myRoles) : '';
   const initials = userInitials(me.data?.displayName ?? session?.user.email);
 
-  const accountFooter = (
+  const drawerFooter = (
     <div className="app-nav-account">
-      {/* Who is signed in, and as what (request of 1 Dec 2026). Links to My profile. */}
       <a
         className="app-nav-profile"
         href="/profile"
@@ -144,60 +199,181 @@ export function AppShell() {
 
   return (
     <DialogProvider>
-      <div className="app-shell">
+      <div className="bento-shell">
         <a className="skip-link" href="#main">
           Skip to content
         </a>
-        {/* Phone-only bar: brand, quick profile avatar, and Menu button (hidden on desktop by CSS). */}
-        <div className="app-phonebar">
-          <a className="app-phonebar-brand" href="/" onClick={onNavClick}>
-            <img src={tecMark} alt="" width={32} height={32} />
-            <span className="app-phonebar-title">G-Squad Planner</span>
-          </a>
-          <a
-            className="app-phonebar-avatar"
-            href="/profile"
-            aria-label={`My profile (${displayName})`}
-            onClick={onNavClick}
-          >
-            {initials}
-          </a>
-          <button
-            type="button"
-            className="app-menu-button"
-            aria-expanded={menuOpen}
-            aria-controls="app-nav"
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
-              {menuOpen ? (
-                <path d="M6 6l12 12M18 6L6 18" />
-              ) : (
-                <path d="M4 7h16M4 12h16M4 17h16" />
-              )}
-            </svg>
-            <span>{menuOpen ? 'Close' : 'Menu'}</span>
-          </button>
-        </div>
 
-        {/* Backdrop behind the phone slide-over drawer. */}
+        {/* Desktop Floating Glass Top Island + Mobile compact top bar */}
+        <header className="bento-island-wrap">
+          <div ref={islandRef} className="bento-island" onClick={onNavClick}>
+            <a className="bento-brand" href="/">
+              <img src={tecMark} alt="" width={30} height={30} />
+              <span className="bento-brand-text">
+                <span className="bento-brand-name">G-Squad</span>
+                <span className="bento-brand-sub">TEC Manchester</span>
+              </span>
+            </a>
+
+            {/* Desktop Space Pills (hidden below 960px in favour of slide-over drawer) */}
+            <nav className="bento-spaces" aria-label="Main">
+              {groups.map((g) => {
+                const isGroupCurrent = g.items.some((it) => it.current);
+                if (g.items.length === 1) {
+                  const only = g.items[0];
+                  return (
+                    <a
+                      key={g.label}
+                      href={only.href}
+                      className={`bento-space-pill${only.current ? ' is-current' : ''}`}
+                      aria-current={only.current ? 'page' : undefined}
+                    >
+                      {ISLAND_LABEL[g.label] ?? only.label}
+                    </a>
+                  );
+                }
+                const expanded = openGroup === g.label;
+                return (
+                  <div key={g.label} className="bento-space-wrap">
+                    <button
+                      type="button"
+                      className={`bento-space-pill${isGroupCurrent ? ' is-current' : ''}`}
+                      aria-expanded={expanded}
+                      aria-haspopup="menu"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        setOpenGroup(expanded ? null : g.label);
+                      }}
+                    >
+                      {isGroupCurrent && <span className="bento-space-dot" aria-hidden="true" />}
+                      <span>{ISLAND_LABEL[g.label] ?? g.label}</span>
+                      <svg
+                        className={`bento-space-caret${expanded ? ' is-open' : ''}`}
+                        width={12}
+                        height={12}
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={2.4}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 9l6 6 6-6" />
+                      </svg>
+                    </button>
+                    {expanded && (
+                      <div className="bento-popover" role="menu" aria-label={g.label}>
+                        <div className="bento-popover-label">{g.label}</div>
+                        {g.items.map((it) => (
+                          <a
+                            key={it.href}
+                            href={it.href}
+                            role="menuitem"
+                            className={`bento-popover-item${it.current ? ' is-current' : ''}`}
+                            aria-current={it.current ? 'page' : undefined}
+                          >
+                            <span>{it.label}</span>
+                            {it.current && <span className="bento-popover-check" aria-hidden="true">●</span>}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+
+            {/* Right utilities: Cmd+K trigger, Profile orb, and mobile Menu button */}
+            <div className="bento-island-utils">
+              <button
+                type="button"
+                className="bento-cmd-trigger"
+                aria-label="Quick jump (Ctrl+K)"
+                onClick={() => {
+                  setOpenGroup(null);
+                  setAccountOpen(false);
+                  setCmdOpen(true);
+                }}
+              >
+                <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                </svg>
+                <span className="bento-cmd-label">Jump…</span>
+                <kbd className="bento-cmd-kbd">⌘K</kbd>
+              </button>
+
+              <div className="bento-account-wrap">
+                <button
+                  type="button"
+                  className={`bento-avatar-btn${location.pathname === '/profile' ? ' is-current' : ''}`}
+                  aria-label={`Account menu (${displayName})`}
+                  aria-expanded={accountOpen}
+                  aria-haspopup="menu"
+                  onClick={() => {
+                    setOpenGroup(null);
+                    setAccountOpen((cur) => !cur);
+                  }}
+                >
+                  {initials}
+                </button>
+                {accountOpen && (
+                  <div className="bento-popover bento-popover-right" role="menu" aria-label="Account">
+                    <div className="bento-account-head">
+                      <span className="bento-account-name">{displayName}</span>
+                      {roleLine && <span className="bento-account-role">{roleLine}</span>}
+                    </div>
+                    <a
+                      href="/profile"
+                      role="menuitem"
+                      className={`bento-popover-item${location.pathname === '/profile' ? ' is-current' : ''}`}
+                    >
+                      <span>My profile &amp; Look</span>
+                    </a>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="bento-popover-item bento-popover-signout"
+                      onClick={() => {
+                        setAccountOpen(false);
+                        void signOut();
+                      }}
+                    >
+                      Sign out
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="bento-mobile-menu"
+                aria-expanded={menuOpen}
+                aria-controls="app-nav"
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
+                  {menuOpen ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+                </svg>
+                <span>{menuOpen ? 'Close' : 'Menu'}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Mobile slide-over drawer (hidden on desktop where the Floating Island owns navigation) */}
         {menuOpen && (
-          <div
-            className="app-nav-backdrop"
-            aria-hidden="true"
-            onClick={() => setMenuOpen(false)}
-          />
+          <div className="app-nav-backdrop bento-drawer-backdrop" aria-hidden="true" onClick={() => setMenuOpen(false)} />
         )}
-
-        <div id="app-nav" className="app-nav" data-open={menuOpen} onClick={onNavClick}>
-          {/* Sub-menus fold under their main menu (4 Dec 2026); same look as the design system's SideNav. */}
-          <CollapsibleNav logo={tecMark} groups={groups} footer={accountFooter} />
+        <div id="app-nav" className="bento-drawer" data-open={menuOpen} onClick={onNavClick}>
+          <CollapsibleNav logo={tecMark} groups={groups} footer={drawerFooter} />
         </div>
 
         <div className="app-main">
           {/* Feedback button is available to every signed-in leader (migration 46). */}
           <FeedbackButton />
-          <main className="app-content" id="main" tabIndex={-1}>
+          <main className="app-content bento-content" id="main" tabIndex={-1}>
             {supportView && (
               // Always on screen during a support view, so nobody mistakes it for the leader's own session.
               <Notice tone="warn" title={`Support view: seeing the app as ${supportView.targetName}`}>
@@ -211,6 +387,8 @@ export function AppShell() {
             <Outlet />
           </main>
         </div>
+
+        <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} items={commandItems} />
       </div>
     </DialogProvider>
   );

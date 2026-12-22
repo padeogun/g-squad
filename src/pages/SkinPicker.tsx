@@ -18,7 +18,7 @@ export function SkinPicker() {
       {/* A fieldset with a legend, so screen readers announce the group and the choice. */}
       <fieldset className="app-skin-list">
         <legend className="type-caption" style={{ marginBottom: 'var(--space-3)' }}>
-          Choose how the app looks on this device. Dark mode is available with TEC only.
+          Choose how the app looks on this device. Dark mode follows your device with Bento Command.
         </legend>
         {SKINS.map((s) => (
           <label key={s.id} className="app-skin-option">

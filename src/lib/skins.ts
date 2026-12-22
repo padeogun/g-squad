@@ -18,7 +18,7 @@ export interface Skin {
 }
 
 const STORAGE_KEY = 'gsq.skin';
-export const DEFAULT_SKIN = 'tec';
+export const DEFAULT_SKIN = 'bento';
 
 // The TEC light value of a colour token, used when a look does not override it.
 // SECURITY REVIEW 86 S4: an unknown name falls back to the ink token, not a raw colour.
@@ -50,7 +50,7 @@ export function storedSkin(): string {
 }
 
 // Puts the look on the page: data-skin for the colours, data-theme="light" because looks
-// have no dark values. TEC removes both, so dark mode follows the device again.
+// have no dark values. The default look removes both, so dark mode follows the device again.
 export function applySkin(id: string, root: HTMLElement = document.documentElement): void {
   const skin = isSkin(id) ? id : DEFAULT_SKIN;
   if (skin === DEFAULT_SKIN) {
