@@ -6,7 +6,7 @@
 // page reload) by onNavClick below.
 // -------------------------------------------------------------------------------------
 import { useEffect, useState, type MouseEvent } from 'react';
-import { Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { TEC, tecMark } from '../design-system';
 import { useAuth } from '../auth/AuthProvider';
 import { useMe } from '../auth/useMe';
@@ -20,6 +20,7 @@ import { endSupportView, useMySupportAdmin } from '../data/support';
 import { SupportStart } from '../pages/admin/SupportStart';
 import { LoadingState } from '../components/LoadingState';
 import { DialogProvider } from '../components/ConfirmDialog';
+import { useNetworkStatus } from '../data/network';
 
 const { Button, Notice, Card } = TEC;
 
@@ -49,6 +50,14 @@ export function AppShell() {
     })),
   }));
 
+  // Migration 74: does this sign-in also hold a network role? Not asked while a Super-Admin
+  // views as a leader (network roles are off then). Answers about the caller only.
+  const supportViewOn = !!getSupportView();
+  const network = useNetworkStatus(!supportViewOn);
+  if (network.data?.is_network_user && network.data.roles.length > 0 && me.data) {
+    groups.push({ label: 'Network', items: [{ label: 'Network screens', href: '/network', current: false }] });
+  }
+
   // The signed-in leader's roles in plain words, most senior first, for the account footer.
   const units = useUnits();
   const purposes = usePurposes();
@@ -76,6 +85,9 @@ export function AppShell() {
   // The database already shows such a person nothing; this just explains why.
   if (me.data === null && !supportView && supportAdmin.isPending) return <LoadingState variant="page" />;
   if (me.data === null && !supportView && supportAdmin.data) return <SupportStart admin={supportAdmin.data} />;
+  // A network-only sign-in (no church account) belongs on the network screens.
+  if (me.data === null && !supportView && network.isPending) return <LoadingState variant="page" />;
+  if (me.data === null && !supportView && network.data?.is_network_user) return <Navigate to="/network" replace />;
   if (me.data === null) {
     return (
       <main className="auth-page" id="main">

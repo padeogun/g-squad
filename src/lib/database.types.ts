@@ -672,6 +672,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"figures_packs": {
+                  Row: {
+                    "active_window_months": number,"checksum": string,"church_id": string,"figures": NonNullable<Json>,"id": string,"network_id": string,"period": string,"small_number_threshold": number,"submitted_at": string,"submitted_by": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active_window_months": number,"checksum": string,"church_id": string,"figures": NonNullable<Json>,"id"?: string,"network_id": string,"period": string,"small_number_threshold"?: number,"submitted_at"?: string,"submitted_by": string,"version": number
+                  }
+                  Update: {
+                    "active_window_months"?: number,"checksum"?: string,"church_id"?: string,"figures"?: NonNullable<Json>,"id"?: string,"network_id"?: string,"period"?: string,"small_number_threshold"?: number,"submitted_at"?: string,"submitted_by"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "figures_packs_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "figures_packs_network_id_fkey"
+      columns: ["network_id"]
+isOneToOne: false
+      referencedRelation: "networks"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"first_pastor_requests": {
                   Row: {
                     "church_id": string,"completed_at": string | null,"decided_at": string | null,"decided_by": string | null,"email": string,"first_name": string,"id": string,"network_id": string,"requested_at": string,"requested_by": string,"status": string,"surname": string,"user_id": string | null
@@ -1110,6 +1136,26 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "network_users"
       referencedColumns: ["network_id","id"]
+    }
+                  ]
+                },"network_settings": {
+                  Row: {
+                    "active_window_months": number,"network_id": string,"small_number_threshold": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active_window_months"?: number,"network_id": string,"small_number_threshold"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "active_window_months"?: number,"network_id"?: string,"small_number_threshold"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "network_settings_network_id_fkey"
+      columns: ["network_id"]
+isOneToOne: true
+      referencedRelation: "networks"
+      referencedColumns: ["id"]
     }
                   ]
                 },"network_users": {
@@ -2934,6 +2980,9 @@ isOneToOne: false
 "fair_share":
 { Args: { "p_month": string }; Returns: Json
                            },
+"figures_pack_preview":
+{ Args: { "p_month": string }; Returns: Json
+                           },
 "finish_leader_deletion":
 { Args: { "p_id": string }; Returns: string
                            },
@@ -3064,13 +3113,28 @@ isOneToOne: false
               "display_name": string,"ends_on": string,"user_id": string
             }[]
                            },
+"my_network_status":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "display_name": string,"has_church_account": boolean,"has_two_step": boolean,"is_network_user": boolean,"network_name": string,"roles": (Database["public"]['Enums']["network_role"])[]
+            }[]
+                           },
 "my_support_admin":
 { Args: Record<PropertyKey, never>; Returns: {
               "church_name": string,"display_name": string,"two_step": boolean
             }[]
                            },
+"network_church_leaders":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "church_id": string,"church_name": string,"display_name": string,"purpose_name": string,"role": Database["public"]['Enums']["app_role"],"team_name": string,"user_id": string
+            }[]
+                           },
 "network_decide":
 { Args: { "p_approve": boolean,"p_id": string,"p_kind": string,"p_note"?: string }; Returns: undefined
+                           },
+"network_figures":
+{ Args: { "p_from": string,"p_to": string }; Returns: {
+              "active_window_months": number,"church_id": string,"church_is_live": boolean,"church_name": string,"figures": Json,"period": string,"small_number_threshold": number,"submitted_at": string,"submitted_by_name": string,"version": number
+            }[]
                            },
 "network_resident_pastor_cover":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -3241,6 +3305,9 @@ isOneToOne: false
 "set_leader_contact":
 { Args: { "p_email": string,"p_phones": (string)[],"p_user": string }; Returns: undefined
                            },
+"set_network_settings":
+{ Args: { "p_active_window_months": number,"p_small_number_threshold": number }; Returns: undefined
+                           },
 "set_one_to_one_walk":
 { Args: { "p_notes": string,"p_one_to_one": string }; Returns: undefined
                            },
@@ -3260,6 +3327,9 @@ isOneToOne: false
                            },
 "start_run_of_show":
 { Args: { "p_project": string }; Returns: string
+                           },
+"submit_figures_pack":
+{ Args: { "p_month": string }; Returns: string
                            },
 "support_people":
 { Args: Record<PropertyKey, never>; Returns: {

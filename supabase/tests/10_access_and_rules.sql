@@ -8519,7 +8519,7 @@ declare t record; n bigint; total bigint := 0;
 begin
   for t in select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace
            where s.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
-             and c.relname not in ('networks','churches','network_users','network_role_assignments','network_audit_log')
+             and c.relname not in ('networks','churches','network_users','network_role_assignments','network_audit_log','network_settings')
   loop
     begin
       execute format('select count(*) from public.%I', t.relname) into n;
@@ -9698,6 +9698,134 @@ select set_config('request.jwt.claims', '', false); select test.login('');
 -- Every restricted table carries the support-view policy.
 select test.ok((select count(*) = 33 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
                'M73: the restricted tables are hidden in a view');
+
+-- ---------- Migration 74: network figures packs, leaders list, network status ------------
+-- The Resident Pastor previews and sends last month's pack; the database works it out.
+select test.login('rp'); set role authenticated;
+select test.ok((select (public.figures_pack_preview((app.london_today() - interval '1 month')::date)->'figures') ?& array['members_total','members_active','courses_completed','one_to_ones','decisions_for_christ']),
+               'M74: the Resident Pastor previews last month''s figures, all four focus areas included');
+select test.ok((select (public.figures_pack_preview((app.london_today() - interval '1 month')::date)->>'active_window_months')::int = 3),
+               'M74: "active" is counted over 3 months by default');
+select test.lives(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '1 month')::date), 'M74: the Resident Pastor sends last month''s pack');
+select test.lives(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '1 month')::date), 'M74: ... and can send it again');
+select test.ok((select max(version) = 2 and count(*) = 2 from public.figures_packs where period = date_trunc('month', app.london_today() - interval '1 month')::date),
+               'M74: sending again makes version 2; version 1 is kept');
+select test.ok(test.err(format('select public.submit_figures_pack(%L)', app.london_today())) like 'Choose a month that has finished%',
+               'M74: the current month cannot be sent');
+select test.ok(test.err(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '30 months')::date)) like 'Choose a month in the last two years%',
+               'M74: nor one more than two years back');
+select test.throws(format('update public.figures_packs set figures = %L', '{}'), 'M74: a pack cannot be changed');
+select test.throws('delete from public.figures_packs', 'M74: ... nor deleted');
+reset role; select test.login('');
+select test.ok((select bool_and(checksum = md5(concat_ws('|', church_id, network_id, period, version, figures::text, active_window_months, small_number_threshold, submitted_by))) from public.figures_packs),
+               'M74: each pack carries a checksum of what was sent');
+
+-- Review 94: the guard trigger itself refuses changes, even with table rights.
+-- (Signed in as a person but with the owner's table rights, so only the trigger stands in the way.)
+select test.login('rp');
+select test.throws(format('update public.figures_packs set figures = %L', '{}'), 'R94: the guard refuses a change even with table rights');
+select test.throws('delete from public.figures_packs', 'R94: ... and a delete by anyone but the system (the go-live reset)');
+select test.login('');
+set role authenticated;
+select test.throws(format('insert into public.figures_packs (church_id, network_id, period, version, figures, active_window_months, checksum, submitted_by) values (%L, %L, %L, 9, %L, 3, %L, %L)',
+                          test.id('churchA'), test.id('netA'), date_trunc('month', app.london_today() - interval '5 months')::date, '{}', 'x', test.id('rp')),
+                   'R94: nobody writes a pack directly');
+select test.throws(format('insert into public.network_settings (network_id) values (%L)', test.id('netA')), 'R94: ... nor the network settings');
+reset role; select test.login('');
+select test.login('b_ops'); set role authenticated;
+select test.ok((select count(*) = 0 from public.figures_packs), 'R94: another church''s senior leader reads none of the packs');
+reset role; select test.login('');
+
+-- Who else: the Coordinator reads but does not send; a Team Lead neither.
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '1 month')::date)) like 'Only the Resident Pastor%',
+               'M74: the Coordinator does not send the pack');
+select test.ok((select count(*) = 2 from public.figures_packs), 'M74: ... but reads the church''s packs');
+reset role; select test.login('');
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.figures_packs), 'M74: a Team Lead does not read the packs');
+select test.ok(test.err(format('select public.figures_pack_preview(%L)', (app.london_today() - interval '1 month')::date)) like 'Only the Resident Pastor%',
+               'M74: ... nor preview them');
+reset role; select test.login('');
+
+-- The interim sends while there is no Resident Pastor.
+update public.app_users set is_active = false where id = test.id('rp');
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '2 months')::date), 'M74: the interim sends the pack while there is no Resident Pastor');
+reset role; select test.login('');
+update public.app_users set is_active = true where id = test.id('rp');
+
+-- A pack with small numbers, to check what the network sees (set up as the system).
+insert into public.figures_packs (church_id, network_id, period, version, figures, active_window_months, checksum, submitted_by)
+select test.id('churchA'), network_id, date_trunc('month', app.london_today() - interval '3 months')::date, 1,
+       '{"members_total": 12, "checkins_raised": 2, "courses_completed": 0, "members_joined": 0, "members_left": 2}'::jsonb, 3, 'test', test.id('rp')
+from public.churches where id = test.id('churchA');
+
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) = 1 from public.network_figures((app.london_today() - interval '1 month')::date, (app.london_today() - interval '1 month')::date)
+                where church_id = test.id('churchA') and version = 2),
+               'M74: the network sees the latest version of the month only');
+select test.ok((select figures->'checkins_raised' = 'null'::jsonb and figures->'members_total' = '12'::jsonb and figures->'courses_completed' = '0'::jsonb
+                       and small_number_threshold = 5
+                from public.network_figures((app.london_today() - interval '3 months')::date, (app.london_today() - interval '3 months')::date)
+                where church_id = test.id('churchA')),
+               'M74: counts from 1 to 4 are hidden from the network; 0 and larger counts show');
+select test.ok((select figures->'members_joined' = 'null'::jsonb and figures->'members_left' = 'null'::jsonb and not church_is_live
+                from public.network_figures((app.london_today() - interval '3 months')::date, (app.london_today() - interval '3 months')::date)
+                where church_id = test.id('churchA')),
+               'R94: joined and left are hidden together when either is small; a sample-data church is marked');
+select test.ok((select count(*) > 0 and bool_and(role is not null and display_name is not null) from public.network_church_leaders() where church_id = test.id('churchA')),
+               'M74: the network sees the church''s leaders, names and roles');
+select test.ok((select count(*) = 0 from public.figures_packs), 'M74: the network never reads raw packs');
+select test.ok(test.err('select public.set_network_settings(4, 5)') = '', 'M74: the Network Pastor changes the definitions');
+select test.ok(test.err('select public.set_network_settings(13, 5)') like 'The active window%', 'M74: ... within limits');
+select test.ok(test.err('select public.set_network_settings(3, 2)') like 'The small-number threshold%'
+               and test.err('select public.set_network_settings(3, 11)') like 'The small-number threshold%', 'R94: the threshold stays 3 to 10');
+-- Lowering the threshold never reveals counts in packs already sent at 5.
+select public.set_network_settings(4, 3);
+select test.ok((select figures->'checkins_raised' = 'null'::jsonb and small_number_threshold = 5
+                from public.network_figures((app.london_today() - interval '3 months')::date, (app.london_today() - interval '3 months')::date)
+                where church_id = test.id('churchA')),
+               'R94: a lower threshold later does not reveal small numbers already sent');
+select public.set_network_settings(4, 5);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok((select active_window_months = 4 from public.network_settings where network_id = test.id('netA')), 'M74: the new window is saved');
+select test.ok((select count(*) = 3 from public.network_audit_log where action = 'network_settings'), 'M74: ... and every change is logged');
+
+-- (net_port's portfolio was ended in an earlier check; give a fresh one.)
+insert into public.network_role_assignments (network_id, user_id, role, portfolio)
+values (test.id('netA'), test.id('net_port'), 'network_portfolio', 'Soul winning');
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err('select public.set_network_settings(3, 5)') like 'Only the Network Pastor%', 'M74: a portfolio holder does not change the definitions');
+select test.ok((select count(*) > 0 from public.network_figures((app.london_today() - interval '1 month')::date, (app.london_today() - interval '1 month')::date)),
+               'M74: ... but reads the figures');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) = 0 from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today())),
+               'R94: the Network Admin sees no church figures');
+select test.ok(test.err('select public.set_network_settings(3, 5)') like 'Only the Network Pastor%', 'R94: ... nor changes how they are counted');
+select test.ok((select count(*) > 0 from public.network_church_leaders()), 'R94: ... but sees the leaders list, for setting up churches');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+select test.ok((select count(*) = 0 from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today())), 'M74: no figures without two-step sign-in');
+select test.ok((select count(*) = 0 from public.network_church_leaders()), 'M74: ... and no leaders list');
+select test.ok((select is_network_user and not has_two_step and 'network_pastor' = any(roles) from public.my_network_status()),
+               'M74: a network sign-in learns it needs the two-step code');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('netb_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) = 0 from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today()) where church_id = test.id('churchA')),
+               'M74: another network sees none of the church''s figures');
+select test.ok((select count(*) = 0 from public.network_church_leaders() where church_id = test.id('churchA')), 'M74: ... nor its leaders');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('ops'); set role authenticated;
+select test.ok((select not is_network_user and has_church_account and roles = '{}' from public.my_network_status()),
+               'M74: a church sign-in is told it is not a network sign-in');
+reset role; select test.login('');
+select test.ok((select prosrc like '%''figures_packs''%' from pg_proc where proname = 'go_live_reset'), 'M74: the go-live reset empties figures packs');
+-- Put the window back for later checks.
+update public.network_settings set active_window_months = 3 where network_id = test.id('netA');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
