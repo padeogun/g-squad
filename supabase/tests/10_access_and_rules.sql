@@ -9839,10 +9839,12 @@ begin
   insert into test.ids values ('leeds_lead', l);
   insert into public.app_users (id, church_id, display_name) values (l, test.id('leeds'), 'Leeds Lead');
 end $$;
-select test.throws(format($q$ insert into public.support_admins (user_id, church_id, display_name) values (%L, %L, 'X') $q$, test.id('netb_pastor'), test.id('churchA')),
-                   'M75: a network sign-in cannot also be a Super-Admin');
-select test.throws(format('select app.add_network_user(%L, %L, %L)', test.id('nsa'), test.id('netA'), 'X'),
-                   'M75: ... nor a Super-Admin a network sign-in');
+-- Migration 76 (Paul): the network Super-Admin is also the Network Admin, on the same sign-in.
+select app.add_network_user(test.id('nsa'), test.id('netA'), 'Net Support');
+insert into public.network_role_assignments (network_id, user_id, role) values (test.id('netA'), test.id('nsa'), 'network_admin');
+select test.login('nsa'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(app.has_network_role('network_admin'), 'M76: signed in normally, the Super-Admin works as the Network Admin');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
 
 -- Whom each kind of Super-Admin may choose.
 select test.login('nsa'); set role authenticated;
@@ -9852,6 +9854,9 @@ select test.ok(exists (select 1 from public.support_view_targets() where user_id
                and exists (select 1 from public.support_view_targets() where user_id = test.id('net_pastor') and kind = 'network')
                and not exists (select 1 from public.support_view_targets() where user_id = test.id('netb_pastor')),
                'M75: a network Super-Admin chooses leaders of every church in the network, and its network leaders, not another network''s');
+select test.ok(not exists (select 1 from public.support_view_targets() where user_id = test.id('nsa')), 'M76: ... never themself');
+select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('nsa'), 'network')) = 'Choose someone other than yourself',
+               'M76: ... and cannot start a view as themself');
 select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('netb_pastor'), 'network')) = 'Choose an active network leader of your network',
                'M75: ... never another network''s leader');
 select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('net_pastor'), 'church')) = 'Choose an active leader of a church you look after',
@@ -9889,12 +9894,29 @@ select auth.uid() = test.id('net_pastor') as nsv_is_np,
        (select count(*) from public.network_audit_log) as nsv_net_log,
        (select count(*) from public.first_pastor_requests) as nsv_fpr,
        (select count(*) from public.audit_log) as nsv_audit,
+       app.has_network_role('network_admin') as nsv_admin_role,
        test.err(format('select public.set_network_settings(%s, %s)', 3, 5)) as nsv_write \gset
 commit;
 select test.ok(:'nsv_is_np' and :'nsv_aal' = 'aal2', 'M75: in a network view the database answers as the network leader, with network rights on');
 select test.ok(:nsv_figures > 0 and :nsv_net_users > 0, 'M75: ... seeing the figures and the network team as they do');
 select test.ok(:nsv_net_log = 0 and :nsv_fpr = 0 and :nsv_audit = 0, 'M75: ... but not the logs or first Resident Pastor requests (email addresses)');
 select test.ok(:'nsv_write' like '%read-only transaction%', 'M75: nothing can be changed in a network view');
+select test.ok(not :'nsv_admin_role', 'M76: in a view, the Super-Admin''s own Network Admin rights are off');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/grant_network_role') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/end_network_role') = 'Hidden in support view: restricted content',
+               'R96: Network Admin functions are refused in a view');
+reset role;
+select test.ok(not has_function_privilege('authenticated', 'app.support_view_start_checked(uuid,text)', 'execute'),
+               'R96: only the checked wrapper starts a view');
+select test.login('nsa'); set role authenticated;
+select test.ok(public.my_support_view_open(), 'R96: the Edge Function can tell a support view is open, and refuses');
+reset role; select test.login('');
+select test.login('rp'); set role authenticated;
+select test.ok(not public.my_support_view_open(), 'R96: ... and answers only about the caller');
+select test.ok(test.err(format('select * from public.support_view_start(%L)', test.id('rp'))) = 'Only a Super-Admin can do this',
+               'R96: someone else gets the right refusal');
+reset role; select test.login('');
 set role authenticated;
 select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/network_decide') = 'Hidden in support view: restricted content'
                and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/get_person_faith') = 'Hidden in support view: restricted content',

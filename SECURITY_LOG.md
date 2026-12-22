@@ -2928,3 +2928,22 @@ No findings above Low. `npm run check` (476 tests) passes after the fixes.
 | S03 | Info | Display names go into `network_audit_log.detail`, which says ids and role names only. | Accepted, as migration 73 does in `audit_log`; only the Network Admin and Network Pastor read it. | Accepted | `support_view_start` |
 
 `npm run check` (497 tests) and `npm run db:test` (2353 of 2353 checks) pass after the fixes.
+
+## Security review 96 — Super-Admin and Network Admin on one sign-in (migration 76, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222210000_super_admin_network_admin.sql`, its checks, `SupportStart.tsx`, `NetworkShell.tsx`, and (for the fix) `supabase/functions/network-admin/index.ts` and `src/lib/supabase.ts`.
+
+**Checked and sound:** inside a view the pre-request rewrites the user id, so `auth.uid()` and `has_network_role` answer for the person viewed; `gsquad.support_view` is only a yes/no flag; Super-Admin functions refuse or return nothing in a view; no Super-Admin power reaches the normal Network Admin session; the renamed inner start function keeps SECURITY DEFINER and `search_path`, and only the wrapper can run it; nothing else used the dropped triggers; a Super-Admin still can't hold a church account.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| T01 | Medium | Edge Functions don't run the pre-request, so during a view a submitted Network Admin form would act with the Super-Admin's own rights. | `my_support_view_open()`; `network-admin` returns 409 "End the support view first" while a view is open; the app refuses every Edge Function call during a view. Checks R96. | Fixed | migration 76, `network-admin`, `supabase.ts` |
+| T02 | Low | The "own rights off in a view" check proved little. | Added checks that Network Admin functions are refused in a view and that only the wrapper can start a view. | Fixed | tests |
+| T03 | Low | A non-Super-Admin passing their own id got "Choose someone other than yourself". | Super-Admin check first. | Fixed | `support_view_start` |
+| T04 | Info | Nothing ties the account's network to its home church's network. | Host runbook: give both in the same network. | Accepted | README |
+| T05 | Info | As Network Admin the account can add churches, which then fall in its view scope; a new church has no leaders until a second leader approves its first Resident Pastor. | Accepted. | Accepted | — |
+| T06 | Info | Its own support views appear in the network log it can read (not change); the Network Pastor reads them too. | Accepted; the log labels them. | Accepted | — |
+
+`npm run check` and `npm run db:test` (2360 of 2360 checks) pass after the fixes.

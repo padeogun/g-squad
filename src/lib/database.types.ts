@@ -3135,6 +3135,9 @@ isOneToOne: false
               "church_name": string,"display_name": string,"network_name": string,"scope": string,"two_step": boolean
             }[]
                            },
+"my_support_view_open":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
 "network_church_leaders":
 { Args: Record<PropertyKey, never>; Returns: {
               "church_id": string,"church_name": string,"display_name": string,"purpose_name": string,"role": Database["public"]['Enums']["app_role"],"team_name": string,"user_id": string

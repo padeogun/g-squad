@@ -11,7 +11,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { useAuth } from '../../auth/AuthProvider';
 import { ROLE_LABELS, type AppRole } from '../../auth/useMe';
-import { NETWORK_ROLE_LABELS, type NetworkRole } from '../../data/network';
+import { NETWORK_ROLE_LABELS, useNetworkStatus, type NetworkRole } from '../../data/network';
 import { friendlyError } from '../../data/errors';
 import { filterTargets, startSupportView, useSupportTargets, type SupportAdmin, type SupportTarget } from '../../data/support';
 import { LoadingState } from '../../components/LoadingState';
@@ -42,6 +42,10 @@ export function SupportStart({ admin }: { admin: SupportAdmin }) {
   const { signOut } = useAuth();
   const qc = useQueryClient();
   const targets = useSupportTargets(admin.two_step);
+  // Migration 76: the same sign-in may also be a network leader (Ayoola: Super-Admin and
+  // Network Admin). Then the network screens are one click away, outside any view.
+  const network = useNetworkStatus();
+  const isNetworkLeader = !!network.data?.is_network_user && network.data.roles.length > 0;
   const [typed, setTyped] = useState('');
   const [starting, setStarting] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,9 +108,16 @@ export function SupportStart({ admin }: { admin: SupportAdmin }) {
             ))}
           </Card>
         )}
-        <Button variant="quiet" onClick={() => void signOut()}>
-          Sign out
-        </Button>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+          {isNetworkLeader && (
+            <Button variant="secondary" onClick={() => window.location.assign('/network')}>
+              Network screens (your own role)
+            </Button>
+          )}
+          <Button variant="quiet" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        </div>
       </div>
     </main>
   );
