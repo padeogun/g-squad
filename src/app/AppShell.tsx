@@ -65,8 +65,12 @@ export function AppShell() {
   // views as a leader (network roles are off then). Answers about the caller only.
   const supportViewOn = !!getSupportView();
   const network = useNetworkStatus(!supportViewOn);
-  if (network.data?.is_network_user && network.data.roles.length > 0 && me.data) {
-    groups.push({ label: 'Network', items: [{ label: 'Network', href: '/network', current: false }] });
+  // Migration 77 (Paul: "a single sign-in with a 'Church / Network' switch"): a leader who also
+  // holds a network role, such as a Resident Pastor who is the Network Pastor, switches sides
+  // here and in the footer; the network screens offer "Switch to Church" back.
+  const hasNetworkSide = !!(network.data?.is_network_user && network.data.roles.length > 0 && me.data);
+  if (hasNetworkSide) {
+    groups.push({ label: 'Network', items: [{ label: 'Switch to Network', href: '/network', current: false }] });
   }
 
   // Flat list for Cmd+K quick jump (only the leader's visible nav items + My profile).
@@ -198,6 +202,11 @@ export function AppShell() {
           {roleLine && <span className="app-nav-profile-role">{roleLine}</span>}
         </span>
       </a>
+      {hasNetworkSide && (
+        <a className="app-nav-signout" href="/network">
+          Switch to Network
+        </a>
+      )}
       <button
         type="button"
         className="app-nav-signout"

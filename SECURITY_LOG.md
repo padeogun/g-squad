@@ -2928,3 +2928,42 @@ No findings above Low. `npm run check` (476 tests) passes after the fixes.
 | S03 | Info | Display names go into `network_audit_log.detail`, which says ids and role names only. | Accepted, as migration 73 does in `audit_log`; only the Network Admin and Network Pastor read it. | Accepted | `support_view_start` |
 
 `npm run check` (497 tests) and `npm run db:test` (2353 of 2353 checks) pass after the fixes.
+
+## Security review 96 — Super-Admin and Network Admin on one sign-in (migration 76, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222210000_super_admin_network_admin.sql`, its checks, `SupportStart.tsx`, `NetworkShell.tsx`, and (for the fix) `supabase/functions/network-admin/index.ts` and `src/lib/supabase.ts`.
+
+**Checked and sound:** inside a view the pre-request rewrites the user id, so `auth.uid()` and `has_network_role` answer for the person viewed; `gsquad.support_view` is only a yes/no flag; Super-Admin functions refuse or return nothing in a view; no Super-Admin power reaches the normal Network Admin session; the renamed inner start function keeps SECURITY DEFINER and `search_path`, and only the wrapper can run it; nothing else used the dropped triggers; a Super-Admin still can't hold a church account.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| T01 | Medium | Edge Functions don't run the pre-request, so during a view a submitted Network Admin form would act with the Super-Admin's own rights. | `my_support_view_open()`; `network-admin` returns 409 "End the support view first" while a view is open; the app refuses every Edge Function call during a view. Checks R96. | Fixed | migration 76, `network-admin`, `supabase.ts` |
+| T02 | Low | The "own rights off in a view" check proved little. | Added checks that Network Admin functions are refused in a view and that only the wrapper can start a view. | Fixed | tests |
+| T03 | Low | A non-Super-Admin passing their own id got "Choose someone other than yourself". | Super-Admin check first. | Fixed | `support_view_start` |
+| T04 | Info | Nothing ties the account's network to its home church's network. | Host runbook: give both in the same network. | Accepted | README |
+| T05 | Info | As Network Admin the account can add churches, which then fall in its view scope; a new church has no leaders until a second leader approves its first Resident Pastor. | Accepted. | Accepted | — |
+| T06 | Info | Its own support views appear in the network log it can read (not change); the Network Pastor reads them too. | Accepted; the log labels them. | Accepted | — |
+
+`npm run check` and `npm run db:test` (2360 of 2360 checks) pass after the fixes.
+
+## Security review 97 — One pastor as Resident Pastor and Network Pastor (migration 77, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222220000_resident_and_network_pastor.sql`, its checks, `NetworkChurches.tsx`, `NetworkTeam.tsx`, `NetworkDecisions.tsx`, `NetworkShell.tsx`, `AppShell.tsx`, `src/data/network.ts`.
+
+**Checked and sound:** `appoint_network_pastor` is not on the support-view allow list (denied by default, and a view is read-only); other-network churches are refused by the church's network; the church `audit_log` insert is correct; error messages give nothing a Network Admin can't see in `network_church_leaders`; while deciding for another church `has_role('resident_pastor')` is true either way; `network_decide` keeps time off on the Resident Pastor's route; the pastor owns no rows in the other church, so can't approve their own work there; checks tied to `app_users.church_id` only refuse more. Screens decide nothing; publishable key only.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| U01 | Medium | One Network Pastor per network was check-then-insert: two calls at once could both pass. | The function locks the network's row before the check (a lock, not a unique index, so the host can still set roles by hand). | Fixed | `appoint_network_pastor` |
+| U02 | Medium | The "second network leader approves the first Resident Pastor" rule (migration 67, review 79) relied on a host-appointed Network Pastor. A Network Admin can now end the Network Pastor and appoint a Resident Pastor of their choice, who could approve that admin's own request. Needs two people colluding; `decide_first_pastor` logs `approver_appointed_by_requester`. | Paul chose (22 Dec 2026) to allow it, flagged in the log: all churches are one charity, it needs two people colluding, and `approver_appointed_by_requester` marks each such approval. | Accepted (Paul) | `decide_first_pastor` |
+| U03 | Low | Roles the pastor holds while covering a leader's time off (`app.acting_assignments()`) would count in the other church. | A pastor covering time off is not "Resident Pastor only" until the cover ends. Checks added. | Fixed | `app.is_resident_pastor_only` |
+| U04 | Low | The target could already be a Network Admin (both senior roles on one account), or have a switched-off network sign-in with roles still on, which `add_network_user` would bring back. | Both refused. Checks added. | Fixed | `appoint_network_pastor` |
+| U05 | Low | `end_network_role` now ends the Network Pastor role. | Paul's choice ("Network Admin sets it"). A Network Admin's role still can't be ended in the app, nor one's own. | Accepted | `end_network_role` |
+| U06 | Info | `can_decide_for_churches` in a network support view hints whether the person viewed has other church roles; the Super-Admin already sees roles in its targets. | Accepted. | Accepted | `my_network_status` |
+| U07 | Info | The U01 race can't be tested in one session. | Accepted. | Accepted | tests |
+
+Score 84/100; U02 accepted by Paul. `npm run check` (497 tests) and `npm run db:test` (2380 of 2380 checks) pass after the fixes.

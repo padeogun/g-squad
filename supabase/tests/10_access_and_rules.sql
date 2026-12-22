@@ -9059,9 +9059,18 @@ select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.
                  like '%appointed by the host%', 'P01: a Network Admin cannot appoint a Network Pastor');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('someone'), 'network_admin'))
                  like '%appointed by the host%', 'P01: ... nor another Network Admin');
+-- Migration 77 (Paul chose "Network Admin sets it"): the Network Admin may now end the Network
+-- Pastor role (tested in the M77 block); another Network Admin's role still stays with the host.
+reset role;
+insert into public.network_role_assignments (network_id, user_id, role)
+values (test.id('netA'), test.id('net_none'), 'network_admin');
+set role authenticated;
 select test.ok(test.err(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and role = %L and is_active))',
-                               test.id('net_pastor'), 'network_pastor')) like '%changed by the host%',
-               'P01: a Network Admin cannot remove the Network Pastor''s role');
+                               test.id('net_none'), 'network_admin')) like '%changed by the host%',
+               'P01: a Network Admin cannot remove another Network Admin''s role');
+reset role;
+delete from public.network_role_assignments where user_id = test.id('net_none') and role = 'network_admin';
+set role authenticated;
 select test.ok(test.err(format('select public.deactivate_network_user(%L)', test.id('net_pastor'))) like '%switched off by the host%',
                'P01: ... nor switch off the Network Pastor''s sign-in');
 reset role;
@@ -9839,10 +9848,12 @@ begin
   insert into test.ids values ('leeds_lead', l);
   insert into public.app_users (id, church_id, display_name) values (l, test.id('leeds'), 'Leeds Lead');
 end $$;
-select test.throws(format($q$ insert into public.support_admins (user_id, church_id, display_name) values (%L, %L, 'X') $q$, test.id('netb_pastor'), test.id('churchA')),
-                   'M75: a network sign-in cannot also be a Super-Admin');
-select test.throws(format('select app.add_network_user(%L, %L, %L)', test.id('nsa'), test.id('netA'), 'X'),
-                   'M75: ... nor a Super-Admin a network sign-in');
+-- Migration 76 (Paul): the network Super-Admin is also the Network Admin, on the same sign-in.
+select app.add_network_user(test.id('nsa'), test.id('netA'), 'Net Support');
+insert into public.network_role_assignments (network_id, user_id, role) values (test.id('netA'), test.id('nsa'), 'network_admin');
+select test.login('nsa'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(app.has_network_role('network_admin'), 'M76: signed in normally, the Super-Admin works as the Network Admin');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
 
 -- Whom each kind of Super-Admin may choose.
 select test.login('nsa'); set role authenticated;
@@ -9852,6 +9863,9 @@ select test.ok(exists (select 1 from public.support_view_targets() where user_id
                and exists (select 1 from public.support_view_targets() where user_id = test.id('net_pastor') and kind = 'network')
                and not exists (select 1 from public.support_view_targets() where user_id = test.id('netb_pastor')),
                'M75: a network Super-Admin chooses leaders of every church in the network, and its network leaders, not another network''s');
+select test.ok(not exists (select 1 from public.support_view_targets() where user_id = test.id('nsa')), 'M76: ... never themself');
+select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('nsa'), 'network')) = 'Choose someone other than yourself',
+               'M76: ... and cannot start a view as themself');
 select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('netb_pastor'), 'network')) = 'Choose an active network leader of your network',
                'M75: ... never another network''s leader');
 select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('net_pastor'), 'church')) = 'Choose an active leader of a church you look after',
@@ -9889,12 +9903,29 @@ select auth.uid() = test.id('net_pastor') as nsv_is_np,
        (select count(*) from public.network_audit_log) as nsv_net_log,
        (select count(*) from public.first_pastor_requests) as nsv_fpr,
        (select count(*) from public.audit_log) as nsv_audit,
+       app.has_network_role('network_admin') as nsv_admin_role,
        test.err(format('select public.set_network_settings(%s, %s)', 3, 5)) as nsv_write \gset
 commit;
 select test.ok(:'nsv_is_np' and :'nsv_aal' = 'aal2', 'M75: in a network view the database answers as the network leader, with network rights on');
 select test.ok(:nsv_figures > 0 and :nsv_net_users > 0, 'M75: ... seeing the figures and the network team as they do');
 select test.ok(:nsv_net_log = 0 and :nsv_fpr = 0 and :nsv_audit = 0, 'M75: ... but not the logs or first Resident Pastor requests (email addresses)');
 select test.ok(:'nsv_write' like '%read-only transaction%', 'M75: nothing can be changed in a network view');
+select test.ok(not :'nsv_admin_role', 'M76: in a view, the Super-Admin''s own Network Admin rights are off');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/grant_network_role') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/end_network_role') = 'Hidden in support view: restricted content',
+               'R96: Network Admin functions are refused in a view');
+reset role;
+select test.ok(not has_function_privilege('authenticated', 'app.support_view_start_checked(uuid,text)', 'execute'),
+               'R96: only the checked wrapper starts a view');
+select test.login('nsa'); set role authenticated;
+select test.ok(public.my_support_view_open(), 'R96: the Edge Function can tell a support view is open, and refuses');
+reset role; select test.login('');
+select test.login('rp'); set role authenticated;
+select test.ok(not public.my_support_view_open(), 'R96: ... and answers only about the caller');
+select test.ok(test.err(format('select * from public.support_view_start(%L)', test.id('rp'))) = 'Only a Super-Admin can do this',
+               'R96: someone else gets the right refusal');
+reset role; select test.login('');
 set role authenticated;
 select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/network_decide') = 'Hidden in support view: restricted content'
                and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/get_person_faith') = 'Hidden in support view: restricted content',
@@ -9959,6 +9990,90 @@ select test.ok(exists (select 1 from public.network_audit_log where action = 'su
                'M75: the end of a network view is recorded too');
 select test.ok((select count(*) = 33 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
                'M75: the restricted tables still carry the support-view policy');
+
+-- ---------- Migration 77: one pastor as Resident Pastor and Network Pastor (Paul, 22 Dec 2026) ----
+select test.ok(app.is_resident_pastor_only(test.id('rp')) and not app.is_resident_pastor_only(test.id('coord'))
+               and not app.is_resident_pastor_only(test.id('net_pastor')),
+               'M77: a Resident Pastor with no other church role is recognised (not the Coordinator, not a network-only sign-in)');
+select id as np_assignment from public.network_role_assignments where user_id = test.id('net_pastor') and role = 'network_pastor' and is_active \gset
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('rp'))) like 'The network already has a Network Pastor%',
+               'M77: one Network Pastor per network');
+select test.lives(format('select public.end_network_role(%L)', :'np_assignment'), 'M77: the Network Admin ends the Network Pastor role');
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('ul_a'))) like 'Choose an active Resident Pastor%',
+               'M77: only a Resident Pastor can be made Network Pastor');
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('net_admin'))) = 'You cannot appoint yourself',
+               'M77: never themself');
+select test.lives(format('select public.appoint_network_pastor(%L)', test.id('rp')), 'M77: the Network Admin makes the Resident Pastor the Network Pastor');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok(exists (select 1 from public.network_audit_log where action = 'appoint_network_pastor' and detail->>'user_id' = test.id('rp')::text)
+               and exists (select 1 from public.audit_log where action = 'network_pastor_appointed' and record_id = test.id('rp') and church_id = test.id('churchA')),
+               'M77: recorded in the network log and in the pastor''s church log');
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('rp'))) = 'Only a Network Admin can do this',
+               'M77: nobody else appoints the Network Pastor');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+-- The one sign-in: church side as Resident Pastor, network side as Network Pastor.
+-- (Leeds has its first Resident Pastor from the P03 checks; switch it off here to have a church
+-- with none, and back on afterwards.)
+update public.role_assignments set is_active = false where church_id = test.id('leeds') and role = 'resident_pastor' and is_active;
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(app.has_role('resident_pastor') and app.has_network_role('network_pastor')
+               and (select is_network_user and has_church_account from public.my_network_status()),
+               'M77: one sign-in holds both roles');
+select test.ok((select can_decide_for_churches from public.my_network_status()), 'M77: ... and the app is told it may decide');
+select set_config('gsquad.network_acting', test.id('leeds')::text, false);
+select test.ok(app.network_acting_church() = test.id('leeds') and app.current_church_id() = test.id('leeds'),
+               'M77: ... and may decide for a church with no Resident Pastor');
+select set_config('gsquad.network_acting', test.id('churchA')::text, false);
+select test.ok(app.network_acting_church() is null, 'M77: ... never for their own church');
+select set_config('gsquad.network_acting', '', false);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+-- With any other church role as well, still no deciding (review 81 Q01/Q02 holds).
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('rp'), 'finance');
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select set_config('gsquad.network_acting', test.id('leeds')::text, false);
+select test.ok(app.network_acting_church() is null, 'M77: a pastor with another church role as well does not decide for other churches');
+select test.ok(not (select can_decide_for_churches from public.my_network_status()), 'M77: ... and the app is told so');
+select set_config('gsquad.network_acting', '', false);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+delete from public.role_assignments where user_id = test.id('rp') and role = 'finance';
+-- Security review U03: nor while covering another leader's time off (their roles would carry).
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role)
+values (test.id('churchA'), test.id('coord'), app.london_today(), app.london_today() + 1, test.id('rp'), 'approved', 'none');
+select test.ok(not app.is_resident_pastor_only(test.id('rp')), 'U03: a Resident Pastor covering time off is not "Resident Pastor only"');
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select set_config('gsquad.network_acting', test.id('leeds')::text, false);
+select test.ok(app.network_acting_church() is null, 'U03: ... and does not decide for other churches meanwhile');
+select set_config('gsquad.network_acting', '', false);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+delete from public.absences where user_id = test.id('coord') and proxy_user_id = test.id('rp') and starts_on = app.london_today();
+select test.ok(app.is_resident_pastor_only(test.id('rp')), 'U03: ... and is again once the cover ends');
+update public.role_assignments set is_active = true where church_id = test.id('leeds') and role = 'resident_pastor' and user_id = test.id('grace');
+-- Security review U04: never someone holding the Network Admin role (host only), nor a sign-in
+-- the host switched off with roles still on.
+update public.network_role_assignments set is_active = false where user_id = test.id('rp') and role = 'network_pastor' and is_active;
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ul_b'), 'resident_pastor');
+insert into public.network_users (id, network_id, display_name) values (test.id('ul_b'), test.id('netA'), 'UL B')
+  on conflict (id) do update set is_active = true;
+insert into public.network_role_assignments (network_id, user_id, role) values (test.id('netA'), test.id('ul_b'), 'network_admin');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('ul_b'))) like '%changed by the host%',
+               'U04: a Network Admin is not also made Network Pastor in the app');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+update public.network_role_assignments set role = 'network_portfolio', portfolio = 'Maturity' where user_id = test.id('ul_b') and role = 'network_admin';
+update public.network_users set is_active = false where id = test.id('ul_b');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('ul_b'))) like '%changed by the host%',
+               'U04: a switched-off sign-in with roles still on is not switched back on');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok(not exists (select 1 from public.network_users where id = test.id('ul_b') and is_active),
+               'U04: ... and stays off');
+delete from public.network_role_assignments where user_id = test.id('ul_b');
+delete from public.network_users where id = test.id('ul_b');
+delete from public.role_assignments where user_id = test.id('ul_b') and role = 'resident_pastor';
+update public.network_role_assignments set is_active = true where user_id = test.id('rp') and role = 'network_pastor';
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

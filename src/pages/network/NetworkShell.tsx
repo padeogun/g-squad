@@ -7,7 +7,7 @@
 //      first time;
 //   3. the pages, with menu items shown by network role (a courtesy: the database decides).
 // A church leader who also holds a network role reaches this from "Network" in the church
-// sidebar, and can go back with "Church app".
+// sidebar, and can go back with "Switch to Church" (migration 77: the one-sign-in switch).
 // Migration 75: a network Super-Admin viewing as a network leader sees these screens too,
 // read-only, with a banner and "End view" in place of "Sign out" (the database enforces it).
 // -------------------------------------------------------------------------------------
@@ -26,7 +26,7 @@ import { supabase } from '../../lib/supabase';
 import { NETWORK_ROLE_LABELS, useNetworkStatus, type NetworkStatus } from '../../data/network';
 import { networkNavFor } from './networkNav';
 import { getSupportView } from '../../lib/supportView';
-import { endSupportView } from '../../data/support';
+import { endSupportView, useMySupportAdmin } from '../../data/support';
 
 const { Card, Notice, Button, SectionHeading } = TEC;
 
@@ -41,6 +41,9 @@ export function NetworkShell() {
   const supportView = getSupportView();
   const leave = () => void (supportView ? endSupportView() : signOut());
   const leaveLabel = supportView ? 'End view' : 'Sign out';
+  // Migration 76: a network leader who is also a Super-Admin can go back to the start page
+  // to view as someone (never asked inside a view, where it answers for the person viewed).
+  const supportAdmin = useMySupportAdmin(!!session && !supportView);
 
   if (status.isPending) return <LoadingState variant="page" />;
   if (status.isError) {
@@ -61,13 +64,13 @@ export function NetworkShell() {
         <div className="auth-card">
           <Card title="No network access">
             <Notice tone="warn" title="This sign-in has no network role">
-              {session?.user.email} is not set up as a network leader. The Network Admin invites portfolio leaders; the
-              Network Admin and Network Pastor are appointed by TEC Manchester.
+              {session?.user.email} is not set up as a network leader. The Network Admin invites portfolio leaders and
+              marks a Resident Pastor as Network Pastor; the Network Admin is appointed by TEC Manchester.
             </Notice>
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
               {st.has_church_account && !supportView && (
                 <Button variant="secondary" onClick={() => navigate('/')}>
-                  Church app
+                  Switch to Church
                 </Button>
               )}
               <Button variant="secondary" onClick={leave}>
@@ -138,7 +141,12 @@ export function NetworkShell() {
       </span>
       {st.has_church_account && !supportView && (
         <a className="app-nav-signout" href="/">
-          Church app
+          Switch to Church
+        </a>
+      )}
+      {!supportView && supportAdmin.data && (
+        <a className="app-nav-signout" href="/">
+          Super-Admin view as
         </a>
       )}
       <button type="button" className="app-nav-signout" onClick={leave}>

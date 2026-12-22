@@ -22,7 +22,18 @@ export const supabase = createClient<Database>(env.supabaseUrl, env.supabaseKey,
   global: {
     fetch: (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-      return fetch(input, withSupportHeader(url, init, getSupportView()));
+      const view = getSupportView();
+      // Review 96 F1: Edge Functions don't know about support views and would act with the
+      // Super-Admin's own rights, so none is called during a view (the server refuses too).
+      if (view && url.includes('/functions/v1/')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ error: 'Read-only support view: end the view first' }), {
+            status: 409,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+      return fetch(input, withSupportHeader(url, init, view));
     },
   },
   auth: {

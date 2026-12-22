@@ -78,6 +78,13 @@ Deno.serve(async (req) => {
   if (userError || !userData.user) return json(401, { error: 'Sign in first' }, cors);
   const actor = userData.user.id;
 
+  // Review 96 F1 (migration 76): a Super-Admin can also be the Network Admin. While one of
+  // their read-only support views is open, nothing is done with their own rights here, so a
+  // form submitted inside a view can never act. They end the view first.
+  const { data: viewOpen, error: viewError } = await asCaller.rpc('my_support_view_open');
+  if (viewError) return json(500, { error: 'Could not check the support view' }, cors);
+  if (viewOpen === true) return json(409, { error: 'End the support view first' }, cors);
+
   // Secret-key client: only for the steps listed at the top of this file.
   const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },

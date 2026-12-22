@@ -76,10 +76,12 @@ export function NetworkDecisions() {
         While a church has no Resident Pastor, its Operations Lead is interim, but cannot approve work they prepared. These
         wait for you. The same rules apply as for a Resident Pastor.
       </PageHeader>
-      {st.has_church_account && (
-        <Notice tone="warn" title="Use your network-only sign-in">
-          This sign-in is also a church sign-in, so the database will refuse these decisions. Sign in with your network-only
-          account to decide.
+      {/* Migration 77: a Resident Pastor with no other church role may decide on the same sign-in;
+          only a sign-in with other church roles is refused, so only that one is warned. */}
+      {st.has_church_account && !st.can_decide_for_churches && (
+        <Notice tone="warn" title="This sign-in cannot decide here">
+          This sign-in also holds church roles other than Resident Pastor, so the database will refuse these decisions.
+          Ask TEC Manchester to end those roles or to set up a network-only sign-in.
         </Notice>
       )}
       {list.isPending && <LoadingState />}

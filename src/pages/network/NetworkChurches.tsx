@@ -3,6 +3,9 @@
 // Resident Pastor; a second network leader (another Network Admin or the Network Pastor)
 // approves; the Network Admin then sends the invitation. The database refuses the person
 // asking (or the person named) approving their own request.
+// Migration 77 (Paul, 22 Dec 2026, "Network Admin sets it"): the Network Admin can also mark
+// a church's Resident Pastor as the network's Network Pastor (one pastor in both roles, on one
+// sign-in with a Church / Network switch), and end it. The database checks every rule.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { TEC } from '../../design-system';
@@ -16,7 +19,11 @@ import {
   REQUEST_STATUS_LABELS,
   slugFromName,
   useAddChurch,
+  useAppointNetworkPastor,
   useChurchCover,
+  useEndNetworkRole,
+  useNetworkLeaders,
+  useNetworkTeam,
   useDecideFirstPastor,
   useFirstPastorRequests,
   useRequestFirstPastor,
@@ -66,6 +73,101 @@ function AddChurch() {
           </Button>
         </div>
       </form>
+    </Card>
+  );
+}
+
+// Who is the Network Pastor, and (for the Network Admin) mark a Resident Pastor as one, or end it.
+function NetworkPastorCard({ me }: { me: string | undefined }) {
+  const team = useNetworkTeam();
+  const leaders = useNetworkLeaders();
+  const appoint = useAppointNetworkPastor();
+  const end = useEndNetworkRole();
+  const confirm = useConfirm();
+  const [pick, setPick] = useState('');
+  const [msg, setMsg] = useState<{ tone: 'ok' | 'danger'; text: string } | null>(null);
+
+  // The current Network Pastor, if any (one per network; the database enforces it).
+  const current = (team.data ?? [])
+    .filter((m) => m.is_active)
+    .flatMap((m) => m.roles.filter((r) => r.role === 'network_pastor').map((r) => ({ member: m, assignment: r.id })))[0];
+  // Candidates: each church's Resident Pastor, never the Network Admin themself.
+  const candidates = (leaders.data ?? []).filter((l) => l.role === 'resident_pastor' && l.user_id !== me);
+
+  async function onAppoint() {
+    const who = candidates.find((c) => c.user_id === pick);
+    if (!who) return;
+    setMsg(null);
+    const ok = await confirm({
+      title: 'Make Network Pastor',
+      message: `Make ${who.display_name} (Resident Pastor, ${who.church_name}) the Network Pastor as well? They keep their church role and use the same sign-in, with a Church / Network switch. Network rights need their two-step code.`,
+      confirmLabel: 'Make Network Pastor',
+    });
+    if (!ok) return;
+    try {
+      await appoint.mutateAsync(who.user_id);
+      setMsg({ tone: 'ok', text: `${who.display_name} is now the Network Pastor.` });
+      setPick('');
+    } catch (e) {
+      setMsg({ tone: 'danger', text: friendlyError(e) });
+    }
+  }
+
+  async function onEnd() {
+    if (!current) return;
+    setMsg(null);
+    const ok = await confirm({
+      title: 'End Network Pastor role',
+      message: `End ${current.member.display_name}'s Network Pastor role? Any church role they hold stays.`,
+      confirmLabel: 'End role',
+    });
+    if (!ok) return;
+    try {
+      await end.mutateAsync(current.assignment);
+      setMsg({ tone: 'ok', text: 'The Network Pastor role is ended.' });
+    } catch (e) {
+      setMsg({ tone: 'danger', text: friendlyError(e) });
+    }
+  }
+
+  return (
+    <Card title="Network Pastor">
+      {(team.isPending || leaders.isPending) && <LoadingState />}
+      {team.isError && <Notice tone="danger">{friendlyError(team.error)}</Notice>}
+      {current ? (
+        <div className="app-form">
+          <p>
+            <strong>{current.member.display_name}</strong> is the Network Pastor.
+          </p>
+          <div>
+            <Button variant="secondary" onClick={() => void onEnd()} disabled={end.isPending}>
+              End Network Pastor role
+            </Button>
+          </div>
+        </div>
+      ) : (
+        team.data && (
+          <div className="app-form">
+            <SelectField
+              id="np-pick"
+              label="Make a Resident Pastor the Network Pastor"
+              hint="They keep their church role and use one sign-in for both."
+              value={pick}
+              onChange={(e) => setPick(e.target.value)}
+              options={[
+                { value: '', label: 'Choose a Resident Pastor' },
+                ...candidates.map((c) => ({ value: c.user_id, label: `${c.display_name} (${c.church_name})` })),
+              ]}
+            />
+            <div>
+              <Button variant="primary" onClick={() => void onAppoint()} disabled={!pick || appoint.isPending}>
+                {appoint.isPending ? 'Saving…' : 'Make Network Pastor'}
+              </Button>
+            </div>
+          </div>
+        )
+      )}
+      {msg && <Notice tone={msg.tone}>{msg.text}</Notice>}
     </Card>
   );
 }
@@ -174,6 +276,9 @@ export function NetworkChurches() {
           </div>
           <div className="app-span-6">
             <AskFirstPastor churches={askable} />
+          </div>
+          <div className="app-span-6">
+            <NetworkPastorCard me={me} />
           </div>
         </div>
       )}

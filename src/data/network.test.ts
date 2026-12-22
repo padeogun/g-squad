@@ -21,6 +21,7 @@ const status = (roles: NetworkStatus['roles']): NetworkStatus => ({
   roles,
   has_two_step: true,
   has_church_account: false,
+  can_decide_for_churches: false,
 });
 
 describe('slugFromName', () => {
