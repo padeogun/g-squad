@@ -8,6 +8,8 @@
 //   3. the pages, with menu items shown by network role (a courtesy: the database decides).
 // A church leader who also holds a network role reaches this from "Network" in the church
 // sidebar, and can go back with "Church app".
+// Migration 75: a network Super-Admin viewing as a network leader sees these screens too,
+// read-only, with a banner and "End view" in place of "Sign out" (the database enforces it).
 // -------------------------------------------------------------------------------------
 import { useState, type MouseEvent } from 'react';
 import { Outlet, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
@@ -23,6 +25,8 @@ import { friendlyError } from '../../data/errors';
 import { supabase } from '../../lib/supabase';
 import { NETWORK_ROLE_LABELS, useNetworkStatus, type NetworkStatus } from '../../data/network';
 import { networkNavFor } from './networkNav';
+import { getSupportView } from '../../lib/supportView';
+import { endSupportView } from '../../data/support';
 
 const { Card, Notice, Button, SectionHeading } = TEC;
 
@@ -33,6 +37,10 @@ export function NetworkShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  // A Super-Admin's read-only view (migration 75): only a network view reaches this shell.
+  const supportView = getSupportView();
+  const leave = () => void (supportView ? endSupportView() : signOut());
+  const leaveLabel = supportView ? 'End view' : 'Sign out';
 
   if (status.isPending) return <LoadingState variant="page" />;
   if (status.isError) {
@@ -57,13 +65,13 @@ export function NetworkShell() {
               Network Admin and Network Pastor are appointed by TEC Manchester.
             </Notice>
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-              {st.has_church_account && (
+              {st.has_church_account && !supportView && (
                 <Button variant="secondary" onClick={() => navigate('/')}>
                   Church app
                 </Button>
               )}
-              <Button variant="secondary" onClick={() => void signOut()}>
-                Sign out
+              <Button variant="secondary" onClick={leave}>
+                {leaveLabel}
               </Button>
             </div>
           </Card>
@@ -128,13 +136,13 @@ export function NetworkShell() {
           <span className="app-nav-profile-role">{roleLine}</span>
         </span>
       </span>
-      {st.has_church_account && (
+      {st.has_church_account && !supportView && (
         <a className="app-nav-signout" href="/">
           Church app
         </a>
       )}
-      <button type="button" className="app-nav-signout" onClick={() => void signOut()}>
-        Sign out
+      <button type="button" className="app-nav-signout" onClick={leave}>
+        {leaveLabel}
       </button>
     </div>
   );
@@ -166,6 +174,17 @@ export function NetworkShell() {
         </div>
         <div className="app-main">
           <main className="app-content" id="main" tabIndex={-1}>
+            {supportView && (
+              // Always on screen in a view, so nobody mistakes it for the leader's own session.
+              <Notice tone="warn" title={`Support view: seeing the network screens as ${supportView.targetName}`}>
+                Read-only: nothing can be changed, approved or sent. The network log and first Resident Pastor requests are
+                hidden. The view ends at{' '}
+                {new Date(supportView.expiresAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.{' '}
+                <Button size="sm" variant="secondary" onClick={() => void endSupportView()}>
+                  End view
+                </Button>
+              </Notice>
+            )}
             <Outlet context={st} />
           </main>
         </div>

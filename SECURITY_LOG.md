@@ -2912,3 +2912,19 @@ No findings above Low. `npm run check` (476 tests) passes after the fixes.
 | N09 | Info | First two-step set-up trusts whoever signs in first with the password (as in migration 73). | Unchanged; the host should watch first sign-ins of network accounts. | Accepted | `TwoStep.tsx` |
 
 `npm run check` (492 tests) and `npm run db:test` (2327 of 2327 checks) pass after the fixes.
+
+## Security review 95 — Network-wide Super-Admin (migration 75, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222190000_network_support_view.sql` (`support_admins.scope`, Super-Admin/network sign-in exclusion triggers, `support_can_view_church`, `support_can_view_network`, two-kind `support_sessions`, recreated `my_support_admin`, `support_view_targets`, `support_view_start`, `support_view_end`, `gsquad_pre_request`, network-view policies), its checks, `src/lib/supportView.ts`, `src/data/support.ts`, `SupportStart.tsx`, `AppShell.tsx`, `NetworkShell.tsx`.
+
+**Checked and sound:** network views stay read-only (`transaction_read_only` before anything runs); the network functions allowed return names, roles, counts and statuses only; deciding, settings and faith calls are refused; keeping aal2 does not switch on `network_acting_church` (only `network_decide` sets it); no church policy depends on aal; callers can't set `gsquad.support_view*` and those flags only narrow access; the session's exactly-one-target constraint holds and the pre-request re-checks session, target and scope on every request; start and end log in the same transaction; recreated functions keep `search_path = ''` and their grants; the `kind` stored in the tab only picks a route (the database takes the kind from the session); no secret in `src/`.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| S01 | Medium | A network view of a network leader who also has a church sign-in reached their church's tables and church functions, logged only in the network log, so that church's Resident Pastor never saw it. | Network views are deny-by-default for tables too: only the network functions and network tables. Church data needs a church view, logged in the church's audit log. Checks R95. | Fixed | `gsquad_pre_request`, `support_view_network_paths` |
+| S02 | Low | The exclusion triggers guard only new rows; two concurrent inserts could both pass. | The migration refuses to run if an existing row mixes the two. Concurrency accepted: network sign-ins come from the server, Super-Admins from host SQL only. | Fixed / accepted | migration 75 |
+| S03 | Info | Display names go into `network_audit_log.detail`, which says ids and role names only. | Accepted, as migration 73 does in `audit_log`; only the Network Admin and Network Pastor read it. | Accepted | `support_view_start` |
+
+`npm run check` (497 tests) and `npm run db:test` (2353 of 2353 checks) pass after the fixes.

@@ -2476,14 +2476,14 @@ isOneToOne: false
                   ]
                 },"support_admins": {
                   Row: {
-                    "church_id": string,"created_at": string,"display_name": string,"is_active": boolean,"user_id": string
+                    "church_id": string,"created_at": string,"display_name": string,"is_active": boolean,"scope": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "church_id": string,"created_at"?: string,"display_name": string,"is_active"?: boolean,"user_id": string
+                    "church_id": string,"created_at"?: string,"display_name": string,"is_active"?: boolean,"scope"?: string,"user_id": string
                   }
                   Update: {
-                    "church_id"?: string,"created_at"?: string,"display_name"?: string,"is_active"?: boolean,"user_id"?: string
+                    "church_id"?: string,"created_at"?: string,"display_name"?: string,"is_active"?: boolean,"scope"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -2496,14 +2496,14 @@ isOneToOne: false
                   ]
                 },"support_sessions": {
                   Row: {
-                    "admin_user_id": string,"church_id": string,"ended_at": string | null,"expires_at": string,"id": string,"started_at": string,"target_user_id": string
+                    "admin_user_id": string,"church_id": string | null,"ended_at": string | null,"expires_at": string,"id": string,"network_id": string | null,"started_at": string,"target_network_user_id": string | null,"target_user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "admin_user_id": string,"church_id": string,"ended_at"?: string | null,"expires_at"?: string,"id"?: string,"started_at"?: string,"target_user_id": string
+                    "admin_user_id": string,"church_id"?: string | null,"ended_at"?: string | null,"expires_at"?: string,"id"?: string,"network_id"?: string | null,"started_at"?: string,"target_network_user_id"?: string | null,"target_user_id"?: string | null
                   }
                   Update: {
-                    "admin_user_id"?: string,"church_id"?: string,"ended_at"?: string | null,"expires_at"?: string,"id"?: string,"started_at"?: string,"target_user_id"?: string
+                    "admin_user_id"?: string,"church_id"?: string | null,"ended_at"?: string | null,"expires_at"?: string,"id"?: string,"network_id"?: string | null,"started_at"?: string,"target_network_user_id"?: string | null,"target_user_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -2517,6 +2517,18 @@ isOneToOne: false
       columns: ["church_id"]
 isOneToOne: false
       referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_sessions_network_id_fkey"
+      columns: ["network_id"]
+isOneToOne: false
+      referencedRelation: "networks"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_sessions_target_network_user_id_fkey"
+      columns: ["target_network_user_id"]
+isOneToOne: false
+      referencedRelation: "network_users"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "support_sessions_target_user_id_fkey"
@@ -3120,7 +3132,7 @@ isOneToOne: false
                            },
 "my_support_admin":
 { Args: Record<PropertyKey, never>; Returns: {
-              "church_name": string,"display_name": string,"two_step": boolean
+              "church_name": string,"display_name": string,"network_name": string,"scope": string,"two_step": boolean
             }[]
                            },
 "network_church_leaders":
@@ -3340,13 +3352,13 @@ isOneToOne: false
 { Args: { "p_session": string }; Returns: undefined
                            },
 "support_view_start":
-{ Args: { "p_target": string }; Returns: {
+{ Args: { "p_kind"?: string,"p_target": string }; Returns: {
               "display_name": string,"expires_at": string,"session_id": string
             }[]
                            },
 "support_view_targets":
 { Args: Record<PropertyKey, never>; Returns: {
-              "display_name": string,"roles": (string)[],"user_id": string
+              "display_name": string,"kind": string,"place": string,"roles": (string)[],"user_id": string
             }[]
                            },
 "team_engagement":

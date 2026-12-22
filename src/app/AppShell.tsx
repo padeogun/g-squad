@@ -140,6 +140,8 @@ export function AppShell() {
 
   if (me.data === null && !supportView && supportAdmin.isPending) return <LoadingState variant="page" />;
   if (me.data === null && !supportView && supportAdmin.data) return <SupportStart admin={supportAdmin.data} />;
+  // Migration 75: a Super-Admin viewing as a network leader belongs on the network screens.
+  if (supportView?.kind === 'network') return <Navigate to="/network" replace />;
   // A network-only sign-in (no church account) belongs on the network screens.
   if (me.data === null && !supportView && network.isPending) return <LoadingState variant="page" />;
   if (me.data === null && !supportView && network.data?.is_network_user) return <Navigate to="/network" replace />;

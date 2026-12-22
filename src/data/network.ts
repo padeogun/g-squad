@@ -296,6 +296,8 @@ export const useNetworkLog = () =>
 // Plain words for the log's actions.
 export const LOG_ACTION_LABELS: Record<string, string> = {
   create_church: 'Church added',
+  support_view_started: 'Super-Admin view started (read-only)',
+  support_view_ended: 'Super-Admin view ended',
   church_joined_network: 'Church joined the network',
   church_left_network: 'Church left the network',
   request_first_pastor: 'First Resident Pastor asked for',
