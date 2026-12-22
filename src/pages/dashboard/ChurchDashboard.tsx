@@ -1,7 +1,7 @@
 // -------------------------------------------------------------------------------------
 // Church Dashboard (Bento Command layout): asymmetric hero bento pairing the obsidian-
 // emerald Sunday & volunteer readiness pillar with live risk signals and the Attention
-// Inbox right above the fold, followed by tabbed Operations / Health & focus bento grids.
+// Inbox right above the fold, followed by tabbed Health & focus / Operations bento grids.
 // Totals only: no names or personal details beyond each leader's own scope (spec).
 // Figures come from public.church_dashboard(), capacity_calendar (R04), and v_project_inputs.
 // -------------------------------------------------------------------------------------
@@ -29,9 +29,10 @@ import { Tabs, type TabItem } from '../../components/Tabs';
 const { Card, Notice, StatTile, Chip, Button } = TEC;
 
 type DashboardView = 'operations' | 'health' | 'all';
+// Health & focus leads: it is the view that opens (Paul, 22 Dec 2026), so it is also the first tab.
 const DASHBOARD_TABS: readonly TabItem<DashboardView>[] = [
-  { id: 'operations', label: 'Operations' },
   { id: 'health', label: 'Health & focus' },
+  { id: 'operations', label: 'Operations' },
   { id: 'all', label: 'All' },
 ];
 
@@ -98,7 +99,7 @@ export function ChurchDashboard() {
   // Read once per visit (render must not read the clock directly).
   const [year] = useState(() => new Date().getFullYear());
   const [allUnits, setAllUnits] = useState(false);
-  const [view, setView] = useState<DashboardView>('operations');
+  const [view, setView] = useState<DashboardView>('health');
 
   // DOW distribution of project/event start dates (counts only; RLS on `projects` applies).
   const projectsByDow = useQuery({
@@ -247,6 +248,34 @@ export function ChurchDashboard() {
         id={`dash-panel-${view}`}
         aria-labelledby={`dash-tab-${view}`}
       >
+        {/* Health & focus comes first in the page, so it sits on top when All is chosen. */}
+        {(view === 'health' || view === 'all') && (
+          <>
+            {/* Migration 33: the four focus areas this quarter (counts only). */}
+            <div className="app-span-12">
+              <FocusSummaryCard />
+            </div>
+
+            <div className={showRhythm ? 'app-span-6' : 'app-span-12'}>
+              <Card className="app-bounded" title="Engagement mix">
+                <EngagementBar mix={d.engagement} />
+              </Card>
+            </div>
+            {/* Rhythm chart: left out if no projects have a start date yet. */}
+            {showRhythm && (
+              <div className="app-span-6">
+                <Card className="app-bounded" title="Project start days">
+                  <EventRhythm counts={projectsByDow.data!} />
+                </Card>
+              </div>
+            )}
+
+            <div className="app-span-12">
+              <ServingRulesCard folded />
+            </div>
+          </>
+        )}
+
         {(view === 'operations' || view === 'all') && (
           <>
             <div className="app-span-8">
@@ -319,33 +348,6 @@ export function ChurchDashboard() {
             {/* Steps 3 to 5 (migration 30): fair share, rest and leaders' load. */}
             <div className="app-span-12">
               <FairShareCard month={d.as_of.slice(0, 7) + '-01'} />
-            </div>
-          </>
-        )}
-
-        {(view === 'health' || view === 'all') && (
-          <>
-            {/* Migration 33: the four focus areas this quarter (counts only). */}
-            <div className="app-span-12">
-              <FocusSummaryCard />
-            </div>
-
-            <div className={showRhythm ? 'app-span-6' : 'app-span-12'}>
-              <Card className="app-bounded" title="Engagement mix">
-                <EngagementBar mix={d.engagement} />
-              </Card>
-            </div>
-            {/* Rhythm chart: left out if no projects have a start date yet. */}
-            {showRhythm && (
-              <div className="app-span-6">
-                <Card className="app-bounded" title="Project start days">
-                  <EventRhythm counts={projectsByDow.data!} />
-                </Card>
-              </div>
-            )}
-
-            <div className="app-span-12">
-              <ServingRulesCard folded />
             </div>
           </>
         )}

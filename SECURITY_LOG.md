@@ -2967,3 +2967,13 @@ No findings above Low. `npm run check` (476 tests) passes after the fixes.
 | U07 | Info | The U01 race can't be tested in one session. | Accepted. | Accepted | tests |
 
 Score 84/100; U02 accepted by Paul. `npm run check` (497 tests) and `npm run db:test` (2380 of 2380 checks) pass after the fixes.
+
+## Security review 98 — Church Dashboard opens on Health & focus (UI only, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `src/pages/dashboard/ChurchDashboard.tsx` and its new test. The Health & focus tab is first and opens by default; under All its cards sit above Operations. No database, Edge Function or dependency change.
+
+**Checked and sound:** the moved cards are otherwise identical; `allowed`, `seesCapacity`, `SUMMARY_READERS` and the serving rules' edit check are unchanged. No role gains data: every dashboard role could already open any tab, and the database still decides what each query returns. The test holds no secrets or member data.
+
+**Findings:** No findings.
+
+`npm run check` (500 tests) passes. `npm run db:test` was not run: nothing in the database changed.
