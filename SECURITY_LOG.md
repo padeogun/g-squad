@@ -2890,3 +2890,41 @@ No findings above Low. `npm run check` (476 tests) passes after the fixes.
 **Findings:** No findings.
 
 `npm run lint` passes.
+
+## Security review 94 — Network figures packs and network screens (migration 74, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222180000_network_figures_and_screens.sql` (`network_settings`, `figures_packs`, `compute_figures`, `figures_pack_preview`, `submit_figures_pack`, `network_figures`, `network_church_leaders`, `my_network_status`, re-created `go_live_reset`), its checks in `supabase/tests/10_access_and_rules.sql`, `src/data/network.ts`, `src/components/TwoStep.tsx`, `src/pages/network/*`, `src/pages/admin/FiguresPack.tsx`, `SupportStart.tsx`, `AppShell.tsx`, `router.tsx`, `navigation.ts`.
+
+**Checked and sound:** every new security-definer function sets `search_path = ''`; `app.*` helpers are revoked from every API role; both tables have RLS and only SELECT; packs are read whole only by their own church's Resident Pastor, Operations Lead and G-Squad Coordinator; the network reads only through `network_figures`, scoped to its own network and only with two-step sign-in; figures are worked out by the server, never changed (guard trigger) and deleted only by the system; version races are locked; month and settings inputs are bounded; sends and settings changes go to both audit logs; `my_network_status` answers about the caller only; the leaders list has names and roles only; no faith fields, notes or ASHLIE scoring; no XSS (log detail flattened to plain values); no secret in `src/`; `go_live_reset` is unchanged apart from `'figures_packs'` in its list. The Super-Admin view refuses every new function (not on its allow-list).
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| N01 | Medium | Every network role, the Network Admin included, read every church's figures; migration 65 says the Network Admin sees no church figures. | `network_figures` needs the Network Pastor or a portfolio role; only the Network Pastor changes the definitions; the menu hides Figures from the Network Admin. Checks R94. | Fixed | migration 74, `networkNav.ts`, `NetworkFigures.tsx` |
+| N02 | Low | A hidden joined or left count could be worked out from the shown total's month-on-month change. | Joined and left are hidden together when either is small. Residual: the net change stays visible, but not how it splits. Check R94. | Fixed | `network_figures` |
+| N03 | Low | Lowering the threshold later revealed small numbers in packs already sent. | Each pack stores the threshold it was sent with; the network uses the larger of that and today's. Check R94. | Fixed | `figures_packs`, `network_figures` |
+| N04 | Low | Re-sending an old month after a deletion request lowers a count, which hints at a removal. | Accepted: counts only, the network sees the latest version only, and deletions are rare and lawful. | Accepted | — |
+| N05 | Low | The checksum left out network, window and sender. | Checksum covers every column sent; immutability rests on the trigger and revoked rights. | Fixed | `submit_figures_pack` |
+| N06 | Low | Packs from a church still on sample data sat beside real ones unmarked. | `network_figures` returns `church_is_live`; the screen marks "sample data" with a notice. The go-live reset deletes the church's packs. Check R94. | Fixed | migration 74, `NetworkFigures.tsx` |
+| N07 | Low | Missing negative checks. | Added: Network Admin gets no figures, another church's leader reads no packs, the trigger refuses change and delete even with table rights, no direct inserts, threshold 2 and 11 refused. | Fixed | tests |
+| N08 | Info | In a Super-Admin view, raw `figures_packs` and `network_settings` can be read (counts only, not restricted content). | Accepted. | Accepted | — |
+| N09 | Info | First two-step set-up trusts whoever signs in first with the password (as in migration 73). | Unchanged; the host should watch first sign-ins of network accounts. | Accepted | `TwoStep.tsx` |
+
+`npm run check` (492 tests) and `npm run db:test` (2327 of 2327 checks) pass after the fixes.
+
+## Security review 95 — Network-wide Super-Admin (migration 75, 22 Dec 2026)
+
+**Date:** 22 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261222190000_network_support_view.sql` (`support_admins.scope`, Super-Admin/network sign-in exclusion triggers, `support_can_view_church`, `support_can_view_network`, two-kind `support_sessions`, recreated `my_support_admin`, `support_view_targets`, `support_view_start`, `support_view_end`, `gsquad_pre_request`, network-view policies), its checks, `src/lib/supportView.ts`, `src/data/support.ts`, `SupportStart.tsx`, `AppShell.tsx`, `NetworkShell.tsx`.
+
+**Checked and sound:** network views stay read-only (`transaction_read_only` before anything runs); the network functions allowed return names, roles, counts and statuses only; deciding, settings and faith calls are refused; keeping aal2 does not switch on `network_acting_church` (only `network_decide` sets it); no church policy depends on aal; callers can't set `gsquad.support_view*` and those flags only narrow access; the session's exactly-one-target constraint holds and the pre-request re-checks session, target and scope on every request; start and end log in the same transaction; recreated functions keep `search_path = ''` and their grants; the `kind` stored in the tab only picks a route (the database takes the kind from the session); no secret in `src/`.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| S01 | Medium | A network view of a network leader who also has a church sign-in reached their church's tables and church functions, logged only in the network log, so that church's Resident Pastor never saw it. | Network views are deny-by-default for tables too: only the network functions and network tables. Church data needs a church view, logged in the church's audit log. Checks R95. | Fixed | `gsquad_pre_request`, `support_view_network_paths` |
+| S02 | Low | The exclusion triggers guard only new rows; two concurrent inserts could both pass. | The migration refuses to run if an existing row mixes the two. Concurrency accepted: network sign-ins come from the server, Super-Admins from host SQL only. | Fixed / accepted | migration 75 |
+| S03 | Info | Display names go into `network_audit_log.detail`, which says ids and role names only. | Accepted, as migration 73 does in `audit_log`; only the Network Admin and Network Pastor read it. | Accepted | `support_view_start` |
+
+`npm run check` (497 tests) and `npm run db:test` (2353 of 2353 checks) pass after the fixes.

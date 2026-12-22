@@ -35,6 +35,22 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
+      // Migration 74: network leaders' screens, in their own shell (network sign-ins have no
+      // church account, so the church AppShell would turn them away).
+      {
+        path: '/network',
+        element: lazyRoute(() => import('../pages/network/NetworkShell').then((m) => ({ default: m.NetworkShell }))),
+        children: [
+          { index: true, element: lazyRoute(() => import('../pages/network/NetworkOverview').then((m) => ({ default: m.NetworkOverview }))) },
+          { path: 'decisions', element: lazyRoute(() => import('../pages/network/NetworkDecisions').then((m) => ({ default: m.NetworkDecisions }))) },
+          { path: 'churches', element: lazyRoute(() => import('../pages/network/NetworkChurches').then((m) => ({ default: m.NetworkChurches }))) },
+          { path: 'figures', element: lazyRoute(() => import('../pages/network/NetworkFigures').then((m) => ({ default: m.NetworkFigures }))) },
+          { path: 'leaders', element: lazyRoute(() => import('../pages/network/NetworkLeaders').then((m) => ({ default: m.NetworkLeaders }))) },
+          { path: 'team', element: lazyRoute(() => import('../pages/network/NetworkTeam').then((m) => ({ default: m.NetworkTeam }))) },
+          { path: 'log', element: lazyRoute(() => import('../pages/network/NetworkLog').then((m) => ({ default: m.NetworkLog }))) },
+          { path: '*', element: <NotFound /> },
+        ],
+      },
       {
         element: <AppShell />,
         children: [
@@ -87,6 +103,8 @@ export const router = createBrowserRouter([
           { path: '/resources/:id', element: lazyRoute(() => import('../pages/resources/ResourcePage').then((m) => ({ default: m.ResourcePage }))) },
           // Migration 59: sample data and go-live reset (G-Squad Coordinator).
           { path: '/admin/data', element: lazyRoute(() => import('../pages/admin/DataControls').then((m) => ({ default: m.DataControls }))) },
+          // Migration 74: the church's monthly figures pack for the network.
+          { path: '/network-figures', element: lazyRoute(() => import('../pages/admin/FiguresPack').then((m) => ({ default: m.FiguresPack }))) },
           ...PLACEHOLDER_ITEMS.map((i) => ({
             path: i.path,
             element: <ComingSoon title={i.label} slice={i.slice} />,
