@@ -1,26 +1,22 @@
 // -------------------------------------------------------------------------------------
-// Sunday Operations: every Sunday's service grid, coming and past, with its status, and (for
-// the Operations Lead) "Set up a Sunday", which creates the Sunday's project and grid in one
-// step (public.create_sunday_service, migration 19).
-// Coming Sundays use the TEC DateBlock so upcoming services scan at a glance; Past Sundays
-// stay in a paginated DataTable.
+// Sunday Operations (Bento Command layout): asymmetric hero highlighting the next
+// upcoming Sunday alongside status summary tiles, a toggleable Set-up card, a 2-column
+// Coming Sundays DateBlock bento grid, and Past Sundays in a paginated DataTable.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { DataTable } from '../../components/DataTable';
-import { PageHeader } from '../../components/PageHeader';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { finaliseDeadline, mediumDate, nextSunday, shortDate, todayIso, useSundays, type Grid } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { GridStatus } from './GridStatus';
 import { LoadingState } from '../../components/LoadingState';
-// Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
-const { Card, Button, TextField, Notice, DateBlock } = TEC;
+const { Card, Button, TextField, Notice, DateBlock, StatTile } = TEC;
 
 const MONTHS_SHORT = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'] as const;
 
@@ -41,6 +37,10 @@ export function Sundays() {
 
   // Open the set-up card automatically when the Operations Lead has no coming Sundays yet.
   const showSetup = canBuild && (setupOpen || (sundays.isSuccess && coming.length === 0));
+  const nextGrid = coming[0] ?? null;
+  const approvedCount = coming.filter((g) => g.status === 'approved').length;
+  const draftCount = coming.filter((g) => g.status === 'draft').length;
+  const awaitingCount = coming.filter((g) => g.status === 'finalised').length;
 
   const table = (list: Grid[]) => (
     <DataTable
@@ -53,7 +53,6 @@ export function Sundays() {
       ]}
       rows={list.map((g) => ({
         id: g.id,
-        // "Sun 25 Oct 2026": the long form wrapped over several lines on phones (8 Dec 2026).
         date: (
           <Link to={`/sundays/${g.id}`} className="app-row-link">
             {mediumDate(g.service_date)}
@@ -73,29 +72,76 @@ export function Sundays() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Sundays and events"
-        title="Sunday Operations"
-        actions={
-          canBuild ? (
-            <Button
-              type="button"
-              variant={showSetup ? 'secondary' : 'primary'}
-              size="sm"
-              icon={showSetup ? 'close' : 'calendar'}
-              aria-expanded={showSetup}
-              onClick={() => setSetupOpen((open) => !open)}
-            >
-              {showSetup ? 'Hide set-up' : 'Set up a Sunday'}
-            </Button>
-          ) : undefined
-        }
-      >
-        One service each Sunday. The Operations Lead builds the grid, finalises it by the Thursday before, and the
-        Resident Pastor approves it.
-      </PageHeader>
-      <ResourcesHere place="sunday_operations" />
+      <section className="bento-hero-grid" aria-label="Sunday Operations overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-copy">
+            <span className="bento-hero-eyebrow">Sundays and events</span>
+            <h1 className="bento-hero-title">Sunday Operations</h1>
+            <p className="bento-hero-sub">
+              One service each Sunday. Build the grid, finalise by Thursday, and approve.
+            </p>
+          </div>
+
+          {nextGrid && (
+            <div className="bento-hero-sunday">
+              <div className="bento-hero-sunday-head">
+                <span className="bento-hero-sunday-label">
+                  Next · {mediumDate(nextGrid.service_date)}
+                </span>
+                <GridStatus grid={nextGrid} />
+              </div>
+              {nextGrid.theme && <p className="bento-hero-sunday-note">{nextGrid.theme}</p>}
+              <p className="bento-hero-sunday-note">
+                Finalise by {shortDate(finaliseDeadline(nextGrid.service_date))}
+              </p>
+            </div>
+          )}
+
+          <div className="bento-hero-actions">
+            {nextGrid && (
+              <Link to={`/sundays/${nextGrid.id}`} className="tec-btn tec-btn-lime tec-btn-sm">
+                Open next grid →
+              </Link>
+            )}
+            {canBuild && (
+              <button
+                type="button"
+                className="bento-hero-ghost"
+                aria-expanded={showSetup}
+                onClick={() => setSetupOpen((open) => !open)}
+              >
+                {showSetup ? 'Hide set-up' : '+ Set up a Sunday'}
+              </button>
+            )}
+            <Link to="/rota" className="bento-hero-ghost">
+              Rota
+            </Link>
+            <Link to="/attendance" className="bento-hero-ghost">
+              Attendance
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile label="Coming Sundays" value={sundays.data ? coming.length : '–'} note="scheduled ahead" />
+            <StatTile
+              label="Approved"
+              value={sundays.data ? approvedCount : '–'}
+              note={awaitingCount ? `${awaitingCount} awaiting approval` : 'ready for Sunday'}
+            />
+            <StatTile
+              label="Drafts"
+              value={sundays.data ? draftCount : '–'}
+              note="still being built"
+            />
+          </div>
+          <ResourcesHere place="sunday_operations" />
+        </div>
+      </section>
+
       {showSetup && <SetUpSunday existing={(sundays.data ?? []).map((g) => g.service_date)} />}
+
       <Card title={`Coming Sundays (${coming.length})`}>
         {sundays.isPending && <LoadingState variant="table" />}
         {sundays.error && <Notice tone="danger">{friendlyError(sundays.error)}</Notice>}
@@ -106,11 +152,11 @@ export function Sundays() {
           </div>
         )}
         {coming.length > 0 && (
-          <ul className="app-sunday-list" aria-label="Coming Sundays">
+          <ul className="bento-sunday-grid" aria-label="Coming Sundays">
             {coming.map((g) => {
               const { day, month } = dateParts(g.service_date);
               return (
-                <li key={g.id} className="app-sunday-item">
+                <li key={g.id} className="app-sunday-item bento-sunday-card">
                   <DateBlock day={day} month={month} />
                   <div className="app-sunday-main">
                     <div className="app-sunday-top">
@@ -144,7 +190,6 @@ export function Sundays() {
 function SetUpSunday({ existing }: { existing: string[] }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
-  // Default to the first Sunday from today that has no grid yet.
   const [date, setDate] = useState(() => {
     let d = nextSunday();
     while (existing.includes(d)) d = nextSunday(new Date(new Date(`${d}T12:00:00Z`).getTime() + 86_400_000));
@@ -174,7 +219,6 @@ function SetUpSunday({ existing }: { existing: string[] }) {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault();
-    // Same checks as the database, shown by the field first.
     if (new Date(`${date}T12:00:00Z`).getUTCDay() !== 0) return setError('Choose a Sunday.');
     if (existing.includes(date)) return setError('That Sunday already has a grid.');
     if (ends <= starts) return setError('The service must end after it starts.');
