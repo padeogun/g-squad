@@ -29,11 +29,13 @@ import { useLedPeople } from '../../data/committeeTasks';
 import { AutoText } from '../../components/AutoText';
 import { moneyLine, parseGbp, type MoneyKind } from '../../data/money';
 import { ActualAmount, MoneyPanel } from './MoneyPanel';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 const { Card, Notice, Button, TextField, SelectField } = TEC;
 
 export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolean }) {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const ms = useMilestones(p.id);
   const [today] = useState(todayIso);
   const blank = { title: '', output: '', due_on: '', person_id: '', kind: '' as MoneyKind | '', estimate: '', note: '' };
@@ -214,8 +216,17 @@ export function MilestonesCard({ p, canManage }: { p: Project; canManage: boolea
                       <Button
                         variant="quiet"
                         disabled={remove.isPending}
-                        onClick={() => {
-                          if (window.confirm(`Remove "${m.title}"?`)) remove.mutate(m.id);
+                        onClick={async () => {
+                          if (
+                            await confirm({
+                              title: 'Remove milestone?',
+                              message: `Remove "${m.title}"?`,
+                              confirmLabel: 'Remove',
+                              tone: 'danger',
+                            })
+                          ) {
+                            remove.mutate(m.id);
+                          }
                         }}
                       >
                         Remove

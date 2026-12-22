@@ -79,6 +79,7 @@ export function BackupRestore() {
   // Restore state
   const [restoreFile, setRestoreFile] = useState<BackupFile | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -101,12 +102,13 @@ export function BackupRestore() {
   const { request: restore } = useRestoreActions();
 
   async function exportBackup() {
+    setExportError(null);
     const { data, error } = await supabase
       .from('service_attendance')
       .select(BACKUP_COLUMNS.join(','))
       .order('service_date', { ascending: false });
     if (error) {
-      alert(`Export failed: ${error.message}`);
+      setExportError(error.message);
       return;
     }
     const backup: BackupFile = {
@@ -206,6 +208,11 @@ export function BackupRestore() {
               tone={currentCount.data > 0 ? 'brand' : 'default'}
             />
           </div>
+        )}
+        {exportError && (
+          <Notice tone="danger" title="Export failed">
+            {exportError}
+          </Notice>
         )}
         <div>
           <Button variant="secondary" icon="download" onClick={exportBackup}>

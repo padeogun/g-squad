@@ -5,10 +5,12 @@
 // hides buttons from people who can't use them and shows the database's reason if it says no.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { DataTable } from '../../components/DataTable';
+import { PageHeader } from '../../components/PageHeader';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { formById, toRow, validate, type FieldDef, type FormDef, type LookupName } from '../../data/forms';
@@ -17,7 +19,7 @@ import { NotFound } from '../NotFound';
 import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip } = TEC;
+const { Card, Button, TextField, SelectField, Checkbox, Notice, Chip } = TEC;
 
 type Row = Record<string, unknown> & { id: string };
 type Values = Record<string, string | boolean>;
@@ -39,6 +41,7 @@ export function ReferenceForm() {
 function FormScreen({ def }: { def: FormDef }) {
   const me = useMe();
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const canEdit = hasRole(me.data, ...def.editRoles);
   // null = panel closed; '' = adding a new row; an id = editing that row.
   const [editing, setEditing] = useState<string | null>(null);
@@ -79,12 +82,20 @@ function FormScreen({ def }: { def: FormDef }) {
 
   return (
     <>
-      <SectionHeading eyebrow="Reference forms" title={def.title} rule>
+      <PageHeader
+        eyebrow="Reference forms"
+        title={def.title}
+        breadcrumb={[{ label: 'Reference forms', to: '/admin' }, { label: def.title }]}
+        actions={
+          canEdit && !def.fixedRows && editing === null ? (
+            <Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('')}>
+              Add a {def.singular}
+            </Button>
+          ) : undefined
+        }
+      >
         {def.description}
-      </SectionHeading>
-      <p style={{ margin: 0 }}>
-        <Link to="/admin">All reference forms</Link>
-      </p>
+      </PageHeader>
 
       {!canEdit && (
         <Notice tone="info" title="View only">
@@ -108,19 +119,15 @@ function FormScreen({ def }: { def: FormDef }) {
         />
       )}
 
-      <Card
-        title={`${def.title} (${rows.data?.length ?? 0})`}
-        action={
-          canEdit && !def.fixedRows && editing === null ? (
-            <Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('')}>
-              Add a {def.singular}
-            </Button>
-          ) : undefined
-        }
-      >
-        {rows.isPending && <LoadingState />}
+      <Card title={`${def.title} (${rows.data?.length ?? 0})`}>
+        {rows.isPending && <LoadingState variant="table" />}
         {rows.error && <Notice tone="danger">{friendlyError(rows.error)}</Notice>}
-        {rows.data && rows.data.length === 0 && <p>Nothing here yet.</p>}
+        {rows.data && rows.data.length === 0 && (
+          <div className="app-empty">
+            <p className="app-empty-title">Nothing here yet</p>
+            <p className="app-empty-body">Add the first {def.singular} to populate this list.</p>
+          </div>
+        )}
         {rows.data && rows.data.length > 0 && (
           <DataTable
             columns={[
@@ -156,8 +163,17 @@ function FormScreen({ def }: { def: FormDef }) {
                           size="sm"
                           variant="quiet"
                           disabled={remove.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Remove ${String(r.name ?? 'this item')}? This can't be undone.`)) remove.mutate(r);
+                          onClick={async () => {
+                            if (
+                              await confirm({
+                                title: `Remove ${String(r.name ?? 'this item')}?`,
+                                message: "This can't be undone.",
+                                confirmLabel: 'Remove',
+                                tone: 'danger',
+                              })
+                            ) {
+                              remove.mutate(r);
+                            }
                           }}
                         >
                           Remove

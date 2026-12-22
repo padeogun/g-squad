@@ -7,10 +7,76 @@
    look (17 Dec 2026, tokens.skins) can give it its own surface without changing buttons. */
 .app-shell { display: flex; min-height: 100vh; background: var(--surface); }
 .app-nav { flex: none; background: var(--nav-bg); border-right: 1px solid var(--nav-edge); }
-.app-nav .tec-nav { min-height: 100vh; position: sticky; top: 0; }
+.app-nav .tec-nav { height: 100vh; position: sticky; top: 0; overflow-y: auto; gap: var(--space-5); }
+.app-nav-groups { display: flex; flex-direction: column; gap: 14px; }
+.app-nav-backdrop { display: none; }
 .app-phonebar { display: none; }
 .app-main { flex: 1; min-width: 0; }
-.app-content { max-width: var(--content-max); margin: 0 auto; padding: var(--space-8) var(--space-6); display: flex; flex-direction: column; gap: var(--space-6); }
+.app-content { max-width: var(--content-max); margin: 0 auto; padding: var(--space-8) var(--space-6) calc(var(--space-16) + var(--space-4)); display: flex; flex-direction: column; gap: var(--space-6); }
+
+/* Sidebar account footer: pinned to the bottom on desktop and inside the phone drawer. */
+.app-nav-footer {
+  margin-top: auto;
+  padding-top: var(--space-4);
+  border-top: 1px solid color-mix(in srgb, var(--on-nav) 16%, transparent);
+}
+.app-nav-account { display: flex; flex-direction: column; gap: var(--space-2); }
+.app-nav-profile {
+  display: flex !important;
+  align-items: center;
+  gap: 10px !important;
+  padding: 8px 10px !important;
+  min-height: 48px !important;
+  border-radius: var(--radius-sm);
+  color: var(--on-nav);
+  text-decoration: none;
+}
+.app-nav-avatar {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 12px/1 var(--font-display);
+  background: color-mix(in srgb, var(--on-nav) 16%, transparent);
+  color: var(--on-nav);
+}
+.app-nav-profile[aria-current="page"] .app-nav-avatar {
+  background: color-mix(in srgb, var(--on-nav-active) 16%, transparent);
+  color: var(--on-nav-active);
+}
+.app-nav-profile-text { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+.app-nav-profile-name {
+  font: 600 13px/18px var(--font-sans);
+  color: var(--on-nav);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-nav-profile-role {
+  font: 500 11px/15px var(--font-sans);
+  color: var(--on-nav-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.app-nav-profile[aria-current="page"] .app-nav-profile-name,
+.app-nav-profile[aria-current="page"] .app-nav-profile-role { color: var(--on-nav-active); }
+.app-nav-signout {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid color-mix(in srgb, var(--on-nav) 24%, transparent);
+  background: transparent;
+  color: var(--on-nav-muted);
+  font: 600 13px/1 var(--font-sans);
+  cursor: pointer;
+  text-align: center;
+}
+.app-nav-signout:hover { background: var(--nav-hover); color: var(--on-nav); border-color: color-mix(in srgb, var(--on-nav) 38%, transparent); }
+.app-nav-signout:focus-visible { outline: 2px solid var(--on-nav); outline-offset: 2px; }
 
 /* Top bar inside the content: page title on the left, the signed-in user on the right. */
 .app-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-4); }
@@ -26,27 +92,135 @@
 .app-profile-roles { list-style: none; margin: 0 0 var(--space-3); padding: 0; display: grid; gap: var(--space-2); }
 .app-profile-roles li { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
 
-/* Phones: a navy bar with a Menu button; the sidebar opens full width beneath it. */
+/* Phones: compact sticky bar with profile avatar + Menu; sidebar opens as a slide-over drawer. */
 @media (max-width: 860px) {
   .app-shell { flex-direction: column; }
-  .app-phonebar { display: flex; align-items: center; gap: var(--space-3); position: sticky; top: 0; z-index: 5; min-height: 56px; padding: 0 var(--space-4); background: var(--nav-bg); color: var(--on-nav); border-bottom: 1px solid var(--nav-edge); }
-  .app-phonebar img { border-radius: 50%; }
-  .app-phonebar-title { flex: 1; font: 700 18px/24px var(--font-display); }
-  .app-menu-button { min-height: var(--control-height); padding: 0 var(--space-4); border: 1.5px solid var(--on-nav-muted); border-radius: var(--radius-pill); background: transparent; color: var(--on-nav); font: 600 14px/1 var(--font-sans); cursor: pointer; }
+  .app-phonebar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    min-height: 56px;
+    padding: 0 var(--space-4);
+    background: var(--nav-bg);
+    color: var(--on-nav);
+    border-bottom: 1px solid var(--nav-edge);
+  }
+  .app-phonebar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex: 1;
+    min-width: 0;
+    color: var(--on-nav);
+    text-decoration: none;
+  }
+  .app-phonebar-brand img { border-radius: 50%; flex: none; }
+  .app-phonebar-title {
+    font: 700 18px/24px var(--font-display);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .app-phonebar-avatar {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, var(--on-nav) 18%, transparent);
+    color: var(--on-nav);
+    font: 700 12px/1 var(--font-display);
+    text-decoration: none;
+  }
+  .app-phonebar-avatar:focus-visible { outline: 2px solid var(--on-nav); outline-offset: 2px; }
+  .app-menu-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 0 14px;
+    border: 1.5px solid color-mix(in srgb, var(--on-nav) 45%, transparent);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--on-nav);
+    font: 600 13px/1 var(--font-sans);
+    cursor: pointer;
+  }
   .app-menu-button:focus-visible { outline: 2px solid var(--on-nav); outline-offset: 2px; }
+  .app-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    background: rgba(14, 30, 58, 0.48);
+  }
   .app-nav { display: none; }
-  .app-nav[data-open="true"] { display: block; }
-  /* Brand block is already in the phone bar, so hide it in the opened menu. */
-  .app-nav .tec-nav { width: 100%; min-height: 0; position: static; }
-  .app-nav .tec-nav-brand { display: none; }
-  .app-content { padding: var(--space-6) var(--space-4); }
+  .app-nav[data-open="true"] {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(300px, 86vw);
+    z-index: 50;
+    overflow-y: auto;
+    box-shadow: var(--shadow-float);
+  }
+  .app-nav .tec-nav { width: 100%; height: auto; min-height: 100%; position: static; overflow-y: visible; }
+  .app-content { padding: var(--space-5) var(--space-4) calc(var(--space-16) + var(--space-4)); }
 }
 
-/* Sign-in: one centred card on the surface colour. */
+/* Sign-in: branded navy-capped panel centred on the surface colour. */
 .auth-page { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6) var(--space-4); background: var(--surface); box-sizing: border-box; }
-.auth-card { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: var(--space-4); }
+.auth-card { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: var(--space-4); }
 .auth-brand { display: flex; align-items: center; gap: var(--space-3); }
 .auth-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.auth-panel {
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+.auth-panel-head {
+  background: var(--navy);
+  color: var(--on-navy);
+  padding: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+.auth-panel-brand { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.auth-panel-church {
+  font: 600 11px/14px var(--font-display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--on-navy-muted);
+}
+.auth-panel-title {
+  margin: 2px 0 0;
+  font: 700 24px/30px var(--font-display);
+  color: var(--on-navy);
+  letter-spacing: -0.01em;
+}
+.auth-panel-body {
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.app-otp-input {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  font-variant-numeric: tabular-nums;
+}
+.auth-footnote { text-align: center; color: var(--ink-muted); margin: 0; }
 
 /* Skip link: hidden until focused, for keyboard users. */
 .skip-link { position: absolute; left: -9999px; top: var(--space-2); }
@@ -617,14 +791,13 @@
 
 /* ---------- Attendance comparison report charts (2 Dec 2026) ---------- */
 
-/* Chart-specific palette defined here so they're central but don't pollute tokens.json.
-   Override per theme if the design system gains a dark palette later. */
+/* Chart series mapped to TEC tokens so attendance charts stay accessible in light, dark and skins. */
 .app-attend-chart {
   --chart-male:    var(--navy);        /* men / boys */
-  --chart-female:  #c0417b;            /* women / girls — rose (not in tokens) */
-  --chart-infant:  #0a7d7f;            /* infants — teal */
-  --chart-teach-m: #3e7ec4;            /* male teachers — mid-blue */
-  --chart-teach-f: #7b52a8;            /* female teachers — purple */
+  --chart-female:  var(--value-4);     /* women / girls — rose */
+  --chart-infant:  var(--value-5);     /* infants — teal */
+  --chart-teach-m: var(--data-2);      /* male teachers — mid-blue */
+  --chart-teach-f: var(--value-6);     /* female teachers — purple */
 }
 
 /* Group label inside an .app-hbar to separate time-period clusters.
@@ -832,7 +1005,7 @@
 }
 .app-search-row:last-child { border-bottom: 0; }
 .app-search-row:hover, .app-search-row:focus-visible {
-  background: var(--tint);
+  background: var(--surface-tint);
   outline: none;
 }
 
@@ -841,24 +1014,29 @@
   position: fixed;
   bottom: var(--space-5);
   right: var(--space-5);
-  z-index: 90;
-  padding: var(--space-2) var(--space-4);
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 var(--space-4);
   background: var(--navy);
-  color: #fff;
-  border: none;
-  border-radius: 999px;
-  font: 600 13px/1 var(--font-body);
+  color: var(--on-navy);
+  border: 1px solid color-mix(in srgb, var(--on-navy) 18%, transparent);
+  border-radius: var(--radius-pill);
+  font: 600 13px/1 var(--font-sans);
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
-  transition: opacity 0.15s;
+  box-shadow: var(--shadow-float);
+  transition: background-color 120ms ease;
 }
-.app-feedback-trigger:hover { opacity: 0.85; }
+.app-feedback-trigger:hover { background: var(--navy-deep); }
+.app-feedback-trigger:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .app-feedback-overlay {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(0,0,0,0.4);
+  background: rgba(14, 30, 58, 0.45);
   display: flex;
   align-items: flex-end;
   justify-content: flex-end;
@@ -869,50 +1047,63 @@
 }
 
 .app-feedback-modal {
-  background: var(--surface);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  box-shadow: 0 8px 32px rgba(0,0,0,0.25);
-  width: 400px;
+  box-shadow: var(--shadow-float);
+  width: 420px;
   max-width: 100%;
   max-height: 90vh;
   overflow-y: auto;
 }
 @media (max-width: 600px) {
-  .app-feedback-modal { width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .app-feedback-modal { width: 100%; border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
 }
 
 .app-feedback-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--line);
 }
+.app-feedback-title {
+  margin: 0;
+  font: 700 16px/22px var(--font-display);
+  color: var(--ink);
+}
 .app-feedback-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
   background: none;
   border: none;
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  color: var(--ink);
-  font-size: 16px;
-  line-height: 1;
-  padding: var(--space-1);
+  color: var(--ink-muted);
 }
+.app-feedback-close:hover { background: var(--surface-tint); color: var(--ink); }
+.app-feedback-close:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .app-feedback-body {
-  padding: var(--space-4);
+  padding: var(--space-5);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
 }
 
-/* Collapsible sidebar groups (4 Dec 2026): the group heading is a button that looks like the
-   design system's .tec-nav-label, with a +/− marker. Instant, no transition (TEC motion rule). */
+/* Collapsible sidebar groups: icon + label + rotating chevron. */
 .app-nav-toggle { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
   width: 100%; min-height: var(--space-8); background: none; border: 0; cursor: pointer; text-align: left;
   border-radius: var(--radius-sm); }
+.app-nav-toggle-label { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.app-nav-icon { flex: none; opacity: 0.85; }
 .app-nav-toggle:hover:not(:disabled) { color: var(--on-nav); }
 .app-nav-toggle:disabled { cursor: default; }
 .app-nav-toggle:focus-visible { outline: 2px solid var(--on-nav); outline-offset: 2px; }
-.app-nav-chevron { font-size: var(--space-4); line-height: 1; }
+.app-nav-chevron { flex: none; opacity: 0.72; transition: transform 140ms ease; }
+.app-nav-chevron.is-open { transform: rotate(90deg); }
 .app-nav-items { display: flex; flex-direction: column; gap: 2px; }
 .app-nav-items[hidden] { display: none; }
 
@@ -1270,4 +1461,332 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
   .tec-stats > .tec-stat { display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 6px; align-content: start; }
   .tec-stats:has(.tec-stat-note) > .tec-stat { grid-row: span 3; }
   .tec-stats > .tec-stat > * { align-self: start; }
+}
+
+/* ---------- Modern visual polish, PageHeader, Breadcrumb, ConfirmDialog & Skeletons ---------- */
+
+/* Subtle hairline elevation on raised cards and stat tiles (paired with the TEC 1px line). */
+.tec-card:not(.tec-card-tint), .tec-stat:not(.tec-stat-brand):not(.tec-stat-danger) {
+  box-shadow: var(--shadow-card);
+}
+.tec-heading h2 { letter-spacing: -0.015em; }
+.tec-btn { transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.tec-input:focus, .tec-select:focus { border-color: var(--focus); }
+
+/* Crisp table header surface and row link polish. */
+.app-content .tec-table thead th {
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.app-content .app-row-link {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+.app-content .app-row-link:hover,
+.app-content .app-row-link:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+}
+.app-content .app-open-link {
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.app-content .app-open-link:hover,
+.app-content .app-open-link:focus-visible { text-decoration: underline; }
+
+@media (max-width: 640px) {
+  .app-stack .tec-table tr { box-shadow: var(--shadow-card); }
+  .app-stack .tec-table td[data-label=""] {
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* PageHeader and Breadcrumb trail. */
+.app-page-header { display: flex; flex-direction: column; gap: var(--space-2); }
+.app-page-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.app-page-head-row > .tec-heading { flex: 1 1 300px; min-width: 0; }
+.app-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+
+.app-breadcrumb ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font: 500 13px/18px var(--font-sans);
+  color: var(--ink-muted);
+}
+.app-content .app-breadcrumb a {
+  color: var(--ink-muted);
+  text-decoration: none;
+}
+.app-content .app-breadcrumb a:hover,
+.app-content .app-breadcrumb a:focus-visible {
+  color: var(--link);
+  text-decoration: underline;
+}
+.app-breadcrumb [aria-current="page"] { color: var(--ink); font-weight: 600; }
+.app-breadcrumb-sep { color: var(--control-border); user-select: none; }
+
+/* Role-aware Welcome quick-links grid (Home.tsx). */
+.app-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--space-3);
+}
+.app-content .app-quick-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.app-content .app-quick-tile:hover,
+.app-content .app-quick-tile:focus-visible {
+  background: var(--surface-tint);
+  border-color: var(--link);
+}
+.app-quick-group {
+  font: 600 11px/14px var(--font-display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+.app-quick-label {
+  font: 700 15px/20px var(--font-display);
+  color: var(--ink);
+  padding-right: 20px;
+}
+.app-quick-arrow {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  font-weight: 600;
+  color: var(--link);
+}
+
+/* Native accessible confirmation & prompt dialog (ConfirmDialog.tsx). */
+.app-dialog {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  width: min(440px, calc(100vw - 32px));
+  max-width: 100%;
+  overflow: hidden;
+}
+.app-dialog::backdrop { background: rgba(14, 30, 58, 0.48); }
+.app-dialog-box { display: flex; flex-direction: column; }
+.app-dialog-head { padding: var(--space-5) var(--space-6) var(--space-2); }
+.app-dialog-title { margin: 0; font: 700 18px/24px var(--font-display); color: var(--ink); }
+.app-dialog-body {
+  padding: var(--space-2) var(--space-6) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.app-dialog-message { margin: 0; font-size: 14px; line-height: 21px; color: var(--ink-muted); }
+.app-dialog-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-6) var(--space-4);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+/* Destructive confirm button: high contrast in both light (white on danger) and dark (ink on danger). */
+.tec-btn.app-btn-danger { background: var(--danger); color: var(--on-value); border-color: transparent; }
+.tec-btn.app-btn-danger:hover { background: color-mix(in srgb, var(--danger) 85%, #000000); }
+
+/* Skeleton loading placeholders (LoadingState.tsx). */
+@keyframes app-skel-pulse {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.45; }
+}
+.app-skeleton { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; }
+.app-skel-stack { display: flex; flex-direction: column; gap: 10px; }
+.app-skel-bar, .app-skel-tile {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--neutral-soft);
+  animation: app-skel-pulse 1.4s ease-in-out infinite;
+}
+.app-skel-bar { height: 14px; }
+.app-skel-eyebrow { width: 120px; height: 12px; }
+.app-skel-title { width: min(280px, 70%); height: 28px; border-radius: var(--radius-md); }
+.app-skel-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-4); }
+.app-skel-tile { height: 96px; border-radius: var(--radius-lg); }
+.app-skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+.app-skel-table { display: flex; flex-direction: column; gap: 10px; }
+.app-skel-thead { height: 34px; width: 100%; }
+.app-skel-row { height: 44px; width: 100%; }
+.app-skel-w40 { width: 40%; }
+.app-skel-w65 { width: 65%; }
+.app-skel-w85 { width: 85%; }
+.app-skel-w100 { width: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-skel-bar, .app-skel-tile { animation: none; opacity: 0.75; }
+  .app-nav-chevron, .tec-btn, .app-quick-tile, .app-tab, .app-sunday-item { transition: none; }
+}
+
+/* ---------- Phase 3: Tabs, Dashboard zone bar, Sunday DateBlock cards, Member avatars ---------- */
+
+/* Accessible tab bar (Tabs.tsx): clean underline/pill hybrid using TEC tokens. */
+.app-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
+  max-width: 100%;
+}
+.app-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-muted);
+  font: 600 13px/1 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.app-tab:hover:not([aria-selected="true"]) {
+  background: var(--surface-tint);
+  color: var(--ink);
+}
+.app-tab[aria-selected="true"] {
+  background: var(--navy);
+  color: var(--on-navy);
+}
+.app-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--neutral-soft);
+  color: var(--ink-muted);
+  font: 600 11px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.app-tab[aria-selected="true"] .app-tab-count {
+  background: color-mix(in srgb, var(--on-navy) 20%, transparent);
+  color: var(--on-navy);
+}
+
+/* Project main tabpanel container keeps the vertical card gap. */
+.app-project-panel { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+
+/* Dashboard Overview heading + view tabs on one aligned row. */
+.app-zone-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Coming Sundays list: TEC DateBlock beside date/theme/status and Open grid action. */
+.app-sunday-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.app-sunday-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+.app-sunday-item:hover {
+  border-color: var(--link);
+  background: var(--surface-tint);
+}
+.app-sunday-main { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.app-sunday-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); }
+.app-content .app-sunday-title {
+  font: 700 16px/22px var(--font-display);
+  color: var(--ink);
+  text-decoration: none;
+}
+.app-content .app-sunday-title:hover,
+.app-content .app-sunday-title:focus-visible { color: var(--link); text-decoration: underline; }
+.app-sunday-theme { margin: 0; font-size: 14px; line-height: 20px; color: var(--ink); }
+.app-sunday-meta { margin: 0; color: var(--ink-muted); }
+.app-sunday-action { flex: none; }
+@media (max-width: 600px) {
+  .app-sunday-item { flex-wrap: wrap; align-items: flex-start; gap: var(--space-3); }
+  .app-sunday-action { width: 100%; }
+  .app-sunday-action .tec-btn { width: 100%; }
+}
+
+/* Member directory initials avatar beside the member's name. */
+.app-member-who { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.app-member-avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: 700 12px/1 var(--font-display);
+  background: var(--surface-tint);
+  color: var(--link);
+}
+.app-member-avatar.is-muted {
+  background: var(--neutral-soft);
+  color: var(--ink-muted);
 }

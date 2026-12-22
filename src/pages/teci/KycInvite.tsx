@@ -90,6 +90,7 @@ export function KycInvite() {
   const [newPhone, setNewPhone] = useState('');
   const [newChans, setNewChans] = useState<Channel[]>(['email']);
   const [checking, setChecking] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const invitations = useKycInvitations(projectId || undefined);
   const resend = useResendKycInvite(projectId || undefined);
@@ -153,20 +154,21 @@ export function KycInvite() {
   // Add an existing member to the pending list; run duplicate check.
   // phones is an array; use the first entry for WhatsApp.
   async function addMember(person: KycSearchPerson) {
+    setAddError(null);
     // Contact details are read only for the person being added (K09).
     let email: string | null = null;
     let phone: string | null = null;
     try {
       ({ email, phone } = await fetchKycContact(person.id));
     } catch {
-      alert('Could not read their contact details. Try again.');
+      setAddError('Could not read their contact details. Try again.');
       return;
     }
     const channels: Channel[] = [];
     if (email) channels.push('email');
     if (phone)        channels.push('whatsapp');
     if (channels.length === 0) {
-      alert(`${person.first_name} has no email or phone on record — add contact details first.`);
+      setAddError(`${person.first_name} has no email or phone on record — add contact details first.`);
       return;
     }
     setChecking(true);
@@ -198,9 +200,10 @@ export function KycInvite() {
   // Add a new contact to the pending list.
   async function addNewContact(e: FormEvent) {
     e.preventDefault();
+    setAddError(null);
     if (!newName.trim()) return;
     if (!newEmail.trim() && !newPhone.trim()) {
-      alert('Enter at least an email address or phone number.');
+      setAddError('Enter at least an email address or phone number.');
       return;
     }
     setChecking(true);
@@ -324,18 +327,20 @@ export function KycInvite() {
               <Button
                 variant={tab === 'members' ? 'primary' : 'secondary'}
                 size="sm"
-                onClick={() => setTab('members')}
+                onClick={() => { setTab('members'); setAddError(null); }}
               >
                 From your records
               </Button>
               <Button
                 variant={tab === 'new' ? 'primary' : 'secondary'}
                 size="sm"
-                onClick={() => setTab('new')}
+                onClick={() => { setTab('new'); setAddError(null); }}
               >
                 New contact
               </Button>
             </div>
+
+            {addError && <Notice tone="danger">{addError}</Notice>}
 
             {tab === 'members' && (
               <>
@@ -347,7 +352,7 @@ export function KycInvite() {
                   onChange={(e: ChangeEvent<HTMLInputElement>) => setMemberSearch(e.target.value)}
                 />
                 {memberSearch.length > 1 && (
-                  <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--tec-border)', borderRadius: 'var(--radius-md)' }}>
+                  <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)' }}>
                     {filteredPeople.slice(0, 20).map((p) => (
                       <button
                         key={p.id}
@@ -552,7 +557,7 @@ export function KycInvite() {
                     <div>
                       <span>{inv.invitee_name}</span>
                       {inv.error_detail && (
-                        <span className="type-caption" style={{ display: 'block', color: 'var(--tec-danger)' }}>
+                        <span className="type-caption" style={{ display: 'block', color: 'var(--danger)' }}>
                           {inv.error_detail}
                         </span>
                       )}

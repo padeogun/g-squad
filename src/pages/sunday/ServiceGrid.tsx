@@ -10,10 +10,12 @@
 // The screen asks the database what this leader may do (run_of_show_rights) and offers only those buttons.
 // -------------------------------------------------------------------------------------
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { DataTable } from '../../components/DataTable';
+import { PageHeader } from '../../components/PageHeader';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
@@ -53,18 +55,19 @@ import { hasRole, useMe, viewedUnitIds } from '../../auth/useMe';
 import { AutoText } from '../../components/AutoText';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, Chip } = TEC;
+const { Card, Button, TextField, SelectField, Checkbox, Notice, Chip } = TEC;
 
 export function ServiceGrid() {
   const { gridId } = useParams();
   const grid = useGrid(gridId);
-  if (grid.isPending) return <LoadingState />;
+  if (grid.isPending) return <LoadingState variant="page" />;
   if (!grid.data) return <NotFound />;
   return <GridScreen key={grid.data.id} grid={grid.data} />;
 }
 
 function GridScreen({ grid }: { grid: Grid }) {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const segments = useSegments(grid.id);
   const units = useUnits();
   const unitMap = byId(units.data);
@@ -138,17 +141,22 @@ function GridScreen({ grid }: { grid: Grid }) {
 
   return (
     <>
-      <SectionHeading
+      <PageHeader
         eyebrow={sunday ? 'Sunday Operations' : 'Run of show'}
         title={sunday ? longDate(grid.service_date) : (eventName ?? 'Event')}
-        rule
+        breadcrumb={
+          sunday
+            ? [{ label: 'Sunday Operations', to: '/sundays' }, { label: shortDate(grid.service_date) }]
+            : [
+                { label: 'Projects and events', to: '/projects' },
+                { label: eventName ?? 'Event', to: `/projects/${grid.project_id}` },
+                { label: 'Run of show' },
+              ]
+        }
       >
         {[sunday ? null : longDate(grid.service_date), grid.theme ? `Theme: ${grid.theme}` : null].filter(Boolean).join(' · ') ||
           undefined}
-      </SectionHeading>
-      <p style={{ margin: 0 }}>
-        {sunday ? <Link to="/sundays">All Sundays</Link> : <Link to={`/projects/${grid.project_id}`}>Back to the event</Link>}
-      </p>
+      </PageHeader>
       {/* Migration 37: a special Sunday (Resident Pastor's or Operations Lead's call) has a planning committee. */}
       {sunday && <SpecialSunday projectId={grid.project_id} />}
 
@@ -317,8 +325,17 @@ function GridScreen({ grid }: { grid: Grid }) {
                             className="app-link-button"
                             aria-label={`Remove ${s.title}`}
                             disabled={remove.isPending}
-                            onClick={() => {
-                              if (window.confirm(`Remove "${s.title}" from the grid?`)) remove.mutate(s.id);
+                            onClick={async () => {
+                              if (
+                                await confirm({
+                                  title: 'Remove segment?',
+                                  message: `Remove "${s.title}" from the grid?`,
+                                  confirmLabel: 'Remove',
+                                  tone: 'danger',
+                                })
+                              ) {
+                                remove.mutate(s.id);
+                              }
                             }}
                           >
                             Remove

@@ -10,6 +10,7 @@ import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { searchPattern, useLinkSearch, useSetLink } from '../../data/linkedMember';
 import { LoadingState } from '../../components/LoadingState';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 const { Button, Notice, TextField, Chip } = TEC;
 
@@ -36,6 +37,7 @@ export function LinkedMember({
   // Deferred so typing stays smooth; the search waits for two letters.
   const search = useLinkSearch(useDeferredValue(term));
   const setLink = useSetLink();
+  const confirm = useConfirm();
   const done = () => { setEditing(false); setTerm(''); };
 
   const label = personId
@@ -57,8 +59,17 @@ export function LinkedMember({
         {canLink && canUnlink && personId && (
           <button type="button" className="app-link-button" disabled={setLink.isPending}
             aria-label={`Remove the member record link for ${displayName}`}
-            onClick={() => {
-              if (window.confirm(`Remove the member record link for ${displayName}?`)) setLink.mutate({ userId, personId: null });
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'Remove member record link?',
+                  message: `Remove the member record link for ${displayName}?`,
+                  confirmLabel: 'Unlink',
+                  tone: 'danger',
+                })
+              ) {
+                setLink.mutate({ userId, personId: null });
+              }
             }}>
             Unlink
           </button>

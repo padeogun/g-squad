@@ -9,6 +9,7 @@
 import { useState, type ReactNode } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useLeaders, isServingUnit, useUnits } from '../../data/reference';
@@ -377,6 +378,7 @@ function InputRow({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const confirm = useConfirm();
   const [body, setBody] = useState(i.body ?? '');
   const [link, setLink] = useState(i.link_url ?? '');
   const linkOk = !link.trim() || /^https:\/\/\S+$/.test(link.trim());
@@ -432,8 +434,17 @@ function InputRow({
             className="app-link-button"
             disabled={busy}
             aria-label={`Remove input ${i.title}`}
-            onClick={() => {
-              if (window.confirm(`Remove the input "${i.title}"?`)) onRemove();
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'Remove input?',
+                  message: `Remove the input "${i.title}"?`,
+                  confirmLabel: 'Remove',
+                  tone: 'danger',
+                })
+              ) {
+                onRemove();
+              }
             }}
           >
             Remove

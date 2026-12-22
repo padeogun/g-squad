@@ -9,7 +9,7 @@
 // app.resource_version_guard) decides every step; its message is shown when it says no.
 // -------------------------------------------------------------------------------------
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { friendlyError } from '../../data/errors';
 import { useMe } from '../../auth/useMe';
@@ -42,8 +42,9 @@ import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
 import { NotFound } from '../NotFound';
 import { ResourceForm } from './ResourceForm';
+import { PageHeader } from '../../components/PageHeader';
 
-const { SectionHeading, Card, Notice, Chip, Button, TextField, Segmented } = TEC;
+const { Card, Notice, Chip, Button, TextField, Segmented } = TEC;
 
 export function ResourcePage() {
   const { id } = useParams();
@@ -62,7 +63,7 @@ function ExistingResource({ id }: { id: string | undefined }) {
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
 
-  if (res.isPending || me.isPending) return <LoadingState />;
+  if (res.isPending || me.isPending) return <LoadingState variant="page" />;
   if (res.isError) return <Notice tone="danger">{friendlyError(res.error)}</Notice>;
   if (!res.data) return <NotFound />;
 
@@ -81,12 +82,13 @@ function ExistingResource({ id }: { id: string | undefined }) {
 
   return (
     <>
-      <SectionHeading eyebrow={`Leader resources · ${SHELF_LABELS[r.shelf]}`} title={r.title} rule>
+      <PageHeader
+        eyebrow={`Leader resources · ${SHELF_LABELS[r.shelf]}`}
+        title={r.title}
+        breadcrumb={[{ label: 'Leader resources', to: '/resources' }, { label: r.title }]}
+      >
         {r.summary}
-      </SectionHeading>
-      <p>
-        <Link to="/resources">Back to all resources</Link>
-      </p>
+      </PageHeader>
 
       <div className="tec-row" style={{ padding: 0, flexWrap: 'wrap', gap: 'var(--space-2)' }}>
         <Chip tone="info">{KIND_LABELS[r.kind]}</Chip>

@@ -16,8 +16,9 @@ import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { PageHeader } from '../../components/PageHeader';
 
-const { SectionHeading, Card, Notice, Chip, SelectField } = TEC;
+const { Card, Notice, Chip, SelectField } = TEC;
 
 export function Projects() {
   const me = useMe();
@@ -71,7 +72,7 @@ export function Projects() {
         id: p.id,
         name: (
           <span>
-            <Link to={`/projects/${p.id}`}>{p.name}</Link>
+            <Link to={`/projects/${p.id}`} className="app-row-link">{p.name}</Link>
             {p.type_id && <span className="type-caption"> · {typeMap.get(p.type_id)?.name}</span>}
           </span>
         ),
@@ -88,10 +89,20 @@ export function Projects() {
   const bMine = useBoundedRows(mine.data ?? []);
   return (
     <>
-      <SectionHeading eyebrow="Sundays and events" title="Projects and events" rule>
+      <PageHeader
+        eyebrow="Sundays and events"
+        title="Projects and events"
+        actions={
+          hasRole(me.data, ...PROJECT_CREATORS) ? (
+            <Link to="/projects/new" className="tec-btn tec-btn-primary tec-btn-sm">
+              New project
+            </Link>
+          ) : undefined
+        }
+      >
         Events and projects that need volunteers, from draft to approved and done. Sunday services are under Sunday
         Operations.
-      </SectionHeading>
+      </PageHeader>
 
       {mine.data && mine.data.length > 0 && (
         <Card title="Requested from you">
@@ -115,31 +126,29 @@ export function Projects() {
       <Card
         title="Projects"
         action={
-          <span className="app-inline-row">
-            <SelectField
-              id="projects-show"
-              label="Show"
-              className="app-inline-select"
-              value={show}
-              onChange={(e) => setShow(e.target.value)}
-              options={[
-                { value: 'coming', label: 'Coming up' },
-                { value: 'mine', label: 'Mine' },
-                { value: 'past', label: 'Past, done or cancelled' },
-                { value: 'all', label: 'All' },
-              ]}
-            />
-            {hasRole(me.data, ...PROJECT_CREATORS) && (
-              <Link to="/projects/new" className="tec-btn tec-btn-primary tec-btn-sm">
-                New project
-              </Link>
-            )}
-          </span>
+          <SelectField
+            id="projects-show"
+            label="Show"
+            className="app-inline-select"
+            value={show}
+            onChange={(e) => setShow(e.target.value)}
+            options={[
+              { value: 'coming', label: 'Coming up' },
+              { value: 'mine', label: 'Mine' },
+              { value: 'past', label: 'Past, done or cancelled' },
+              { value: 'all', label: 'All' },
+            ]}
+          />
         }
       >
-        {projects.isPending && <LoadingState />}
+        {projects.isPending && <LoadingState variant="table" />}
         {projects.error && <Notice tone="danger">{friendlyError(projects.error)}</Notice>}
-        {projects.data && ordered.length === 0 && <p>Nothing to show.</p>}
+        {projects.data && ordered.length === 0 && (
+          <div className="app-empty">
+            <p className="app-empty-title">No projects to show</p>
+            <p className="app-empty-body">Try changing the filter or start a new project.</p>
+          </div>
+        )}
         {ordered.length > 0 && table(ordered)}
       </Card>
     </>

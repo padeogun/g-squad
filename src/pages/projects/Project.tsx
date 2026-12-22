@@ -7,9 +7,12 @@
 // message is shown when it says no.
 // -------------------------------------------------------------------------------------
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { PageHeader } from '../../components/PageHeader';
+import { useConfirm } from '../../components/ConfirmDialog';
+import { Tabs, type TabItem } from '../../components/Tabs';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, usePurposes, useUnits } from '../../data/reference';
@@ -42,14 +45,14 @@ import { AutoText } from '../../components/AutoText';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
-const { SectionHeading, Card, Notice, Button, TextField, SelectField } = TEC;
+const { Card, Notice, Button, TextField, SelectField } = TEC;
 
 type Patch = Partial<ProjectRow>;
 
 export function Project() {
   const { id } = useParams();
   const project = useProject(id);
-  if (project.isPending) return <LoadingState />;
+  if (project.isPending) return <LoadingState variant="page" />;
   if (project.error) return <Notice tone="danger">{friendlyError(project.error)}</Notice>;
   // Unknown, another church's, or a Sunday service (those live under Sunday Operations).
   if (!project.data || project.data.is_sunday_service) return <NotFound />;
@@ -86,21 +89,39 @@ function ProjectPage({ p }: { p: ProjectRow }) {
     !!focus.data?.some((f) => f.is_primary && f.area === 'discipleship') ||
     !!(p.programme_id && byId(programmes.data).get(p.programme_id)?.report_area === 'maturity');
 
+  // Progressive disclosure tabs for multi-section projects (events and goal-based projects).
+  // The status flow, next actions and right-hand approval/inputs sidebar stay visible throughout.
+  type ProjectTab = 'plan' | 'run' | 'people' | 'all';
+  const tabs: TabItem<ProjectTab>[] = p.is_event && !p.is_sunday_service
+    ? [
+        { id: 'plan', label: 'Plan & aims' },
+        { id: 'run', label: 'Run of show' },
+        { id: 'people', label: 'Attendance & committee' },
+        { id: 'all', label: 'All' },
+      ]
+    : p.is_goal
+      ? [
+          { id: 'plan', label: 'Milestones & goals' },
+          { id: 'people', label: 'Committee' },
+          { id: 'all', label: 'All' },
+        ]
+      : [];
+  const [tab, setTab] = useState<ProjectTab>('plan');
+  const activeTab: ProjectTab = tabs.length === 0 ? 'all' : tab;
+  const show = (section: Exclude<ProjectTab, 'all'>) => activeTab === 'all' || activeTab === section;
+
   return (
     <>
-      <SectionHeading
+      <PageHeader
         eyebrow={`${
           p.purpose_id ? `${byId(purposes.data).get(p.purpose_id)?.name ?? 'Purpose'} project` : p.level === 'church' ? 'Church project' : `${unit?.name ?? 'Unit'} project`
         }${typeName ? ` · ${typeName}` : ''}${p.is_goal ? ' · Goal-based' : p.is_event ? '' : ' · Routine team activity'}`}
         title={p.name}
-        rule
+        breadcrumb={[{ label: 'Projects and events', to: '/projects' }, { label: p.name }]}
       >
         {formatWhen(p.starts_at, p.ends_at)} · Owner: {owner}
         {plan.data ? ` · ${cap(plan.data.size)} · ${cap(plan.data.complexity)} complexity` : ''}
-      </SectionHeading>
-      <p style={{ margin: 0 }}>
-        <Link to="/projects">All projects</Link>
-      </p>
+      </PageHeader>
 
       <StatusFlow p={p} />
       {/* Self-approval is allowed (decision of 25 Oct 2026) and always shown. SECURITY REVIEW 16
@@ -127,23 +148,51 @@ function ProjectPage({ p }: { p: ProjectRow }) {
 
       <div className="app-project-grid">
         <div className="app-project-main">
-          {/* Migration 32: every event has a run of show (not routine team activities or the Brief). */}
-          {p.is_event && <RunOfShowCard p={p} canManage={canManage} />}
-          {/* Migration 33: events (not Sundays) name and rate the four focus areas. */}
-          {/* Migration 38: the goals it serves (needed to submit an event or goal-based project). */}
-          {!p.is_sunday_service && <GoalsCard p={p} canManage={canManage} />}
-          {p.is_event && !p.is_sunday_service && <FocusAreasCard p={p} canManage={canManage} />}
-          {plan.isPending && <p>Loading the event plan…</p>}
-          {plan.error && <Notice tone="danger">{friendlyError(plan.error)}</Notice>}
-          {plan.data && <EventPlanCard plan={plan.data} projectId={p.id} canManage={canManage} canApprove={canApprove} seesSafeguarding={r?.sees_safeguarding ?? !approvingAsProxy} status={p.status} />}
-          {/* A goal-based project has milestones, not an event plan (migration 37). */}
-          {plan.data === null && !p.is_goal && <StartPlan projectId={p.id} status={p.status} canManage={canManage} onDone={refresh} />}
-          {/* Migration 36: check-in at the event, and its planning committee. */}
-          {p.is_event && !p.is_sunday_service && <AttendanceCard p={p} maturity={isMaturity} />}
-          {p.is_event && !p.is_sunday_service && <CommitteeCard p={p} canManage={canManage} />}
-          {/* Migration 37: a goal-based project has milestones and outputs, and may have a committee. */}
-          {p.is_goal && <MilestonesCard p={p} canManage={canManage} />}
-          {p.is_goal && <CommitteeCard p={p} canManage={canManage} />}
+          {tabs.length > 0 && (
+            <Tabs
+              label="Project sections"
+              items={tabs}
+              value={activeTab}
+              onChange={setTab}
+              idPrefix="project"
+            />
+          )}
+          <div
+            className="app-project-panel"
+            role={tabs.length > 0 ? 'tabpanel' : undefined}
+            id={tabs.length > 0 ? `project-panel-${activeTab}` : undefined}
+            aria-labelledby={tabs.length > 0 ? `project-tab-${activeTab}` : undefined}
+          >
+            {/* Migration 32: every event has a run of show (not routine team activities or the Brief). */}
+            {p.is_event && show('run') && <RunOfShowCard p={p} canManage={canManage} />}
+            {/* Migration 38: the goals it serves (needed to submit an event or goal-based project). */}
+            {!p.is_sunday_service && show('plan') && <GoalsCard p={p} canManage={canManage} />}
+            {/* Migration 33: events (not Sundays) name and rate the four focus areas. */}
+            {p.is_event && !p.is_sunday_service && show('plan') && <FocusAreasCard p={p} canManage={canManage} />}
+            {show('plan') && plan.isPending && <LoadingState variant="card" />}
+            {show('plan') && plan.error && <Notice tone="danger">{friendlyError(plan.error)}</Notice>}
+            {show('plan') && plan.data && (
+              <EventPlanCard
+                plan={plan.data}
+                projectId={p.id}
+                canManage={canManage}
+                canApprove={canApprove}
+                seesSafeguarding={r?.sees_safeguarding ?? !approvingAsProxy}
+                status={p.status}
+              />
+            )}
+            {/* A goal-based project has milestones, not an event plan (migration 37). */}
+            {show('plan') && plan.data === null && !p.is_goal && (
+              <StartPlan projectId={p.id} status={p.status} canManage={canManage} onDone={refresh} />
+            )}
+            {/* Migration 37: a goal-based project has milestones and outputs, and may have a committee. */}
+            {p.is_goal && show('plan') && <MilestonesCard p={p} canManage={canManage} />}
+            {/* Migration 36: check-in at the event, and its planning committee. */}
+            {p.is_event && !p.is_sunday_service && show('people') && <AttendanceCard p={p} maturity={isMaturity} />}
+            {(p.is_event || p.is_goal) && !p.is_sunday_service && show('people') && (
+              <CommitteeCard p={p} canManage={canManage} />
+            )}
+          </div>
         </div>
         <aside className="app-project-side" aria-label="Approval, volunteers and inputs">
           {r && <ReadinessCard r={r} />}
@@ -209,6 +258,7 @@ function StatusActions({
 }) {
   const me = useMe();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [panel, setPanel] = useState<'approve' | 'sendback' | null>(null);
   const [note, setNote] = useState('');
   const [action, setAction] = useState(p.shortfall_action ?? '');
@@ -274,8 +324,17 @@ function StatusActions({
         key="cancel"
         variant="quiet"
         disabled={busy}
-        onClick={() => {
-          if (window.confirm(`Cancel "${p.name}"? It stays in the history as cancelled.`)) update.mutate({ status: 'cancelled' });
+        onClick={async () => {
+          if (
+            await confirm({
+              title: 'Cancel project?',
+              message: `Cancel "${p.name}"? It stays in the history as cancelled.`,
+              confirmLabel: 'Cancel project',
+              tone: 'danger',
+            })
+          ) {
+            update.mutate({ status: 'cancelled' });
+          }
         }}
       >
         Cancel project
@@ -286,8 +345,17 @@ function StatusActions({
         key="delete"
         variant="quiet"
         disabled={busy}
-        onClick={() => {
-          if (window.confirm(`Delete the draft "${p.name}"? This can't be undone.`)) remove.mutate();
+        onClick={async () => {
+          if (
+            await confirm({
+              title: 'Delete draft?',
+              message: `Delete the draft "${p.name}"? This can't be undone.`,
+              confirmLabel: 'Delete draft',
+              tone: 'danger',
+            })
+          ) {
+            remove.mutate();
+          }
         }}
       >
         Delete draft

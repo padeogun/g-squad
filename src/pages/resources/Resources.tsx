@@ -32,8 +32,9 @@ import {
 } from '../../data/resources';
 import { OpenResource } from '../../components/ResourcesHere';
 import { LoadingState } from '../../components/LoadingState';
+import { PageHeader } from '../../components/PageHeader';
 
-const { SectionHeading, Card, Notice, Chip, Button, Segmented, TextField, SelectField, Checkbox } = TEC;
+const { Card, Notice, Chip, Button, Segmented, TextField, SelectField, Checkbox } = TEC;
 
 type View = 'grow' | 'toolkit' | 'waiting';
 
@@ -72,7 +73,7 @@ export function Resources() {
     );
   }, [library.data, view, search, category, kind, showRetired]);
 
-  if (me.isPending || library.isPending) return <LoadingState />;
+  if (me.isPending || library.isPending) return <LoadingState variant="page" />;
 
   const unitsById = byId(units.data);
   const purposesById = byId(purposes.data);
@@ -89,9 +90,19 @@ export function Resources() {
 
   return (
     <>
-      <SectionHeading eyebrow="Leader resources" title="Leader resources" rule>
+      <PageHeader
+        eyebrow="Leader resources"
+        title="Leader resources"
+        actions={
+          canAdd ? (
+            <Button type="button" icon="plus" variant="lime" size="sm" onClick={() => navigate('/resources/new')}>
+              Add a resource
+            </Button>
+          ) : undefined
+        }
+      >
         Tools to grow as a leader and to grow your team, and the documents, SOPs and templates your team needs to do its work.
-      </SectionHeading>
+      </PageHeader>
 
       {library.isError && <Notice tone="danger">{friendlyError(library.error)}</Notice>}
 
@@ -102,11 +113,6 @@ export function Resources() {
           value={options.find((o) => o.key === view)?.label}
           onChange={(v) => setView(options.find((o) => o.label === v)?.key ?? 'grow')}
         />
-        {canAdd && (
-          <Button type="button" icon="plus" variant="lime" onClick={() => navigate('/resources/new')}>
-            Add a resource
-          </Button>
-        )}
       </div>
 
       {view === 'waiting' ? (

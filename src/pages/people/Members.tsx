@@ -14,8 +14,9 @@ import { byId, useChurchRoles, useUnits } from '../../data/reference';
 import { fullName, useMemberships, usePeople } from '../../data/people';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { PageHeader } from '../../components/PageHeader';
 
-const { SectionHeading, Card, TextField, SelectField, Chip, Notice, StatTile } = TEC;
+const { Card, TextField, SelectField, Chip, Notice, StatTile } = TEC;
 
 const STATUS_CHIP = {
   active: <Chip tone="ok">Active</Chip>,
@@ -26,6 +27,9 @@ const STATUS_CHIP = {
 // Status groups in the order a leader works through them.
 const STATUS_ORDER = { active: 0, paused: 1, left: 2 } as const;
 const STATUS_GROUP = { active: 'Active', paused: 'Paused', left: 'Left' } as const;
+
+const memberInitials = (first: string, surname: string) =>
+  `${first.trim().charAt(0)}${surname.trim().charAt(0)}`.toUpperCase() || '?';
 
 export function Members() {
   const me = useMe();
@@ -88,17 +92,12 @@ export function Members() {
 
   return (
     <>
-      <SectionHeading eyebrow="People and Teams" title="G-Squad members" rule />
-      <div className="tec-stats">
-        <StatTile label="Members you can see" value={people.data?.length ?? '–'} />
-        <StatTile label="Active" value={people.data ? active : '–'} tone="brand" />
-      </div>
-
-      <Card
-        title="Members"
-        action={
+      <PageHeader
+        eyebrow="People and Teams"
+        title="G-Squad members"
+        actions={
           canAdd ? (
-            <span className="app-inline-row">
+            <>
               {canUpload && (
                 <Link to="/members/import" className="tec-btn tec-btn-secondary tec-btn-sm">
                   Upload members
@@ -107,10 +106,16 @@ export function Members() {
               <Link to="/members/new" className="tec-btn tec-btn-primary tec-btn-sm">
                 Add a member
               </Link>
-            </span>
+            </>
           ) : undefined
         }
-      >
+      />
+      <div className="tec-stats">
+        <StatTile label="Members you can see" value={people.data?.length ?? '–'} />
+        <StatTile label="Active" value={people.data ? active : '–'} tone="brand" />
+      </div>
+
+      <Card title="Members">
         <div className="app-filter-bar">
           <TextField
             id="member-search"
@@ -132,9 +137,16 @@ export function Members() {
             onChange={(e) => setGroupBy(e.target.value as typeof groupBy)}
           />
         </div>
-        {people.isPending && <LoadingState />}
+        {people.isPending && <LoadingState variant="table" />}
         {people.error && <Notice tone="danger">{friendlyError(people.error)}</Notice>}
-        {people.data && shown.length === 0 && <p>{q ? 'No one matches that search.' : 'No members yet.'}</p>}
+        {people.data && shown.length === 0 && (
+          <div className="app-empty">
+            <p className="app-empty-title">{q ? 'No matching members' : 'No members yet'}</p>
+            <p className="app-empty-body">
+              {q ? 'Try a different name, email, area or unit.' : 'Add the first member to get started.'}
+            </p>
+          </div>
+        )}
         {shown.length > 0 && (
           <DataTable
             columns={[
@@ -151,12 +163,28 @@ export function Members() {
             rows={grouped.map(({ p, key, group }) => ({
               id: key,
               group,
-              name: fullName(p),
+              name: (
+                <span className="app-member-who">
+                  <span
+                    className={`app-member-avatar${p.status !== 'active' ? ' is-muted' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {memberInitials(p.first_name, p.surname)}
+                  </span>
+                  <Link to={`/members/${p.id}`} className="app-row-link">
+                    {fullName(p)}
+                  </Link>
+                </span>
+              ),
               units: (unitsByPerson.get(p.id) ?? []).join(', ') || <span className="type-caption">No unit</span>,
               area: p.area ?? '',
               phone: p.phones?.[0] ? <a href={`tel:${p.phones[0].replace(/[^+0-9]/g, '')}`}>{p.phones[0]}</a> : '',
               status: STATUS_CHIP[p.status],
-              open: <Link to={`/members/${p.id}`}>Open</Link>,
+              open: (
+                <Link to={`/members/${p.id}`} className="app-open-link">
+                  Open →
+                </Link>
+              ),
             }))}
           />
         )}

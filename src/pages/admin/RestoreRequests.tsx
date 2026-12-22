@@ -12,6 +12,7 @@ import { hasRole, useMe } from '../../auth/useMe';
 import { useRestoreActions, useRestoreRequests, type RestoreRequest } from '../../data/restore';
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 const { Card, Notice, Button, Chip } = TEC;
 
@@ -32,6 +33,7 @@ export function RestoreRequests() {
   const list = useRestoreRequests();
   const leaders = byId(useLeaders().data);
   const { decide, withdraw } = useRestoreActions();
+  const confirm = useConfirm();
   const isRp = hasRole(me.data, 'resident_pastor');
   const isOps = hasRole(me.data, 'operations_lead');
   const name = (id: string | null) => (id ? leaders.get(id)?.display_name ?? 'A leader' : '—');
@@ -80,9 +82,17 @@ export function RestoreRequests() {
                     <Button
                       size="sm"
                       disabled={decide.isPending}
-                      onClick={() => {
-                        if (window.confirm('Approve this restore? Once both have approved, all current attendance records are replaced by the backup.'))
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: 'Approve this restore?',
+                            message: 'Once both have approved, all current attendance records are replaced by the backup.',
+                            confirmLabel: 'Approve restore',
+                            tone: 'danger',
+                          })
+                        ) {
                           decide.mutate({ id: r.id, approve: true });
+                        }
                       }}
                     >
                       Approve

@@ -26,8 +26,16 @@ import { FocusSummaryCard } from './FocusSummary';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabase';
 import { LoadingState } from '../../components/LoadingState';
+import { Tabs, type TabItem } from '../../components/Tabs';
 
 const { SectionHeading, Card, Notice, StatTile, Chip, Button } = TEC;
+
+type DashboardView = 'operations' | 'health' | 'all';
+const DASHBOARD_TABS: readonly TabItem<DashboardView>[] = [
+  { id: 'operations', label: 'Operations' },
+  { id: 'health', label: 'Health & focus' },
+  { id: 'all', label: 'All' },
+];
 
 // Day-of-week labels in ISO week order (Monday-first).
 const DOW_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -65,6 +73,7 @@ export function ChurchDashboard() {
   // Read once per visit (render must not read the clock directly).
   const [year] = useState(() => new Date().getFullYear());
   const [allUnits, setAllUnits] = useState(false);
+  const [view, setView] = useState<DashboardView>('operations');
   // DOW distribution of project/event start dates (counts only; RLS on `projects` applies).
   const projectsByDow = useQuery({
     queryKey: ['projects_by_dow'],
@@ -89,7 +98,7 @@ export function ChurchDashboard() {
   });
 
   if (!allowed) return null; // the Home page shows the welcome instead
-  if (dash.isPending) return <LoadingState />;
+  if (dash.isPending) return <LoadingState variant="page" />;
   if (dash.error) return <Notice tone="danger">{friendlyError(dash.error)}</Notice>;
   const d = dash.data;
 
@@ -122,109 +131,132 @@ export function ChurchDashboard() {
       <h2 className="type-caption app-zone-label">Needs attention</h2>
       <AttentionInbox />
 
-      <h2 className="type-caption app-zone-label">Overview</h2>
-      <div className="app-grid12">
-        {/* Migration 33: the four focus areas this quarter (counts only). */}
-        <div className="app-span-12">
-          <FocusSummaryCard />
-        </div>
+      <div className="app-zone-bar">
+        <h2 className="type-caption app-zone-label">Overview</h2>
+        <Tabs
+          label="Dashboard sections"
+          items={DASHBOARD_TABS}
+          value={view}
+          onChange={setView}
+          idPrefix="dash"
+        />
+      </div>
 
-        <div className={showRhythm ? 'app-span-6' : 'app-span-12'}>
-          <Card className="app-bounded" title="Engagement mix">
-            <EngagementBar mix={d.engagement} />
-          </Card>
-        </div>
-        {/* Rhythm chart: left out if no projects have a start date yet. */}
-        {showRhythm && (
-          <div className="app-span-6">
-            <Card className="app-bounded" title="Project start days">
-              <EventRhythm counts={projectsByDow.data!} />
-            </Card>
-          </div>
-        )}
-
-        {/* Steps 3 to 5 (migration 30): fair share, rest and leaders' load. */}
-        <div className="app-span-6">
-          <FairShareCard month={d.as_of.slice(0, 7) + '-01'} />
-        </div>
-        {/* Decision of 25 Oct 2026: volunteer shortfalls are always shown on the dashboard. */}
-        <div className="app-span-6">
-          <ShortfallsCard />
-        </div>
-
-        <div className={d.next_sunday ? 'app-span-8' : 'app-span-12'}>
-          <Card className="app-bounded" title="Units" action={unitRows.some((u) => u.open_8_weeks) ? <Chip tone="warn">{`${unitRows.filter((u) => u.open_8_weeks).length} with gaps`}</Chip> : undefined}>
-            {d.units_table.length === 0 ? (
-              <p>
-                No units yet. Add them under <Link to="/admin/forms/units">Reference forms</Link>.
-              </p>
-            ) : (
-              <>
-                <DataTable
-                  columns={[
-                    { key: 'unit', label: 'Unit' },
-                    { key: 'purpose', label: 'Purpose' },
-                    { key: 'head', label: 'Headcount', align: 'right' },
-                    { key: 'active', label: 'Active', align: 'right' },
-                    { key: 'open', label: 'Next 8 weeks' },
-                    { key: 'oto', label: 'One-to-ones this quarter', align: 'right' },
-                  ]}
-                  rows={unitsShown.map((u) => ({
-                    id: u.unit_id,
-                    unit: u.name,
-                    purpose: u.purpose ?? '–',
-                    head: u.target ? `${u.headcount} / ${u.target}` : String(u.headcount),
-                    active: String(u.active),
-                    open: u.open_8_weeks ? <Chip tone="warn">{u.open_8_weeks} unfilled</Chip> : <Chip tone="ok">Covered</Chip>,
-                    // Null = not this leader's to see (R01); say so rather than show a 0.
-                    oto:
-                      u.one_to_ones_quarter === null ? (
-                        <span className="type-caption">Not visible to your role</span>
-                      ) : (
-                        `${u.one_to_ones_quarter} of ${u.headcount}`
-                      ),
-                  }))}
-                />
-                <BoundedFoot shown={unitsShown.length} total={unitRows.length}>
-                  {unitRows.length > CARD_ROWS && (
-                    <Button size="sm" variant="quiet" aria-expanded={allUnits} onClick={() => setAllUnits(!allUnits)}>
-                      {allUnits ? 'Show fewer' : `Show all ${unitRows.length} units`}
-                    </Button>
-                  )}
-                </BoundedFoot>
-              </>
-            )}
-          </Card>
-        </div>
-        {d.next_sunday && (
-          <div className="app-span-4">
-            <Card className="app-bounded" title={`Next Sunday · ${shortDate(d.next_sunday.service_date)}`}>
-              <GridStatus grid={d.next_sunday} />
-              <p style={{ margin: 0 }}>
-                {d.next_sunday.units_needed} unit{d.next_sunday.units_needed === 1 ? '' : 's'} on the rota;{' '}
-                {d.next_sunday.open_slots ? `${d.next_sunday.open_slots} slot${d.next_sunday.open_slots === 1 ? '' : 's'} still open.` : 'every slot filled.'}
-              </p>
-              <div className="app-bounded-foot">
-                <span className="type-caption">Service grid</span>
-                <Link to={`/sundays/${d.next_sunday.grid_id}`}>Open the grid →</Link>
+      <div
+        className="app-grid12"
+        role="tabpanel"
+        id={`dash-panel-${view}`}
+        aria-labelledby={`dash-tab-${view}`}
+      >
+        {(view === 'operations' || view === 'all') && (
+          <>
+            <div className={d.next_sunday ? 'app-span-8' : 'app-span-12'}>
+              <Card className="app-bounded" title="Units" action={unitRows.some((u) => u.open_8_weeks) ? <Chip tone="warn">{`${unitRows.filter((u) => u.open_8_weeks).length} with gaps`}</Chip> : undefined}>
+                {d.units_table.length === 0 ? (
+                  <p>
+                    No units yet. Add them under <Link to="/admin/forms/units">Reference forms</Link>.
+                  </p>
+                ) : (
+                  <>
+                    <DataTable
+                      columns={[
+                        { key: 'unit', label: 'Unit' },
+                        { key: 'purpose', label: 'Purpose' },
+                        { key: 'head', label: 'Headcount', align: 'right' },
+                        { key: 'active', label: 'Active', align: 'right' },
+                        { key: 'open', label: 'Next 8 weeks' },
+                        { key: 'oto', label: 'One-to-ones this quarter', align: 'right' },
+                      ]}
+                      rows={unitsShown.map((u) => ({
+                        id: u.unit_id,
+                        unit: u.name,
+                        purpose: u.purpose ?? '–',
+                        head: u.target ? `${u.headcount} / ${u.target}` : String(u.headcount),
+                        active: String(u.active),
+                        open: u.open_8_weeks ? <Chip tone="warn">{u.open_8_weeks} unfilled</Chip> : <Chip tone="ok">Covered</Chip>,
+                        // Null = not this leader's to see (R01); say so rather than show a 0.
+                        oto:
+                          u.one_to_ones_quarter === null ? (
+                            <span className="type-caption">Not visible to your role</span>
+                          ) : (
+                            `${u.one_to_ones_quarter} of ${u.headcount}`
+                          ),
+                      }))}
+                    />
+                    <BoundedFoot shown={unitsShown.length} total={unitRows.length}>
+                      {unitRows.length > CARD_ROWS && (
+                        <Button size="sm" variant="quiet" aria-expanded={allUnits} onClick={() => setAllUnits(!allUnits)}>
+                          {allUnits ? 'Show fewer' : `Show all ${unitRows.length} units`}
+                        </Button>
+                      )}
+                    </BoundedFoot>
+                  </>
+                )}
+              </Card>
+            </div>
+            {d.next_sunday && (
+              <div className="app-span-4">
+                <Card className="app-bounded" title={`Next Sunday · ${shortDate(d.next_sunday.service_date)}`}>
+                  <GridStatus grid={d.next_sunday} />
+                  <p style={{ margin: 0 }}>
+                    {d.next_sunday.units_needed} unit{d.next_sunday.units_needed === 1 ? '' : 's'} on the rota;{' '}
+                    {d.next_sunday.open_slots ? `${d.next_sunday.open_slots} slot${d.next_sunday.open_slots === 1 ? '' : 's'} still open.` : 'every slot filled.'}
+                  </p>
+                  <div className="app-bounded-foot">
+                    <span className="type-caption">Service grid</span>
+                    <Link to={`/sundays/${d.next_sunday.grid_id}`}>Open the grid →</Link>
+                  </div>
+                </Card>
               </div>
-            </Card>
-          </div>
+            )}
+
+            {/* Redesigned 17 Dec 2026: one-line rows with how late, and a 12-month heat strip per unit. */}
+            <div className={seesCapacity ? 'app-span-6' : 'app-span-12'}>
+              <OutstandingInputsCard enabled={allowed} overdue={d.inputs_overdue} />
+            </div>
+            {seesCapacity && (
+              <div className="app-span-6">
+                <YearShortfallsCard year={year + 1} enabled={seesCapacity} />
+              </div>
+            )}
+
+            {/* Decision of 25 Oct 2026: volunteer shortfalls are always shown on the dashboard. */}
+            <div className="app-span-6">
+              <ShortfallsCard />
+            </div>
+            {/* Steps 3 to 5 (migration 30): fair share, rest and leaders' load. */}
+            <div className="app-span-6">
+              <FairShareCard month={d.as_of.slice(0, 7) + '-01'} />
+            </div>
+          </>
         )}
 
-        {/* Redesigned 17 Dec 2026: one-line rows with how late, and a 12-month heat strip per unit. */}
-        <div className={seesCapacity ? 'app-span-6' : 'app-span-12'}>
-          <OutstandingInputsCard enabled={allowed} overdue={d.inputs_overdue} />
-        </div>
-        {seesCapacity && (
-          <div className="app-span-6">
-            <YearShortfallsCard year={year + 1} enabled={seesCapacity} />
-          </div>
-        )}
+        {(view === 'health' || view === 'all') && (
+          <>
+            {/* Migration 33: the four focus areas this quarter (counts only). */}
+            <div className="app-span-12">
+              <FocusSummaryCard />
+            </div>
 
-        <div className="app-span-12">
-          <ServingRulesCard folded />
-        </div>
+            <div className={showRhythm ? 'app-span-6' : 'app-span-12'}>
+              <Card className="app-bounded" title="Engagement mix">
+                <EngagementBar mix={d.engagement} />
+              </Card>
+            </div>
+            {/* Rhythm chart: left out if no projects have a start date yet. */}
+            {showRhythm && (
+              <div className="app-span-6">
+                <Card className="app-bounded" title="Project start days">
+                  <EventRhythm counts={projectsByDow.data!} />
+                </Card>
+              </div>
+            )}
+
+            <div className="app-span-12">
+              <ServingRulesCard folded />
+            </div>
+          </>
+        )}
       </div>
     </>
   );

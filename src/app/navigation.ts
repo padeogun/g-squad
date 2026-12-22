@@ -177,3 +177,29 @@ export function navFor(roles: AppRole[]): NavGroup[] {
     (g) => g.items.length > 0,
   );
 }
+
+// Sub-routes whose URL prefix differs from the sidebar item they belong to.
+const ROUTE_ALIASES: Array<[prefix: string, navPath: string]> = [
+  ['/run-of-show/', '/projects'],
+  ['/attention', '/'],
+  ['/admin/team-needs', '/admin'],
+];
+
+// Which sidebar item should be marked active for a given pathname. Keeps the sidebar
+// highlighted on detail/edit screens (/projects/:id, /members/:id, /sundays/:gridId, etc.)
+// while never lighting up a shorter parent (/admin) when a specific child (/admin/leaders) matches.
+export function isNavCurrent(itemPath: string, pathname: string, allPaths: readonly string[]): boolean {
+  if (itemPath === pathname) return true;
+  for (const [prefix, target] of ROUTE_ALIASES) {
+    if (pathname === prefix || pathname.startsWith(prefix)) return itemPath === target;
+  }
+  if (itemPath === '/') return false;
+  if (!pathname.startsWith(`${itemPath}/`)) return false;
+  // Yield to a more specific sidebar item if one matches this pathname.
+  return !allPaths.some(
+    (other) =>
+      other !== itemPath &&
+      other.length > itemPath.length &&
+      (other === pathname || pathname.startsWith(`${other}/`)),
+  );
+}

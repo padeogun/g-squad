@@ -42,6 +42,7 @@ import { LeaderDetailsForm } from './LeaderDetailsForm';
 import { AskToDelete, DeletionRequests } from './DeletionRequests';
 import { SigninRequests } from './SigninRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, Segmented } = TEC;
 
@@ -76,6 +77,7 @@ interface RoleRow {
 export function Leaders() {
   const me = useMe();
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const leaders = useLeaders();
   const units = useUnits();
   const purposes = usePurposes();
@@ -438,8 +440,17 @@ export function Leaders() {
                                   variant="quiet"
                                   aria-label={`Remove ${roleLabel(r)} from ${l.display_name}`}
                                   disabled={removeRole.isPending}
-                                  onClick={() => {
-                                    if (window.confirm(`Remove ${roleLabel(r)} from ${l.display_name}?`)) removeRole.mutate(r.id);
+                                  onClick={async () => {
+                                    if (
+                                      await confirm({
+                                        title: 'Remove role?',
+                                        message: `Remove ${roleLabel(r)} from ${l.display_name}?`,
+                                        confirmLabel: 'Remove role',
+                                        tone: 'danger',
+                                      })
+                                    ) {
+                                      removeRole.mutate(r.id);
+                                    }
                                   }}
                                 >
                                   Remove

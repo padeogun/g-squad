@@ -14,6 +14,8 @@ import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
+import { PageHeader } from '../../components/PageHeader';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useUnits } from '../../data/reference';
@@ -61,11 +63,12 @@ import { AutoText } from '../../components/AutoText';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
-const { SectionHeading, Card, Notice, Button, TextField, Chip, Stepper, Checkbox, SelectField } = TEC;
+const { Card, Notice, Button, TextField, Chip, Stepper, Checkbox, SelectField } = TEC;
 
 export function Issue() {
   const { id } = useParams();
   const me = useMe();
+  const confirm = useConfirm();
   const issue = useIssue(id);
   const content = useIssueContent(id);
   const settings = useSettings();
@@ -98,7 +101,7 @@ export function Issue() {
     onSuccess: (r) => setNote(`Test sent to ${r.sent ?? 0} address${r.sent === 1 ? '' : 'es'} on the test list.`),
   });
 
-  if (issue.isPending || me.isPending) return <LoadingState />;
+  if (issue.isPending || me.isPending) return <LoadingState variant="page" />;
   if (issue.error) return <Notice tone="danger">{friendlyError(issue.error)}</Notice>;
   if (!i || !can) return <NotFound />;
 
@@ -111,10 +114,11 @@ export function Issue() {
 
   return (
     <>
-      <p style={{ margin: 0 }}>
-        <Link to="/newsletter">All issues</Link>
-      </p>
-      <SectionHeading eyebrow="The Greatness Brief · Editor" title={`${monthLabel(i.issue_month)} issue`} rule>
+      <PageHeader
+        eyebrow="The Greatness Brief · Editor"
+        title={`${monthLabel(i.issue_month)} issue`}
+        breadcrumb={[{ label: 'The Greatness Brief', to: '/newsletter' }, { label: `${monthLabel(i.issue_month)} issue` }]}
+      >
         <span className="app-issue-meta">
           <Chip tone={STATUS_TONE[i.status]}>
             {STATUS_LABEL[i.status]}
@@ -126,7 +130,7 @@ export function Issue() {
               : `${audience} · send date ${i.send_on ? shortDate(i.send_on) : 'not set'}`}
           </span>
         </span>
-      </SectionHeading>
+      </PageHeader>
       <ResourcesHere place="newsletter" />
 
       <div className="tec-row" style={{ padding: 0 }}>
@@ -167,9 +171,18 @@ export function Issue() {
           <Button
             variant="primary"
             disabled={move.isPending}
-            onClick={() => {
-              if (window.confirm(mode ? 'Send this issue to G-Squad members now?' : 'Send this issue to the test list now?'))
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: mode ? 'Send to G-Squad members now?' : 'Send to test list now?',
+                  message: mode
+                    ? 'Send this issue to G-Squad members now?'
+                    : 'Send this issue to the test list now?',
+                  confirmLabel: can.retry ? 'Try sending again' : 'Send now',
+                })
+              ) {
                 move.mutate({ send_now_at: new Date().toISOString() });
+              }
             }}
           >
             {can.retry ? 'Try sending again' : 'Send now'}
@@ -822,6 +835,7 @@ function NamedFields({ id, named, agreed, onChange }: { id: string; named: boole
 // A typed item as saved: its words, the R18 agreement, and Remove.
 function ItemBox({ item, canEdit, onSaved, kindLabel, children }: { item: Item; canEdit: boolean; onSaved: () => void; kindLabel: string; children?: ReactNode }) {
   const change = useItemChange(onSaved);
+  const confirm = useConfirm();
   return (
     <div className="app-issue-item">
       <span className="app-issue-item-kind">{kindLabel}</span>
@@ -846,8 +860,17 @@ function ItemBox({ item, canEdit, onSaved, kindLabel, children }: { item: Item; 
             type="button"
             className="app-link-button"
             disabled={change.isPending}
-            onClick={() => {
-              if (window.confirm('Remove this item?')) change.mutate({ itemId: item.id, remove: true });
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'Remove this item?',
+                  message: 'This removes the item from this newsletter issue.',
+                  confirmLabel: 'Remove',
+                  tone: 'danger',
+                })
+              ) {
+                change.mutate({ itemId: item.id, remove: true });
+              }
             }}
           >
             Remove
@@ -883,6 +906,7 @@ function OwnCard({ item, canEdit, onSaved }: { item: Item; canEdit: boolean; onS
   };
   const [v, setV] = useState(start);
   const change = useItemChange(onSaved);
+  const confirm = useConfirm();
   const dirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => v[k] !== start[k]);
   const problem = !v.title.trim() ? 'Give the card a title.' : !v.body.trim() ? 'Write the card.' : buttonProblem(v.label, v.url);
   if (!canEdit) {
@@ -928,8 +952,17 @@ function OwnCard({ item, canEdit, onSaved }: { item: Item; canEdit: boolean; onS
         <Button
           variant="quiet"
           disabled={change.isPending}
-          onClick={() => {
-            if (window.confirm('Delete this card?')) change.mutate({ itemId: item.id, remove: true });
+          onClick={async () => {
+            if (
+              await confirm({
+                title: 'Delete this card?',
+                message: 'This permanently deletes this card from the issue.',
+                confirmLabel: 'Delete card',
+                tone: 'danger',
+              })
+            ) {
+              change.mutate({ itemId: item.id, remove: true });
+            }
           }}
         >
           Delete card

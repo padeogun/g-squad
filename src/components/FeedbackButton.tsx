@@ -7,7 +7,7 @@
 // review all feedback at /admin/feedback. Migration 49: up to 10 a day per leader, kept
 // 12 months; record ids are taken out of the page address before it is saved.
 // -------------------------------------------------------------------------------------
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useLocation } from 'react-router-dom';
 import { TEC } from '../design-system';
 import { friendlyError } from '../data/errors';
@@ -26,10 +26,28 @@ const CATEGORIES: { value: FeedbackCategory; label: string }[] = [
 export function FeedbackButton() {
   const location = useLocation();
   const submit = useSubmitFeedback();
+  const titleId = useId();
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
 
   const [open, setOpen]       = useState(false);
   const [category, setCategory] = useState<FeedbackCategory>('suggestion');
   const [body, setBody]       = useState('');
+
+  // Close on Escape and move focus cleanly into the modal / back to the trigger.
+  useEffect(() => {
+    if (!open) return;
+    const target = document.getElementById('feedback-category') ?? closeRef.current;
+    target?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
 
   function handleOpen() {
     submit.reset();
@@ -40,6 +58,7 @@ export function FeedbackButton() {
 
   function handleClose() {
     setOpen(false);
+    triggerRef.current?.focus();
   }
 
   function handleSubmit(e: FormEvent) {
@@ -47,7 +66,7 @@ export function FeedbackButton() {
     if (body.trim().length < 10) return;
     submit.mutate(
       { category, body: body.trim(), pagePath: safePagePath(location.pathname) },
-      { onSuccess: () => { setBody(''); setCategory('suggestion'); } }
+      { onSuccess: () => { setBody(''); setCategory('suggestion'); } },
     );
   }
 
@@ -55,12 +74,28 @@ export function FeedbackButton() {
     <>
       {/* Floating trigger button */}
       <button
+        ref={triggerRef}
         type="button"
         className="app-feedback-trigger"
         aria-label="Send feedback"
+        aria-haspopup="dialog"
+        aria-expanded={open}
         onClick={handleOpen}
       >
-        Feedback
+        <svg
+          width={15}
+          height={15}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2.2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H5l-2 2V12a8.5 8.5 0 1 1 18 0z" />
+        </svg>
+        <span>Feedback</span>
       </button>
 
       {/* Modal overlay */}
@@ -69,18 +104,24 @@ export function FeedbackButton() {
           className="app-feedback-overlay"
           role="dialog"
           aria-modal="true"
-          aria-label="Send feedback"
+          aria-labelledby={titleId}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleClose();
+          }}
         >
           <div className="app-feedback-modal">
             <div className="app-feedback-header">
-              <span style={{ fontWeight: 'var(--font-semibold)' }}>Send feedback</span>
+              <h2 id={titleId} className="app-feedback-title">Send feedback</h2>
               <button
+                ref={closeRef}
                 type="button"
                 className="app-feedback-close"
                 aria-label="Close feedback"
                 onClick={handleClose}
               >
-                ✕
+                <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
               </button>
             </div>
 

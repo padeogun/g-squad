@@ -12,6 +12,7 @@ import { hasRole, useMe } from '../../auth/useMe';
 import { byId, useLeaders } from '../../data/reference';
 import { useSigninDecision, useSigninRequests } from '../../data/leaderAccount';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { useConfirm } from '../../components/ConfirmDialog';
 
 const { Card, Notice, Button } = TEC;
 
@@ -20,6 +21,7 @@ export function SigninRequests() {
   const list = useSigninRequests();
   const leaders = byId(useLeaders().data);
   const { approve, decline } = useSigninDecision();
+  const confirm = useConfirm();
   const isDeputy = hasRole(me.data, 'operations_lead');
   // Review 58 U04: the Resident Pastor may decline (a veto).
   const isRp = hasRole(me.data, 'resident_pastor');
@@ -50,8 +52,16 @@ export function SigninRequests() {
           act: isDeputy && r.requested_by !== me.data?.id ? (
             <div className="tec-row" style={{ padding: 0 }}>
               <Button size="sm" disabled={approve.isPending}
-                onClick={() => {
-                  if (window.confirm(`Approve changing ${name(r.user_id)}'s sign-in email? Only approve if you know they asked for it.`)) approve.mutate(r.id);
+                onClick={async () => {
+                  if (
+                    await confirm({
+                      title: `Approve sign-in email change?`,
+                      message: `Approve changing ${name(r.user_id)}'s sign-in email? Only approve if you know they asked for it.`,
+                      confirmLabel: 'Approve',
+                    })
+                  ) {
+                    approve.mutate(r.id);
+                  }
                 }}>
                 Approve
               </Button>

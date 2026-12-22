@@ -40,8 +40,9 @@ import { LoadingState } from '../../components/LoadingState';
 import { AskToDelete } from '../admin/DeletionRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { PageHeader } from '../../components/PageHeader';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip } = TEC;
+const { Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip } = TEC;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthOptions = [{ value: '', label: 'Month' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))];
@@ -403,10 +404,11 @@ function MemberFormInner({ person }: { person?: Person }) {
 
   return (
     <>
-      <SectionHeading eyebrow="People and Teams" title={person ? fullName(person) : 'New member'} rule />
-      <p style={{ margin: 0 }}>
-        <Link to="/members">All members</Link>
-      </p>
+      <PageHeader
+        eyebrow="People and Teams"
+        title={person ? fullName(person) : 'New member'}
+        breadcrumb={[{ label: 'Members', to: '/members' }, { label: person ? fullName(person) : 'New member' }]}
+      />
 
       {person && ro && (
         <Notice tone="info" title="View only">

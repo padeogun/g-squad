@@ -51,6 +51,7 @@ import { LoadingState } from '../../components/LoadingState';
 import { AutoText } from '../../components/AutoText';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
+import { Breadcrumb } from '../../components/Breadcrumb';
 
 const { SectionHeading, Card, Notice, Button, TextField, SelectField, Checkbox, Chip, StoryHeader, Answers, ValuePair } = TEC;
 
@@ -272,9 +273,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
     const FEEL_PILL = { thriving: 'lime', doing_well: 'sky', finding_it_hard: 'amber', overstretched: 'coral' } as const;
     return (
       <>
-        <Link to="/one-to-ones" className="app-oto-back">
-          <span aria-hidden="true">‹ </span>All one-to-ones
-        </Link>
+        <Breadcrumb items={[{ label: 'One-to-ones', to: '/one-to-ones' }, { label: name }]} />
         {/* TEC StoryHeader: who and when, then the quick answers as pills. */}
         <StoryHeader
           title={`One-to-one with ${name}`}

@@ -12,6 +12,7 @@ import { hasRole, useMe } from '../../auth/useMe';
 import { byId, useLeaders } from '../../data/reference';
 import { useDeletionActions, useDeletionRequests, type DeletionRequest } from '../../data/leaderAccount';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { useConfirm, usePrompt } from '../../components/ConfirmDialog';
 
 const { Card, Notice, Button, Chip } = TEC;
 
@@ -29,6 +30,7 @@ export function DeletionRequests() {
   const list = useDeletionRequests();
   const leaders = byId(useLeaders().data);
   const { decide, withdraw } = useDeletionActions();
+  const confirm = useConfirm();
   const isOps = hasRole(me.data, 'operations_lead');
   // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
   const b = useBoundedRows(
@@ -69,11 +71,20 @@ export function DeletionRequests() {
               <div className="tec-row" style={{ padding: 0 }}>
                 {((waiting && isOps && !mine) || unfinished) && (
                   <Button size="sm" disabled={decide.isPending}
-                    onClick={() => {
+                    onClick={async () => {
                       const what = r.kind === 'leader'
                         ? 'This ends their roles, switches their account off and blocks sign-in. The Resident Pastor is told.'
                         : 'This anonymises their member record for good. It cannot be undone.';
-                      if (window.confirm(`Approve deleting ${r.subject_name ?? 'them'}? ${what}`)) decide.mutate({ request: r, approve: true });
+                      if (
+                        await confirm({
+                          title: `Approve deleting ${r.subject_name ?? 'them'}?`,
+                          message: what,
+                          confirmLabel: unfinished ? 'Finish deletion' : 'Approve deletion',
+                          tone: 'danger',
+                        })
+                      ) {
+                        decide.mutate({ request: r, approve: true });
+                      }
                     }}>
                     {unfinished ? 'Finish' : 'Approve'}
                   </Button>
@@ -101,7 +112,7 @@ export function DeletionRequests() {
   );
 }
 
-// "Ask to delete" with a short reason (inline, no dialog).
+// "Ask to delete" with a short optional reason through the accessible prompt dialog.
 export function AskToDelete({ label, onAsk, pending, error, done }: {
   label: string;
   onAsk: (reason: string) => void;
@@ -109,11 +120,18 @@ export function AskToDelete({ label, onAsk, pending, error, done }: {
   error: unknown;
   done: boolean;
 }) {
+  const prompt = usePrompt();
   return (
     <div className="tec-row" style={{ padding: 0 }}>
       <Button size="sm" variant="quiet" disabled={pending || done}
-        onClick={() => {
-          const reason = window.prompt(`${label}: why? (short, optional; the Operations Lead sees this)`, '');
+        onClick={async () => {
+          const reason = await prompt({
+            title: label,
+            message: 'Optional short reason — the Operations Lead sees this.',
+            label: 'Reason (optional)',
+            maxLength: 300,
+            confirmLabel: 'Send request',
+          });
           if (reason !== null) onAsk(reason.slice(0, 300));
         }}>
         {done ? 'Deletion asked for' : label}
