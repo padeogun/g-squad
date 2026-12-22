@@ -15,7 +15,7 @@
 // change is refused anyway.
 // -------------------------------------------------------------------------------------
 import { useMemo, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -44,7 +44,7 @@ import { SigninRequests } from './SigninRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 import { useConfirm } from '../../components/ConfirmDialog';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip, Segmented } = TEC;
+const { Card, Button, TextField, SelectField, Notice, Chip, Segmented, StatTile } = TEC;
 
 // Account filter choices, shown as one segmented control.
 const STATUS_OPTIONS: Array<{ value: StatusFilter; label: string }> = [
@@ -208,11 +208,20 @@ export function Leaders() {
   const actionError = removeRole.error ?? setActive.error ?? resend.error;
 
   // Filter state for the leaders table.
+  const [searchParams] = useSearchParams();
+  const [inviteOpen, setInviteOpen] = useState(() => searchParams.has('person') || searchParams.has('unit'));
   const [nameFilter, setNameFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState<AppRole | ''>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   // The one leader whose Manage panel is open (one at a time keeps the table calm).
   const [managing, setManaging] = useState<string | null>(null);
+
+  const allLeaders = leaders.data ?? [];
+  const activeCount = allLeaders.filter((l) => l.is_active && !pending.data?.has(l.id)).length;
+  const invitedCount = allLeaders.filter((l) => l.is_active && pending.data?.has(l.id)).length;
+  const offCount = allLeaders.filter((l) => !l.is_active).length;
+  const unlinkedCount = unlinked.data?.size ?? 0;
+  const combinedCount = combined.data?.size ?? 0;
 
   // Apply filters: name substring, role membership, and account status.
   const filteredLeaders = useMemo(() => {
@@ -236,17 +245,91 @@ export function Leaders() {
 
   return (
     <>
-      <SectionHeading eyebrow="Administration" title="Leaders" rule>
-        People who sign in to the G-Squad Planner, and what each can do. Volunteers do not sign in.
-      </SectionHeading>
+      <section className="bento-hero-grid" aria-label="Leaders overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Administration</span>
+              <h1 className="bento-hero-title">Leaders</h1>
+              <p className="bento-hero-sub">
+                People who sign in to the G-Squad Planner, and what each can do. Volunteers do not sign in.
+              </p>
+            </div>
+          </div>
 
-      {canInvite ? (
-        <InviteForm offer={offer} ledTeams={ledTeams} />
-      ) : (
-        <Notice tone="info" title="View only">
-          The Operations Lead, the G-Squad Coordinator or the Resident Pastor invite leaders.
-        </Notice>
-      )}
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Active</dt>
+              <dd>{activeCount}</dd>
+              <span>signed in</span>
+            </div>
+            <div>
+              <dt>Invited</dt>
+              <dd>{invitedCount}</dd>
+              <span>not accepted yet</span>
+            </div>
+            <div>
+              <dt>Switched off</dt>
+              <dd>{offCount}</dd>
+              <span>inactive accounts</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            {canInvite && (
+              <Button
+                type="button"
+                variant="lime"
+                size="sm"
+                icon={inviteOpen ? 'close' : 'plus'}
+                onClick={() => setInviteOpen((v) => !v)}
+                aria-expanded={inviteOpen}
+              >
+                {inviteOpen ? 'Hide invite form' : 'Invite a leader'}
+              </Button>
+            )}
+            <Link to="/admin/forms" className="bento-hero-ghost">
+              Reference forms
+            </Link>
+            <Link to="/admin/backup" className="bento-hero-ghost">
+              Backup &amp; restore
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile label="Total accounts" value={allLeaders.length} note="leaders recorded" />
+            <StatTile
+              label="Unlinked"
+              value={unlinkedCount}
+              note="missing member link"
+              tone={unlinkedCount ? 'brand' : 'default'}
+            />
+            <StatTile
+              label="Combined senior"
+              value={combinedCount}
+              note="must split before go-live"
+              tone={combinedCount ? 'danger' : 'default'}
+            />
+          </div>
+          {!canInvite ? (
+            <Notice tone="info" title="View only">
+              The Operations Lead, the G-Squad Coordinator or the Resident Pastor invite leaders.
+            </Notice>
+          ) : (
+            <Card title="Governance check">
+              <p className="type-caption" style={{ margin: 0 }}>
+                {unlinkedCount === 0 && combinedCount === 0
+                  ? 'Every active leader is linked to a member record and holds a valid single senior role.'
+                  : 'Resolve the flagged accounts below before go-live so newsletter sending can be enabled.'}
+              </p>
+            </Card>
+          )}
+        </div>
+      </section>
+
+      {canInvite && inviteOpen && <InviteForm offer={offer} ledTeams={ledTeams} />}
 
       {(combined.data?.size ?? 0) > 0 && (
         <Notice tone="warn" title="Two senior roles on one account">

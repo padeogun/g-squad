@@ -2270,9 +2270,43 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
 }
 .bento-sunday-card { height: 100%; box-sizing: border-box; }
 
-/* Bento stacked filter controls inside hero side card (Members.tsx). */
+/* Bento stacked filter controls inside hero side card (Members.tsx, Resources.tsx). */
 .bento-control-group { display: flex; flex-direction: column; gap: 6px; }
 .bento-control-label { font: 600 12px/16px var(--font-sans); color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.bento-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: var(--space-3);
+  align-items: end;
+}
+.bento-filter-check { display: flex; align-items: center; min-height: 44px; }
+
+/* Bento Profile identity hero (Profile.tsx). */
+.bento-profile-head { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.bento-profile-avatar {
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--lime);
+  color: var(--on-lime);
+  font: 800 20px/1 var(--font-display);
+  letter-spacing: -0.02em;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--on-navy) 14%, transparent);
+}
+.bento-hero-roles { display: flex; flex-wrap: wrap; gap: 8px; }
+.bento-hero-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--on-navy) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--on-navy) 22%, transparent);
+  color: var(--on-navy);
+  font: 600 12px/16px var(--font-sans);
+}
 
 .bento-hero-side {
   display: flex;

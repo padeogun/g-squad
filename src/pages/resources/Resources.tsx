@@ -32,9 +32,9 @@ import {
 } from '../../data/resources';
 import { OpenResource } from '../../components/ResourcesHere';
 import { LoadingState } from '../../components/LoadingState';
-import { PageHeader } from '../../components/PageHeader';
+import { Tabs, type TabItem } from '../../components/Tabs';
 
-const { Card, Notice, Chip, Button, Segmented, TextField, SelectField, Checkbox } = TEC;
+const { Card, Notice, Chip, Button, TextField, SelectField, Checkbox } = TEC;
 
 type View = 'grow' | 'toolkit' | 'waiting';
 
@@ -81,103 +81,164 @@ export function Resources() {
   const forWhom = (r: LibraryRow) =>
     r.unit_id ? (unitsById.get(r.unit_id)?.name ?? 'A team') : r.purpose_id ? (purposesById.get(r.purpose_id)?.name ?? 'A purpose') : 'Whole church';
 
+  const allResources = library.data ?? [];
+  const growCount = allResources.filter((r) => r.shelf === 'grow' && !r.is_retired).length;
+  const toolkitCount = allResources.filter((r) => r.shelf === 'toolkit' && !r.is_retired).length;
+  const reviewDueCount = allResources.filter((r) => !r.is_retired && r.version_id && isReviewDue(r.review_due_on, today)).length;
   const waitingCount = waiting.data?.length ?? 0;
-  const options: { key: View; label: string }[] = [
-    { key: 'grow', label: 'Grow' },
-    { key: 'toolkit', label: 'Team toolkit' },
-    ...(approver ? [{ key: 'waiting' as View, label: `Waiting for the Leadership ${waitingCount}` }] : []),
+
+  const shelfTabs: TabItem<View>[] = [
+    { id: 'grow', label: 'Grow', count: growCount },
+    { id: 'toolkit', label: 'Team toolkit', count: toolkitCount },
+    ...(approver ? [{ id: 'waiting' as View, label: 'Waiting', count: waitingCount }] : []),
   ];
+
+  const switchShelf = (next: View) => {
+    setView(next);
+    setKind('');
+  };
 
   return (
     <>
-      <PageHeader
-        eyebrow="Leader resources"
-        title="Leader resources"
-        actions={
-          canAdd ? (
-            <Button type="button" icon="plus" variant="lime" size="sm" onClick={() => navigate('/resources/new')}>
-              Add a resource
-            </Button>
-          ) : undefined
-        }
-      >
-        Tools to grow as a leader and to grow your team, and the documents, SOPs and templates your team needs to do its work.
-      </PageHeader>
+      <section className="bento-hero-grid" aria-label="Leader resources overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Leader resources</span>
+              <h1 className="bento-hero-title">Resource library</h1>
+              <p className="bento-hero-sub">
+                Tools to grow as a leader and to grow your team, plus the documents, SOPs and templates your team needs.
+              </p>
+            </div>
+          </div>
+
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Grow</dt>
+              <dd>{growCount}</dd>
+              <span>guides &amp; tools</span>
+            </div>
+            <div>
+              <dt>Team toolkit</dt>
+              <dd>{toolkitCount}</dd>
+              <span>SOPs &amp; templates</span>
+            </div>
+            {approver ? (
+              <div>
+                <dt>Waiting</dt>
+                <dd>{waitingCount}</dd>
+                <span>for Leadership</span>
+              </div>
+            ) : (
+              <div>
+                <dt>Review due</dt>
+                <dd>{reviewDueCount}</dd>
+                <span>to check</span>
+              </div>
+            )}
+          </dl>
+
+          <div className="bento-hero-actions">
+            {canAdd && (
+              <Button type="button" icon="plus" variant="lime" size="sm" onClick={() => navigate('/resources/new')}>
+                Add a resource
+              </Button>
+            )}
+            <Link to="/sundays" className="bento-hero-ghost">
+              Sunday Operations
+            </Link>
+            <Link to="/rota" className="bento-hero-ghost">
+              Rota
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <Card title="Browse & filter">
+            <div className="bento-control-group">
+              <span className="bento-control-label">Shelf</span>
+              <Tabs label="Shelf" items={shelfTabs} value={view} onChange={switchShelf} idPrefix="res-shelf" />
+            </div>
+            {view === 'waiting' ? (
+              <p className="type-caption" style={{ margin: 0 }}>
+                SOP versions submitted by Purpose Heads waiting for a Leadership decision.
+              </p>
+            ) : (
+              <div className="bento-filter-grid">
+                <TextField id="res-search" label="Search" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} />
+                <SelectField
+                  id="res-category"
+                  label="Category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  options={[{ value: '', label: 'All categories' }, ...(categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))]}
+                />
+                <SelectField
+                  id="res-kind"
+                  label="Kind"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value)}
+                  options={[{ value: '', label: 'All kinds' }, ...SHELF_KINDS[view as ResourceShelf].map((k) => ({ value: k, label: KIND_LABELS[k] }))]}
+                />
+                {canAdd && (
+                  <div className="bento-filter-check">
+                    <Checkbox label="Show retired" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} />
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+        </div>
+      </section>
 
       {library.isError && <Notice tone="danger">{friendlyError(library.error)}</Notice>}
-
-      <div className="app-filter-bar">
-        <Segmented
-          label="Shelf"
-          options={options.map((o) => o.label)}
-          value={options.find((o) => o.key === view)?.label}
-          onChange={(v) => setView(options.find((o) => o.label === v)?.key ?? 'grow')}
-        />
-      </div>
 
       {view === 'waiting' ? (
         <WaitingList rows={waiting.data ?? []} error={waiting.error} />
       ) : (
         <>
-          <div className="app-filter-bar">
-            <TextField id="res-search" label="Search" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} />
-            <SelectField
-              id="res-category"
-              label="Category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              options={[{ value: '', label: 'All categories' }, ...(categories.data ?? []).map((c) => ({ value: c.id, label: c.name }))]}
-            />
-            <SelectField
-              id="res-kind"
-              label="Kind"
-              value={kind}
-              onChange={(e) => setKind(e.target.value)}
-              options={[{ value: '', label: 'All kinds' }, ...SHELF_KINDS[view as ResourceShelf].map((k) => ({ value: k, label: KIND_LABELS[k] }))]}
-            />
-            {canAdd && <Checkbox label="Show retired" checked={showRetired} onChange={(e) => setShowRetired(e.target.checked)} />}
-          </div>
-
           {rows.length === 0 ? (
-            <Card>
+            <Card title={view === 'grow' ? 'Grow' : 'Team toolkit'}>
               <p style={{ margin: 0 }}>
                 {view === 'grow' ? 'No resources for growing yet.' : 'No team toolkit resources yet.'}
                 {canAdd ? ' Add one with "Add a resource".' : ''}
               </p>
             </Card>
           ) : (
-            <div className="app-table-scroll">
-              <DataTable
-                caption={view === 'grow' ? 'Grow' : 'Team toolkit'}
-                columns={[
-                  { key: 'title', label: 'Resource' },
-                  { key: 'kind', label: 'Kind' },
-                  { key: 'category', label: 'Category' },
-                  { key: 'for', label: 'For' },
-                  { key: 'state', label: 'State' },
-                  { key: 'open', label: 'Open' },
-                ]}
-                rows={rows.map((r) => ({
-                  id: r.id ?? undefined,
-                  title: (
-                    <span>
-                      <Link to={`/resources/${r.id}`}>{r.title}</Link>
-                      {r.summary && (
-                        <>
-                          <br />
-                          <span className="type-caption">{r.summary.length > 140 ? `${r.summary.slice(0, 140)}…` : r.summary}</span>
-                        </>
-                      )}
-                    </span>
-                  ),
-                  kind: KIND_LABELS[r.kind as ResourceKind],
-                  category: r.category_name,
-                  for: forWhom(r),
-                  state: <ResourceState r={r} today={today} />,
-                  open: r.version_id ? <OpenResource link={r.link_url} filePath={r.file_path} fileName={r.file_name} /> : '',
-                }))}
-              />
-            </div>
+            <Card title={`${view === 'grow' ? 'Grow' : 'Team toolkit'} (${rows.length})`}>
+              <div className="app-table-scroll">
+                <DataTable
+                  caption={view === 'grow' ? 'Grow' : 'Team toolkit'}
+                  columns={[
+                    { key: 'title', label: 'Resource' },
+                    { key: 'kind', label: 'Kind' },
+                    { key: 'category', label: 'Category' },
+                    { key: 'for', label: 'For' },
+                    { key: 'state', label: 'State' },
+                    { key: 'open', label: 'Open' },
+                  ]}
+                  rows={rows.map((r) => ({
+                    id: r.id ?? undefined,
+                    title: (
+                      <span>
+                        <Link to={`/resources/${r.id}`}>{r.title}</Link>
+                        {r.summary && (
+                          <>
+                            <br />
+                            <span className="type-caption">{r.summary.length > 140 ? `${r.summary.slice(0, 140)}…` : r.summary}</span>
+                          </>
+                        )}
+                      </span>
+                    ),
+                    kind: KIND_LABELS[r.kind as ResourceKind],
+                    category: r.category_name,
+                    for: forWhom(r),
+                    state: <ResourceState r={r} today={today} />,
+                    open: r.version_id ? <OpenResource link={r.link_url} filePath={r.file_path} fileName={r.file_name} /> : '',
+                  }))}
+                />
+              </div>
+            </Card>
           )}
         </>
       )}

@@ -8,7 +8,7 @@
 // the leadership pipeline and, per member, hours this month (all serving), engagement, holiday and last
 // one-to-one. Those figures are checked in the database to be this unit's lead (or seniors).
 // -------------------------------------------------------------------------------------
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
@@ -30,8 +30,17 @@ import { TeamEngagementCard } from './TeamEngagementCard';
 import { ProgrammesCard } from './ProgrammesCard';
 import { LoadingState } from '../../components/LoadingState';
 import { useBoundedRows } from '../../components/useBoundedRows';
+import { BentoRing } from '../../components/BentoRing';
+import { Tabs, type TabItem } from '../../components/Tabs';
 
 const { SectionHeading, Card, SelectField, Notice, StatTile, Chip } = TEC;
+
+type UnitTab = 'team' | 'care' | 'all';
+const UNIT_TABS: readonly TabItem<UnitTab>[] = [
+  { id: 'team', label: 'Team & serving' },
+  { id: 'care', label: 'Care & programmes' },
+  { id: 'all', label: 'All' },
+];
 
 export function MyUnit() {
   const me = useMe();
@@ -47,7 +56,7 @@ export function MyUnit() {
   // Only the Team Lead changes the team; the Deputy's view is read-only.
   const canEdit = ledUnitIds(me.data).includes(unitId);
 
-  if (me.isPending) return <LoadingState />;
+  if (me.isPending) return <LoadingState variant="page" />;
   if (myUnits.length === 0)
     return (
       <>
@@ -61,42 +70,29 @@ export function MyUnit() {
 
   return (
     <>
-      <SectionHeading eyebrow="Overview" title={unit ? `My Unit: ${unit.name}` : 'My Unit'} rule>
-        {unit?.objectives ?? undefined}
-      </SectionHeading>
-      {myUnits.length > 1 && (
-        <SelectField
-          id="my-unit-pick"
-          label="Unit"
-          value={unitId}
-          onChange={(e) => setChosen(e.target.value)}
-          options={myUnits.map((id) => ({
-            value: id,
-            label: `${byId(units.data).get(id)?.name ?? 'Unit'}${ledUnitIds(me.data).includes(id) ? '' : ' (deputy)'}`,
-          }))}
-        />
-      )}
-      {unitId && !canEdit && (
-        <Notice tone="info" title="View only">
-          You are the Deputy Team Lead here: you can see the team, but changes are made by the Team Lead. One-to-ones are
-          not shown.
-        </Notice>
-      )}
-      {/* Migration 58: the Leadership team's places follow leaders' roles, so they are not edited here. */}
-      {unit?.is_leadership && (
-        <Notice tone="info" title="Every leader, by default">
-          Leaders join this team automatically when they are given a role, and leave it when their last role ends. Change a
-          leader's roles on <Link to="/admin/leaders">Leaders</Link>. A leader appears here once their login is linked to their
-          member record.
-        </Notice>
-      )}
       {unitId && (
         <Team
           key={unitId}
           unitId={unitId}
+          unitName={unit?.name ?? 'My Unit'}
+          objectives={unit?.objectives ?? null}
           target={target}
           canEdit={canEdit}
           isLeadership={!!unit?.is_leadership}
+          unitPicker={
+            myUnits.length > 1 ? (
+              <SelectField
+                id="my-unit-pick"
+                label="Switch unit"
+                value={unitId}
+                onChange={(e) => setChosen(e.target.value)}
+                options={myUnits.map((id) => ({
+                  value: id,
+                  label: `${byId(units.data).get(id)?.name ?? 'Unit'}${ledUnitIds(me.data).includes(id) ? '' : ' (deputy)'}`,
+                }))}
+              />
+            ) : null
+          }
         />
       )}
     </>
@@ -105,15 +101,22 @@ export function MyUnit() {
 
 function Team({
   unitId,
+  unitName,
+  objectives,
   target,
   canEdit,
   isLeadership,
+  unitPicker,
 }: {
   unitId: string;
+  unitName: string;
+  objectives: string | null;
   target: number | null;
   canEdit: boolean;
   isLeadership: boolean;
+  unitPicker: ReactNode;
 }) {
+  const [unitTab, setUnitTab] = useState<UnitTab>('team');
   // Migration 58: the Leadership team is led by the Resident Pastor (one-to-ones as usual) but
   // its places are kept by the database, and it has no rota, so serving parts are left out.
   const editPlaces = canEdit && !isLeadership;
@@ -166,43 +169,124 @@ function Team({
   const bTeam = useBoundedRows(team, { noun: 'members' });
   const stageOptions = [{ value: '', label: 'None' }, ...(stages.data ?? []).map((s) => ({ value: s.id, label: s.name }))];
 
+  const activePct = dash.data && dash.data.headcount > 0 ? Math.round((dash.data.engagement.active / dash.data.headcount) * 100) : 0;
+
   return (
     <>
-      {dash.isPending && <p>Loading unit figures…</p>}
+      <section className="bento-hero-grid" aria-label={`${unitName} overview`}>
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">My Unit</span>
+              <h1 className="bento-hero-title">{unitName}</h1>
+              {objectives && <p className="bento-hero-sub">{objectives}</p>}
+            </div>
+            {dash.data && <BentoRing pct={activePct} label="Active" />}
+          </div>
+
+          {dash.data && (
+            <dl className="bento-hero-metrics">
+              <div>
+                <dt>Headcount</dt>
+                <dd>{target ? `${dash.data.headcount} / ${target}` : dash.data.headcount}</dd>
+                <span>{target ? 'of target' : 'no target set'}</span>
+              </div>
+              <div>
+                <dt>Active</dt>
+                <dd>{dash.data.engagement.active}</dd>
+                <span>2+ times / 8 wks</span>
+              </div>
+              {!isLeadership ? (
+                <div>
+                  <dt>Open 8 wks</dt>
+                  <dd>{dash.data.open_8_weeks}</dd>
+                  <span>slots unfilled</span>
+                </div>
+              ) : (
+                <div>
+                  <dt>Check-ins</dt>
+                  <dd>{dash.data.checkins_open}</dd>
+                  <span>open flags</span>
+                </div>
+              )}
+            </dl>
+          )}
+
+          <div className="bento-hero-actions">
+            {editPlaces && (
+              <Link to="/members/new" className="tec-btn tec-btn-lime tec-btn-sm">
+                + Add a member
+              </Link>
+            )}
+            {!isLeadership && (
+              <Link to="/rota" className="bento-hero-ghost">
+                Rota
+              </Link>
+            )}
+            {canEdit && (
+              <Link to="/one-to-ones" className="bento-hero-ghost">
+                One-to-ones
+              </Link>
+            )}
+            <Link to="/members" className="bento-hero-ghost">
+              All members
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          {unitPicker && <Card title="Your units">{unitPicker}</Card>}
+          {dash.data && (
+            <div className="bento-signals">
+              {!isLeadership && (
+                <StatTile
+                  label="Next 8 weeks"
+                  value={dash.data.open_8_weeks}
+                  note="slots still unfilled"
+                  tone={dash.data.open_8_weeks ? 'danger' : 'default'}
+                />
+              )}
+              {/* Only one-to-ones this leader may read (the ones they wrote; R01). */}
+              {dash.data.one_to_ones_visible && (
+                <StatTile label="One-to-ones" value={dash.data.one_to_ones_quarter ?? 0} note={`yours this quarter, of ${dash.data.headcount}`} />
+              )}
+              <StatTile label="Check-ins raised" value={dash.data.checkins_open} note="open, needing a conversation" />
+            </div>
+          )}
+          {/* Coming projects short of volunteers from this team (decision of 25 Oct 2026). */}
+          {dash.data && !isLeadership && <ShortfallsCard unitId={unitId} />}
+        </div>
+      </section>
+
+      {!canEdit && (
+        <Notice tone="info" title="View only">
+          You are the Deputy Team Lead here: you can see the team, but changes are made by the Team Lead. One-to-ones are
+          not shown.
+        </Notice>
+      )}
+      {/* Migration 58: the Leadership team's places follow leaders' roles, so they are not edited here. */}
+      {isLeadership && (
+        <Notice tone="info" title="Every leader, by default">
+          Leaders join this team automatically when they are given a role, and leave it when their last role ends. Change a
+          leader's roles on <Link to="/admin/leaders">Leaders</Link>. A leader appears here once their login is linked to their
+          member record.
+        </Notice>
+      )}
+      {dash.isPending && <LoadingState variant="card" />}
       {dash.error && (
         <Notice tone="danger" title="Unit figures could not be loaded">
           {friendlyError(dash.error)}
         </Notice>
       )}
-      {dash.data && (
+
+      <div className="app-zone-bar">
+        <h2 className="type-caption app-zone-label">Unit workspace</h2>
+        <Tabs label="Unit sections" items={UNIT_TABS} value={unitTab} onChange={setUnitTab} idPrefix="myunit" />
+      </div>
+
+      {(unitTab === 'team' || unitTab === 'all') && (
         <>
-          <div className="tec-stats">
-            <StatTile
-              label="Headcount"
-              value={target ? `${dash.data.headcount} / ${target}` : dash.data.headcount}
-              note={target ? 'of the target headcount' : 'no target set'}
-              tone="brand"
-            />
-            <StatTile label="Active" value={dash.data.engagement.active} note="served 2+ times in 8 weeks" />
-            {!isLeadership && (
-              <StatTile
-                label="Next 8 weeks"
-                value={dash.data.open_8_weeks}
-                note="slots still unfilled"
-                tone={dash.data.open_8_weeks ? 'danger' : 'default'}
-              />
-            )}
-            {/* Only one-to-ones this leader may read (the ones they wrote; R01). */}
-            {dash.data.one_to_ones_visible && (
-              <StatTile label="One-to-ones" value={dash.data.one_to_ones_quarter ?? 0} note={`yours this quarter, of ${dash.data.headcount}`} />
-            )}
-            <StatTile label="Check-ins raised" value={dash.data.checkins_open} note="open, needing a conversation" />
-          </div>
-          {/* Coming projects short of volunteers from this team (decision of 25 Oct 2026). */}
-          {!isLeadership && <ShortfallsCard unitId={unitId} />}
-          {/* Paul, 4 Dec 2026: engagement and the leadership pipeline are about serving teams,
-              so the Leadership team leaves them out. */}
-          {!isLeadership && (
+          {dash.data && !isLeadership && (
             <div className="app-card-grid">
               <Card title="Engagement mix">
                 <EngagementBar mix={dash.data.engagement} />
@@ -223,36 +307,27 @@ function Team({
               </Card>
             </div>
           )}
-        </>
-      )}
-      {/* Migration 33: the team's quarterly conversation on the four focus areas. */}
-      {/* Migration 34: new members settling in (steps are ticked on each member's record). */}
-      {!isLeadership && <SettlingInCard unitId={unitId} />}
-      {/* Migration 36: attending and serving at events as team engagement. */}
-      <TeamEngagementCard key={`te-${unitId}`} unitId={unitId} />
-      {/* Migration 37: the team's programmes; reporting ones feed the monthly programme report. */}
-      {!isLeadership && <ProgrammesCard key={`pg-${unitId}`} unitId={unitId} canEdit={canEdit} />}
-      <TeamConversation key={unitId} unitId={unitId} canEdit={canEdit} />
-      {update.isError && (
-        <Notice tone="danger" title="That change wasn't made">
-          {friendlyError(update.error)}
-        </Notice>
-      )}
-      <Card
-        title="Team"
-        action={
-          editPlaces ? (
-            <Link to="/members/new" className="tec-btn tec-btn-primary tec-btn-sm">
-              Add a member
-            </Link>
-          ) : undefined
-        }
-      >
-        {(people.isPending || memberships.isPending) && <LoadingState />}
-        {(people.error || memberships.error) && <Notice tone="danger">{friendlyError(people.error ?? memberships.error)}</Notice>}
-        {memberships.data && team.length === 0 && <p>No one in this unit yet.</p>}
-        {team.length > 0 && (
-          <DataTable
+          <TeamEngagementCard key={`te-${unitId}`} unitId={unitId} />
+          {update.isError && (
+            <Notice tone="danger" title="That change wasn't made">
+              {friendlyError(update.error)}
+            </Notice>
+          )}
+          <Card
+            title="Team"
+            action={
+              editPlaces ? (
+                <Link to="/members/new" className="tec-btn tec-btn-primary tec-btn-sm">
+                  Add a member
+                </Link>
+              ) : undefined
+            }
+          >
+            {(people.isPending || memberships.isPending) && <LoadingState variant="table" />}
+            {(people.error || memberships.error) && <Notice tone="danger">{friendlyError(people.error ?? memberships.error)}</Notice>}
+            {memberships.data && team.length === 0 && <p>No one in this unit yet.</p>}
+            {team.length > 0 && (
+              <DataTable
             columns={[
               { key: 'name', label: 'Name' },
               { key: 'role', label: 'Team role' },
@@ -323,6 +398,19 @@ function Team({
         )}
         {bTeam.foot}
       </Card>
+        </>
+      )}
+
+      {(unitTab === 'care' || unitTab === 'all') && (
+        <>
+          {/* Migration 30: newcomers in their first six months, with the mentoring milestone. */}
+          {!isLeadership && <SettlingInCard unitId={unitId} />}
+          {/* Migration 34: team programmes and monthly figures (when this team has any). */}
+          {!isLeadership && <ProgrammesCard key={`prog-${unitId}`} unitId={unitId} canEdit={canEdit} />}
+          {/* Team conversation: updates shared with everyone in this team. */}
+          <TeamConversation key={unitId} unitId={unitId} canEdit={canEdit} />
+        </>
+      )}
     </>
   );
 }

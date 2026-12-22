@@ -12,6 +12,7 @@
 // this page only offers the form to those it will accept.
 // -------------------------------------------------------------------------------------
 import { type CSSProperties, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -38,12 +39,13 @@ import {
 } from '../../data/serviceAttendance';
 import { LoadingState } from '../../components/LoadingState';
 import { BoundedList } from '../../components/BoundedList';
+import { BentoRing } from '../../components/BentoRing';
 import { hasRole } from '../../auth/useMe';
 import { changeWords, hoursMinutes, timingWeeks, useSaveTiming, useServiceTimings } from '../../data/serviceTiming';
 
 type FiguresPatch = Database['public']['Tables']['service_attendance']['Update'];
 
-const { SectionHeading, Card, Button, TextField, Notice, Chip, StatTile, Checkbox } = TEC;
+const { Card, Button, TextField, Notice, Chip, StatTile, Checkbox } = TEC;
 
 const dateLabel = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -83,39 +85,90 @@ export function AttendanceReport() {
   // SECURITY REVIEW 47 O03: a switched-off section that was filled for this date is still shown
   // (read only: canFill refuses a switched-off section), so its figures never vanish from view.
   const shown = all.filter((s) => s.is_active || day.some((r) => r.section === s.section));
+  const totalSections = active.length;
+  const enteredSections = totalSections - t.missing.length;
+  const enteredPct = totalSections > 0 ? Math.round((enteredSections / totalSections) * 100) : 0;
+  const canImport = hasRole(me.data, 'operations_lead', 'gsquad_coordinator');
 
   return (
     <>
-      <SectionHeading eyebrow="Sundays and events" title="Service attendance" rule>
-        The weekly attendance report. Each team fills its own section within a week of the service; every leader can read
-        the figures. Counts only, never names.
-      </SectionHeading>
+      <section className="bento-hero-grid" aria-label="Service attendance overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Sundays and events</span>
+              <h1 className="bento-hero-title">Service attendance</h1>
+              <p className="bento-hero-sub">
+                {dateLabel(date)} · Each team fills its section within a week of the service. Counts only, never names.
+              </p>
+            </div>
+            {totalSections > 0 && <BentoRing pct={enteredPct} label="Filed" />}
+          </div>
 
-      <Card title="Service">
-        <div className="app-date-pick">
-          <TextField
-            id="sa-date"
-            label="Service date"
-            type="date"
-            max={today}
-            value={date}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-          />
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>In person</dt>
+              <dd>{show(t.inPerson)}</dd>
+              <span>all halls</span>
+            </div>
+            <div>
+              <dt>Online</dt>
+              <dd>{show(t.online)}</dd>
+              <span>live channels</span>
+            </div>
+            <div>
+              <dt>Guests</dt>
+              <dd>{show(t.guests)}</dd>
+              <span>among adults</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            <Link to="/sundays" className="tec-btn tec-btn-lime tec-btn-sm">
+              Sunday Operations
+            </Link>
+            {canImport && (
+              <Link to="/attendance/import" className="bento-hero-ghost">
+                Import past figures
+              </Link>
+            )}
+            <Link to="/checkin" className="bento-hero-ghost">
+              Sunday check-in
+            </Link>
+          </div>
         </div>
-        <div className="tec-stats app-attendance-stats">
-          <StatTile label="In person" value={show(t.inPerson)} note="Adults, infants, Junior Church, Teenz Nation" tone="brand" />
-          <StatTile label="Online" value={show(t.online)} note="Viewers on live channels" />
-          <StatTile label="Guests" value={show(t.guests)} />
-          <StatTile label="Converts" value={show(t.converts)} />
-          <StatTile label="Cars" value={show(t.cars)} />
+
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile label="Converts" value={show(t.converts)} note="among adults" />
+            <StatTile label="Cars" value={show(t.cars)} note="car park count" />
+            <StatTile
+              label="Sections filed"
+              value={`${enteredSections} / ${totalSections}`}
+              note={t.missing.length ? `${t.missing.length} still open` : 'all complete'}
+              tone={t.missing.length ? 'brand' : 'default'}
+            />
+          </div>
+          <Card title="Service date">
+            <div className="app-date-pick">
+              <TextField
+                id="sa-date"
+                label="Service date"
+                type="date"
+                max={today}
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+              />
+            </div>
+            {t.missing.length > 0 && (
+              <p className="type-caption" style={{ margin: 0 }}>
+                Not entered yet: {active.filter((s) => t.missing.includes(s.section)).map((s) => s.name).join(', ')}. Guests
+                and converts are among the adults, so they are not added again.
+              </p>
+            )}
+          </Card>
         </div>
-        {t.missing.length > 0 && (
-          <p className="type-caption" style={{ margin: 0 }}>
-            Not entered yet: {active.filter((s) => t.missing.includes(s.section)).map((s) => s.name).join(', ')}. Guests and
-            converts are among the adults, so they are not added again.
-          </p>
-        )}
-      </Card>
+      </section>
 
       {/* Migration 57: actual start and end (Operations Lead) and the overall time week on week. */}
       <ServiceTimeCard date={date} today={today} />

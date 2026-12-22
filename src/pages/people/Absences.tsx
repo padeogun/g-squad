@@ -38,7 +38,7 @@ import {
 } from '../../data/absences';
 import { useBoundedRows } from '../../components/useBoundedRows';
 
-const { SectionHeading, Card, Notice, Button, TextField, SelectField, Chip, Segmented } = TEC;
+const { Card, Notice, Button, TextField, SelectField, Chip, Segmented, StatTile, Icon } = TEC;
 
 const VIEWS = ['Away now and coming up', 'Waiting for approval', 'Past 30 days'] as const;
 type View = (typeof VIEWS)[number];
@@ -50,6 +50,7 @@ export function Absences() {
   const cancel = useCancelAbsence();
   const revoke = useRevokeAbsence();
   const [view, setView] = useState<View>(VIEWS[0]);
+  const [bookingOpen, setBookingOpen] = useState(false);
   // Migration 66: the request being declined (its comment is asked for below the table).
   const [declining, setDeclining] = useState<string | null>(null);
   const [comment, setComment] = useState('');
@@ -60,6 +61,8 @@ export function Absences() {
   const rows = list.data ?? [];
   const waitingForMe = rows.filter((a) => a.can_decide);
   const mine = rows.filter((a) => a.mine && a.status !== 'cancelled');
+  const awayToday = rows.filter((a) => a.status === 'approved' && isAwayOn(a, today));
+  const upcomingApproved = rows.filter((a) => a.ends_on >= today && a.status === 'approved');
   const shown = useMemo(() => {
     const all = list.data ?? [];
     if (view === 'Waiting for approval') return all.filter((a) => a.status === 'pending');
@@ -67,25 +70,83 @@ export function Absences() {
     return all.filter((a) => a.ends_on >= today && a.status === 'approved');
   }, [list.data, view, today]);
 
-  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
   const bWait = useBoundedRows(waitingForMe, { noun: 'requests' });
-  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
   const bMine = useBoundedRows(mine);
-  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
   const bAway = useBoundedRows(shown);
+
   return (
     <>
-      <SectionHeading eyebrow="People and Teams" title="Time off" rule>
-        Book time off for your own lead to approve, and name a proxy from your own team who covers
-        your decisions while you are away. Everyone in the leadership can see who is away.
-      </SectionHeading>
+      <section className="bento-hero-grid" aria-label="Time off overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-copy">
+            <span className="bento-hero-eyebrow">People and Teams</span>
+            <h1 className="bento-hero-title">Time off</h1>
+            <p className="bento-hero-sub">
+              Book time off for your lead to approve and name a proxy from your team to cover your decisions while you are away.
+            </p>
+          </div>
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Away today</dt>
+              <dd>{list.data ? awayToday.length : '–'}</dd>
+              <span>leaders off</span>
+            </div>
+            <div>
+              <dt>Coming up</dt>
+              <dd>{list.data ? upcomingApproved.length : '–'}</dd>
+              <span>approved</span>
+            </div>
+            <div>
+              <dt>To decide</dt>
+              <dd>{list.data ? waitingForMe.length : '–'}</dd>
+              <span>waiting on you</span>
+            </div>
+          </dl>
+          <div className="bento-hero-actions">
+            <button
+              type="button"
+              className="tec-btn tec-btn-lime tec-btn-sm"
+              aria-expanded={bookingOpen}
+              onClick={() => setBookingOpen((open) => !open)}
+            >
+              {bookingOpen ? 'Hide booking form' : '+ Book time off'}
+            </button>
+          </div>
+        </div>
 
-      {(acting.data ?? []).map((a) => (
-        <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
-          Until {periodLabel(a.ends_on, a.ends_on)} you can make the decisions they would: time off, project and event
-          approvals, runs of show, goals and serving approvals. You do not see their restricted notes.
-        </Notice>
-      ))}
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile label="Away today" value={list.data ? awayToday.length : '–'} note="covered by proxies" />
+            <StatTile label="Your bookings" value={list.data ? mine.length : '–'} note="active & upcoming" />
+            <StatTile
+              label="Waiting for you"
+              value={list.data ? waitingForMe.length : '–'}
+              note="approvals"
+              tone={waitingForMe.length ? 'danger' : 'default'}
+            />
+          </div>
+          {(acting.data ?? []).length > 0 ? (
+            (acting.data ?? []).map((a) => (
+              <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
+                Until {periodLabel(a.ends_on, a.ends_on)} you can make the decisions they would: time off, project and event
+                approvals, runs of show, goals and serving approvals. You do not see their restricted notes.
+              </Notice>
+            ))
+          ) : awayToday.length === 0 ? (
+            <div className="app-allclear" role="status">
+              <span className="app-allclear-icon"><Icon name="check" /></span>
+              <strong>Everyone is in today</strong>
+              <span className="type-caption">No leaders are currently away on approved time off.</span>
+            </div>
+          ) : (
+            <Notice tone="info" title={`${awayToday.length} leader${awayToday.length === 1 ? '' : 's'} away today`}>
+              {awayToday.map((a) => `${a.person_name}${a.proxy_name ? ` (covered by ${a.proxy_name})` : ''}`).join(' · ')}
+            </Notice>
+          )}
+        </div>
+      </section>
+
+      {bookingOpen && <BookTimeOff today={today} />}
 
       {waitingForMe.length > 0 && (
         <Card title={`Waiting for your decision (${waitingForMe.length})`}>
@@ -148,8 +209,6 @@ export function Absences() {
           {decide.isError && <Notice tone="danger">{friendlyError(decide.error)}</Notice>}
         </Card>
       )}
-
-      <BookTimeOff today={today} />
 
       {mine.length > 0 && (
         <Card title="My time off">

@@ -15,6 +15,7 @@
 // signed-in leader may do.
 // -------------------------------------------------------------------------------------
 import { useState, type CSSProperties } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -37,8 +38,10 @@ import {
 } from '../../data/goals';
 import type { Database } from '../../lib/database.types';
 import { LoadingState } from '../../components/LoadingState';
+import { BentoRing } from '../../components/BentoRing';
+import { Tabs, type TabItem } from '../../components/Tabs';
 
-const { SectionHeading, Card, Button, TextField, SelectField, Notice, Chip } = TEC;
+const { Card, Button, TextField, SelectField, Notice, Chip, StatTile } = TEC;
 type FocusArea = Database['public']['Enums']['focus_area'];
 
 export function Goals() {
@@ -72,27 +75,90 @@ export function Goals() {
   const latest = (goalId: string) => (progress.data ?? []).filter((x) => x.goal_id === goalId).at(-1);
   // Team goals waiting for this leader's decision.
   const waiting = team.filter((g) => g.status === 'submitted' && decides(g));
+  const approvedCount = all.filter((g) => g.status === 'approved').length;
+  const draftOrSubmitted = all.filter((g) => g.status === 'draft' || g.status === 'submitted').length;
+  const approvedPct = all.length > 0 ? Math.round((approvedCount / all.length) * 100) : 0;
+  const yearTabs: TabItem<string>[] = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => ({
+    id: String(y),
+    label: String(y),
+  }));
   const err = goals.error ?? supports.error ?? overview.error ?? progress.error;
 
   return (
     <>
-      <SectionHeading eyebrow="Overview" title={`Goals ${year}`} rule>
-        Every project serves a goal. The leadership sets the church&rsquo;s goals for the year; each team sets goals that serve them.
-      </SectionHeading>
-      <div className="tec-row" style={{ padding: 0 }}>
-        <label className="tec-field" htmlFor="g-year">
-          <span>Year</span>
-          <select id="g-year" className="tec-input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            {[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <section className="bento-hero-grid" aria-label={`Goals ${year} overview`}>
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Planning</span>
+              <h1 className="bento-hero-title">Goals {year}</h1>
+              <p className="bento-hero-sub">
+                Every project serves a goal. Leadership sets the church&rsquo;s goals for the year; each team sets goals that
+                serve them.
+              </p>
+            </div>
+            {all.length > 0 && <BentoRing pct={approvedPct} label="Approved" />}
+          </div>
+
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Church goals</dt>
+              <dd>{church.length}</dd>
+              <span>set for {year}</span>
+            </div>
+            <div>
+              <dt>Team goals</dt>
+              <dd>{team.length}</dd>
+              <span>serving church</span>
+            </div>
+            <div>
+              <dt>Waiting for you</dt>
+              <dd>{waiting.length}</dd>
+              <span>to decide</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            <Link to="/year-plan" className="tec-btn tec-btn-lime tec-btn-sm">
+              Year plan
+            </Link>
+            <Link to="/projects" className="bento-hero-ghost">
+              Projects
+            </Link>
+            <Link to="/projects/new" className="bento-hero-ghost">
+              + New project
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile label="Approved" value={approvedCount} note={`of ${all.length} goal${all.length === 1 ? '' : 's'}`} />
+            <StatTile label="In draft / review" value={draftOrSubmitted} note="still being finalised" />
+            <StatTile
+              label="Waiting for you"
+              value={waiting.length}
+              note="team goals to approve"
+              tone={waiting.length ? 'brand' : 'default'}
+            />
+          </div>
+          <Card title="Planning year">
+            <div className="bento-control-group">
+              <span className="bento-control-label">Switch year</span>
+              <Tabs
+                label="Goal year"
+                items={yearTabs}
+                value={String(year)}
+                onChange={(v) => setYear(Number(v))}
+                idPrefix="goals-year"
+              />
+            </div>
+          </Card>
+        </div>
+      </section>
+
       {err && <Notice tone="danger">{friendlyError(err)}</Notice>}
-      {goals.isPending && <LoadingState />}
+      {goals.isPending && <LoadingState variant="card" />}
 
       {waiting.length > 0 && (
         <Card title={`Team goals waiting for you (${waiting.length})`}>

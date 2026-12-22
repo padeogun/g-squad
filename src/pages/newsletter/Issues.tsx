@@ -65,32 +65,101 @@ export function Issues() {
       </>
     );
 
+  const allIssues = issues.data ?? [];
+  const latest = allIssues[0] ?? null;
+  const sentCount = allIssues.filter((i) => i.status === 'sent').length;
+  const inProgressCount = allIssues.length - sentCount;
+  const showSending = hasRole(me.data, 'gsquad_coordinator', 'operations_lead', 'resident_pastor');
+
   return (
     <>
-      <SectionHeading eyebrow="Communication" title="The Greatness Brief" rule>
-        The monthly newsletter for G-Squad members. Editors write it, Team Leads send their team updates by the 25th, then the
-        G-Squad Coordinator and the Resident Pastor approve it before it is emailed.
-      </SectionHeading>
-
-      {canStart && months.length > 0 && (
-        <Card title="Start an issue" tone="tint">
-          <p className="type-caption" style={{ margin: 0 }}>
-            Starting an issue asks every Team Lead for a team update (they give it on the issue&apos;s project page).
-          </p>
-          <div className="tec-fields">
-            <SelectField id="ni-month" label="Month" value={chosen} onChange={(e) => setMonth(e.target.value)} options={months.map((m) => ({ value: m, label: monthLabel(m) }))} />
+      <section className="bento-hero-grid" aria-label="The Greatness Brief overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Communication</span>
+              <h1 className="bento-hero-title">The Greatness Brief</h1>
+              <p className="bento-hero-sub">
+                The monthly newsletter for G-Squad members. Team Leads send updates by the 25th, then the Coordinator and
+                Resident Pastor approve before emailing.
+              </p>
+            </div>
           </div>
-          {start.isError && <Notice tone="danger">{friendlyError(start.error)}</Notice>}
-          <div>
-            <Button variant="primary" disabled={!chosen || start.isPending} onClick={() => start.mutate()}>
-              Start the {chosen ? monthLabel(chosen) : ''} issue
-            </Button>
-          </div>
-        </Card>
-      )}
 
-      <Card title="Issues">
-        {issues.isPending && <LoadingState />}
+          {latest && (
+            <div className="bento-hero-sunday">
+              <div className="bento-hero-sunday-head">
+                <span className="bento-hero-sunday-label">Latest · {monthLabel(latest.issue_month)}</span>
+                <Chip tone={STATUS_TONE[latest.status]}>
+                  {STATUS_LABEL[latest.status]}
+                  {latest.status === 'sent' && latest.sent_as_test ? ' (test list)' : ''}
+                </Chip>
+              </div>
+              <p className="bento-hero-sunday-note">
+                {latest.headline ?? (latest.sent_at ? `Sent ${shortDate(latest.sent_at.slice(0, 10))}` : latest.send_on ? `Scheduled for ${shortDate(latest.send_on)}` : 'In preparation')}
+              </p>
+            </div>
+          )}
+
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Issues</dt>
+              <dd>{allIssues.length}</dd>
+              <span>recorded</span>
+            </div>
+            <div>
+              <dt>In progress</dt>
+              <dd>{inProgressCount}</dd>
+              <span>draft / review</span>
+            </div>
+            <div>
+              <dt>Sent</dt>
+              <dd>{sentCount}</dd>
+              <span>published</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            {latest && (
+              <Link to={`/newsletter/${latest.id}`} className="tec-btn tec-btn-lime tec-btn-sm">
+                Open {monthLabel(latest.issue_month)}
+              </Link>
+            )}
+            <Link to="/projects" className="bento-hero-ghost">
+              Projects
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          {canStart && months.length > 0 ? (
+            <Card title="Start an issue" tone="tint">
+              <p className="type-caption" style={{ margin: 0 }}>
+                Starting an issue asks every Team Lead for a team update (they give it on the issue&apos;s project page).
+              </p>
+              <div className="tec-fields">
+                <SelectField id="ni-month" label="Month" value={chosen} onChange={(e) => setMonth(e.target.value)} options={months.map((m) => ({ value: m, label: monthLabel(m) }))} />
+              </div>
+              {start.isError && <Notice tone="danger">{friendlyError(start.error)}</Notice>}
+              <div>
+                <Button variant="primary" disabled={!chosen || start.isPending} onClick={() => start.mutate()}>
+                  Start the {chosen ? monthLabel(chosen) : ''} issue
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <Card title="Publishing flow">
+              <p className="type-caption" style={{ margin: 0 }}>
+                Editors draft each issue and collect team updates by the 25th. The G-Squad Coordinator and Resident Pastor
+                approve before sending.
+              </p>
+            </Card>
+          )}
+        </div>
+      </section>
+
+      <Card title={`Issues (${allIssues.length})`}>
+        {issues.isPending && <LoadingState variant="table" />}
         {issues.error && <Notice tone="danger">{friendlyError(issues.error)}</Notice>}
         {issues.data && issues.data.length === 0 && <p style={{ margin: 0 }}>No issues yet.</p>}
         {issues.data && issues.data.length > 0 && (
@@ -117,9 +186,10 @@ export function Issues() {
         )}
       </Card>
 
-      <NewsletterTeam canKeep={hasRole(me.data, ...TEAM_KEEPER_ROLES)} />
-
-      {hasRole(me.data, 'gsquad_coordinator', 'operations_lead', 'resident_pastor') && <SendingSettings />}
+      <div className={showSending ? 'app-card-grid' : undefined}>
+        <NewsletterTeam canKeep={hasRole(me.data, ...TEAM_KEEPER_ROLES)} />
+        {showSending && <SendingSettings />}
+      </div>
     </>
   );
 }
