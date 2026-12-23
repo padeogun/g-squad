@@ -128,7 +128,7 @@ describe('cards', () => {
     expect(t.indexOf('A WORD FROM PASTOR')).toBeLessThan(t.indexOf('CAR PARK'));
     expect(t).not.toContain('UPCOMING GATHERINGS');
   });
-  it('shows the one ask with its button, and the preview text hidden', () => {
+  it('shows the one ask with its button, padded preview text, and an In this issue digest', () => {
     const html = renderHtml(
       content({ preheader: 'Pastor\'s word & two gatherings', ask: { title: 'Join the workshop', body: 'Saturday', label: 'Save my place', url: 'https://example.org/w' } }),
       { appUrl: APP },
@@ -137,6 +137,9 @@ describe('cards', () => {
     expect(html).toContain('href="https://example.org/w"');
     expect(html).toContain('display:none');
     expect(html).toContain('Pastor&#39;s word &amp; two gatherings');
+    expect(html).toContain('&zwnj;');
+    expect(html).toContain('In this issue:');
+    expect(html).toContain('min read');
   });
   it('drops any link that is not plain https', () => {
     for (const bad of ['javascript:alert(1)', 'http://example.org', 'https://a.org/x y', 'https://a.org/"onmouseover=x', 'data:text/html,x', 'https://a.org/\u00a0x', 'https://a.org/\u202ex', 'https://tec.org@other.example/', null]) {

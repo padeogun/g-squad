@@ -50,21 +50,57 @@ export function Rota() {
   const unitId = chosen || choices[0]?.id || '';
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
 
-  if (me.isPending || units.isPending) return <LoadingState />;
-  return (
-    <>
-      <SectionHeading eyebrow="Sundays and events" title="Rota" rule>
-        Sundays, events, outreach and team activities. Every place counts its hours towards one monthly limit across all
-        teams, so nobody is asked to carry too much.
-      </SectionHeading>
-      <ResourcesHere place="rota" />
-      {choices.length === 0 ? (
+  const currentUnit = choices.find((u) => u.id === unitId);
+  const canEditUnit = hasRole(me.data, 'operations_lead') || led.includes(unitId);
+
+  if (me.isPending || units.isPending) return <LoadingState variant="page" />;
+  if (choices.length === 0) {
+    return (
+      <>
+        <SectionHeading eyebrow="Sundays and events" title="Rota" rule>
+          Sundays, events, outreach and team activities. Every place counts its hours towards one monthly limit across all
+          teams, so nobody is asked to carry too much.
+        </SectionHeading>
         <Notice tone="info" title="For Team Leads">
           The rota is filled by each team's lead. You don't lead a team.
         </Notice>
-      ) : (
-        <>
-          <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <section className="bento-hero-grid" aria-label="Rota overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Sundays and events</span>
+              <h1 className="bento-hero-title">Rota · {monthLabel(month)}</h1>
+              <p className="bento-hero-sub">
+                {currentUnit ? `${currentUnit.name} — ` : ''}Sundays, events, outreach and team activities. Every place
+                counts towards one monthly hours limit across all teams.
+              </p>
+            </div>
+          </div>
+
+          <div className="bento-hero-actions">
+            <button type="button" className="bento-hero-ghost" onClick={() => setMonth(shiftMonth(month, -1))}>
+              ‹ Previous month
+            </button>
+            <button type="button" className="bento-hero-ghost" onClick={() => setMonth(shiftMonth(month, 1))}>
+              Next month ›
+            </button>
+            <Link to="/sundays" className="tec-btn tec-btn-lime tec-btn-sm">
+              Sunday Operations
+            </Link>
+            <Link to="/checkin" className="bento-hero-ghost">
+              Sunday check-in
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <Card title="Team & month">
             <SelectField
               id="rota-unit"
               label="Unit"
@@ -72,27 +108,27 @@ export function Rota() {
               onChange={(e) => setChosen(e.target.value)}
               options={choices.map((u) => ({ value: u.id, label: u.name }))}
             />
-            <Button variant="quiet" size="sm" onClick={() => setMonth(shiftMonth(month, -1))}>
-              ‹ Previous month
-            </Button>
-            <strong className="type-title">{monthLabel(month)}</strong>
-            <Button variant="quiet" size="sm" onClick={() => setMonth(shiftMonth(month, 1))}>
-              Next month ›
-            </Button>
-          </div>
-          {unitId && (
-            <MonthRota
-              key={`${unitId}-${month}`}
-              unitId={unitId}
-              month={month}
-              isOps={hasRole(me.data, 'operations_lead')}
-              // SECURITY REVIEW FIX Q13: the Coordinator can view every unit's rota but the
-              // database lets only the unit's lead and the Operations Lead change slots, so the
-              // Coordinator is not offered buttons that would always fail.
-              canEdit={hasRole(me.data, 'operations_lead') || led.includes(unitId)}
-            />
-          )}
-        </>
+            {!canEditUnit && (
+              <p className="type-caption" style={{ margin: 0 }}>
+                Viewing read-only. Only the Team Lead or Operations Lead changes slots.
+              </p>
+            )}
+          </Card>
+          <ResourcesHere place="rota" />
+        </div>
+      </section>
+
+      {unitId && (
+        <MonthRota
+          key={`${unitId}-${month}`}
+          unitId={unitId}
+          month={month}
+          isOps={hasRole(me.data, 'operations_lead')}
+          // SECURITY REVIEW FIX Q13: the Coordinator can view every unit's rota but the
+          // database lets only the unit's lead and the Operations Lead change slots, so the
+          // Coordinator is not offered buttons that would always fail.
+          canEdit={canEditUnit}
+        />
       )}
     </>
   );

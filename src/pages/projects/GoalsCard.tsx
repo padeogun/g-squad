@@ -87,7 +87,7 @@ export function GoalsCard({ p, canManage }: { p: Project; canManage: boolean }) 
       )}
       {bGoals.foot}
       {editable && (
-        <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+        <div className="tec-row" style={{ padding: 0 }}>
           <SelectField
             id="pg-goal"
             label="Add a goal"

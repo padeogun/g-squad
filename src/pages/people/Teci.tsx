@@ -16,26 +16,24 @@ import { teciOrder, useAddGraduate, useTeciPeople, useVerifyTeci, type TeciPerso
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
+import { BentoRing } from '../../components/BentoRing';
+import { Tabs, type TabItem } from '../../components/Tabs';
 
 const { SectionHeading, Card, Notice, StatTile, Chip, SelectField, TextField, Button } = TEC;
+
+type TeciFilter = 'teci' | 'unverified' | 'none' | 'all';
 
 // A timestamp's calendar day in London (YYYY-MM-DD), so a verification made just after
 // midnight in summer time is not shown as the day before.
 const londonDay = (ts: string) => new Date(ts).toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
-
-const SHOW = [
-  { value: 'teci', label: 'In or through TECi' },
-  { value: 'unverified', label: 'Awaiting verification' },
-  { value: 'none', label: 'Not started' },
-  { value: 'all', label: 'Everyone' },
-];
 
 export function Teci() {
   const me = useMe();
   const people = useTeciPeople();
   const stages = useTeciStages();
   const verify = useVerifyTeci();
-  const [show, setShow] = useState('teci');
+  const [show, setShow] = useState<TeciFilter>('teci');
+  const [addOpen, setAddOpen] = useState(false);
   // Stage picked per person before pressing Verify (defaults to their current stage).
   const [picked, setPicked] = useState<Record<string, string>>({});
 
@@ -51,13 +49,22 @@ export function Teci() {
   const all = people.data ?? [];
   const inTeci = all.filter((p) => p.teci_stage_id);
   const unverified = inTeci.filter((p) => !p.teci_verified_at);
+  const verifiedCount = inTeci.length - unverified.length;
+  const verifiedPct = inTeci.length > 0 ? Math.round((verifiedCount / inTeci.length) * 100) : 0;
   const shown = all
     .filter((p) =>
       show === 'teci' ? !!p.teci_stage_id : show === 'unverified' ? !!p.teci_stage_id && !p.teci_verified_at : show === 'none' ? !p.teci_stage_id : true,
     )
     .sort(teciOrder);
 
-  if (me.isPending) return <LoadingState />;
+  const filterTabs: TabItem<TeciFilter>[] = [
+    { id: 'teci', label: 'In TECi', count: people.data ? inTeci.length : undefined },
+    { id: 'unverified', label: 'Awaiting', count: people.data ? unverified.length : undefined },
+    { id: 'none', label: 'Not started', count: people.data ? all.length - inTeci.length : undefined },
+    { id: 'all', label: 'Everyone', count: people.data ? all.length : undefined },
+  ];
+
+  if (me.isPending) return <LoadingState variant="page" />;
   if (!allowed)
     return (
       <>
@@ -68,37 +75,95 @@ export function Teci() {
 
   return (
     <>
-      <SectionHeading eyebrow="People and Teams" title="TECi" rule>
-        G-Squad members in or through TEC's training programme, and whether each stage has been verified.
-      </SectionHeading>
+      <section className="bento-hero-grid" aria-label="TECi overview">
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">People and Teams</span>
+              <h1 className="bento-hero-title">TECi</h1>
+              <p className="bento-hero-sub">
+                G-Squad members in or through TEC&apos;s training programme, and whether each stage has been verified.
+              </p>
+            </div>
+            {/* SECURITY REVIEW 13 (S08): counts appear only once the list has loaded. */}
+            {people.data && <BentoRing pct={verifiedPct} label="Verified" />}
+          </div>
 
-      {/* SECURITY REVIEW 13 (S08): the counts appear only once the list has loaded. Before, a
-          failed or slow load showed four zeros, which reads as "no one is awaiting verification". */}
-      {people.data && (
-        <div className="tec-stats">
-          <StatTile label="In or through TECi" value={inTeci.length} tone="brand" />
-          <StatTile label="Verified" value={inTeci.length - unverified.length} />
-          <StatTile label="Awaiting verification" value={unverified.length} tone={unverified.length ? 'danger' : 'default'} />
-          <StatTile label="Not started" value={all.length - inTeci.length} />
+          {people.data && (
+            <dl className="bento-hero-metrics">
+              <div>
+                <dt>In TECi</dt>
+                <dd>{inTeci.length}</dd>
+                <span>in or through</span>
+              </div>
+              <div>
+                <dt>Verified</dt>
+                <dd>{verifiedCount}</dd>
+                <span>stages confirmed</span>
+              </div>
+              <div>
+                <dt>Awaiting</dt>
+                <dd>{unverified.length}</dd>
+                <span>need check</span>
+              </div>
+            </dl>
+          )}
+
+          <div className="bento-hero-actions">
+            {mayAdd && (
+              <button
+                type="button"
+                className="tec-btn tec-btn-lime tec-btn-sm"
+                aria-expanded={addOpen}
+                onClick={() => setAddOpen((open) => !open)}
+              >
+                {addOpen ? 'Hide add graduate' : '+ Add a graduate'}
+              </button>
+            )}
+            <Link to="/teci/invite" className="bento-hero-ghost">
+              KYC invites
+            </Link>
+            <Link to="/members" className="bento-hero-ghost">
+              Members
+            </Link>
+          </div>
         </div>
-      )}
 
-      {mayAdd && <AddGraduate stages={stages.data ?? []} />}
+        <div className="bento-hero-side">
+          {people.data && (
+            <div className="bento-signals">
+              <StatTile
+                label="Awaiting verification"
+                value={unverified.length}
+                note="stages to verify"
+                tone={unverified.length ? 'danger' : 'default'}
+              />
+              <StatTile label="Not started" value={all.length - inTeci.length} note="no TECi stage yet" />
+              <StatTile label="Total members" value={all.length} note="in scope" />
+            </div>
+          )}
+          <Card title="Filter list">
+            <Tabs label="Show TECi members" items={filterTabs} value={show} onChange={setShow} idPrefix="teci-filter" />
+          </Card>
+        </div>
+      </section>
+
+      {mayAdd && addOpen && <AddGraduate stages={stages.data ?? []} />}
 
       {verify.isError && (
         <Notice tone="danger" title="Not verified">
           {friendlyError(verify.error)}
         </Notice>
       )}
-      <Card
-        title="Members"
-        action={
-          <SelectField id="teci-show" label="Show" className="app-inline-select" value={show} onChange={(e) => setShow(e.target.value)} options={SHOW} />
-        }
-      >
-        {people.isPending && <LoadingState />}
+      <Card title={`Members (${shown.length})`}>
+        {people.isPending && <LoadingState variant="table" />}
         {people.error && <Notice tone="danger">{friendlyError(people.error)}</Notice>}
-        {people.data && shown.length === 0 && <p>No one to show.</p>}
+        {people.data && shown.length === 0 && (
+          <div className="app-empty">
+            <p className="app-empty-title">No one to show</p>
+            <p className="app-empty-body">Try another filter tab above.</p>
+          </div>
+        )}
         {shown.length > 0 && (
           <DataTable
             columns={[

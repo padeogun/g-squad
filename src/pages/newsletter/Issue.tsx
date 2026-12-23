@@ -1,21 +1,22 @@
 // -------------------------------------------------------------------------------------
-// One issue of The Greatness Brief (mockup "Newsletter content manager").
-// Left: "This month at a glance" (headline, standfirst, inbox preview text, send date), then
-// the issue as CARDS in the order the email shows them (migration 61). Editors drag a card by
-// its handle or use Move up / Move down, take a card out, and add one back or add a card of
-// their own (a title, words and an optional https button). Cards from the app (gatherings,
-// celebrations, baptisms, team updates, Values in Action) let editors leave single items out;
-// named items need the person's agreement (R18). Right: the approval steps and this leader's
-// next action, team updates received, and after sending, counts only.
-// Preview shows the exact email, made by the same code the Edge Function uses, in a sandboxed
-// frame (no scripts). The database decides every change (issue_guard, migrations 27, 41, 61).
+// One issue of The Greatness Brief — Split-Pane Live Studio:
+//   * Sticky Composer Bar: status, unsaved-draft indicator, test send & primary workflow CTA.
+//   * Pre-Flight Readiness Strip: Headline & Send date, Team updates, R18 consent, Audience.
+//   * Left Pane: Header & Inbox card (with live Gmail-style inbox snippet preview), then a
+//     collapsible single-focus Card Deck (drag-to-reorder + Move up/down, 1-line summary
+//     strips with content counts & "Hidden · empty" indicators).
+//   * Right Pane (sticky on desktop, tabbed on narrow viewports): Live sandboxed email
+//     preview (Desktop 600px | Mobile 375px | Inbox view) that updates instantaneously as
+//     editors type or reorder, alongside the Approval & Team Updates + Poll/Response tab.
+// The database decides every change (issue_guard, migrations 27, 41, 61, 62).
 // -------------------------------------------------------------------------------------
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { PageHeader } from '../../components/PageHeader';
 import { useConfirm } from '../../components/ConfirmDialog';
+import { Tabs, type TabItem } from '../../components/Tabs';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useUnits } from '../../data/reference';
@@ -29,6 +30,7 @@ import {
   monthLabel,
   renderHtml,
   safeLink,
+  subjectFor,
   visible,
   whenLabel,
   type IssueContent,
@@ -39,11 +41,11 @@ import {
   addCard,
   approvalSteps,
   callSender,
-  moveCard,
-  removeCard,
   heldForSendNow,
   isSending,
   issueActions,
+  moveCard,
+  removeCard,
   STATUS_LABEL,
   STATUS_TONE,
   toggleExcluded,
@@ -63,6 +65,20 @@ import { AutoText } from '../../components/AutoText';
 // Migration 63: leader resources shown where they are needed.
 import { ResourcesHere } from '../../components/ResourcesHere';
 
+type SideTab = 'preview' | 'workflow';
+type PreviewMode = 'desktop' | 'mobile' | 'inbox';
+
+// Live unsaved draft overrides reflected in the right-hand preview immediately as the editor types.
+interface LiveDraft {
+  headline?: string | null;
+  standfirst?: string | null;
+  preheader?: string | null;
+  pastor_word?: string | null;
+  pastor_name?: string | null;
+  ask?: IssueContent['ask'];
+  poll?: IssueContent['poll'];
+}
+
 const { Card, Notice, Button, TextField, Chip, Stepper, Checkbox, SelectField } = TEC;
 
 export function Issue() {
@@ -73,14 +89,29 @@ export function Issue() {
   const content = useIssueContent(id);
   const settings = useSettings();
   const recipients = useRecipientCount();
+  const inputs = useInputs(issue.data?.project_id);
   const refresh = useRefreshIssue();
-  const [preview, setPreview] = useState(false);
+
+  const [sideTab, setSideTab] = useState<SideTab>('preview');
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('desktop');
   const [note, setNote] = useState<string | null>(null);
+  const [draft, setDraft] = useState<LiveDraft>({});
+  const [dirtyMap, setDirtyMap] = useState<Record<string, boolean>>({});
 
   const roles = (me.data?.roles ?? []).map((r) => r.role as AppRole);
   const i = issue.data;
   const sendingNow = i ? isSending(i.send_started_at) : false;
   const can = i ? issueActions(i, roles, sendingNow) : null;
+
+  const setDirty = (key: string, isDirty: boolean) =>
+    setDirtyMap((cur) => (cur[key] === isDirty ? cur : { ...cur, [key]: isDirty }));
+  const unsavedCount = Object.values(dirtyMap).filter(Boolean).length;
+
+  const handleSaved = () => {
+    setDraft({});
+    setDirtyMap({});
+    refresh(id);
+  };
 
   // Status moves (submit, approve, send back) and Send now.
   const move = useMutation({
@@ -92,7 +123,7 @@ export function Issue() {
         await callSender({ action: 'tick' }).catch(() => undefined);
       }
     },
-    onSuccess: () => refresh(id),
+    onSuccess: handleSaved,
     // The content may have changed under the approver (Y01): show them the current version.
     onError: () => refresh(id),
   });
@@ -101,6 +132,21 @@ export function Issue() {
     onSuccess: (r) => setNote(`Test sent to ${r.sent ?? 0} address${r.sent === 1 ? '' : 'es'} on the test list.`),
   });
 
+  // Merge saved issue content with live unsaved edits for instant preview feedback.
+  const previewContent = useMemo<IssueContent | null>(() => {
+    if (!content.data) return null;
+    return {
+      ...content.data,
+      ...(draft.headline !== undefined ? { headline: draft.headline } : {}),
+      ...(draft.standfirst !== undefined ? { standfirst: draft.standfirst } : {}),
+      ...(draft.preheader !== undefined ? { preheader: draft.preheader } : {}),
+      ...(draft.pastor_word !== undefined ? { pastor_word: draft.pastor_word } : {}),
+      ...(draft.pastor_name !== undefined ? { pastor_name: draft.pastor_name } : {}),
+      ...(draft.ask !== undefined ? { ask: draft.ask } : {}),
+      ...(draft.poll !== undefined ? { poll: draft.poll } : {}),
+    };
+  }, [content.data, draft]);
+
   if (issue.isPending || me.isPending) return <LoadingState variant="page" />;
   if (issue.error) return <Notice tone="danger">{friendlyError(issue.error)}</Notice>;
   if (!i || !can) return <NotFound />;
@@ -108,16 +154,92 @@ export function Issue() {
   const live = settings.data?.newsletter_live ?? false;
   // SECURITY REVIEW 18 (Y02): once sending has started the issue keeps its own mode.
   const mode = i.send_live ?? live;
-  const audience = mode
-    ? `Goes to ${recipients.data ?? '…'} G-Squad members`
-    : `Test list only (${settings.data?.newsletter_test_recipients.length ?? 0} addresses) until sending to members is switched on`;
+  const testCount = settings.data?.newsletter_test_recipients.length ?? 0;
+  const audienceShort = mode ? `Live · ${recipients.data ?? '…'} members` : `Test list · ${testCount}`;
+
+  // Pre-flight readiness checks
+  const inputList = inputs.data ?? [];
+  const receivedUpdates = inputList.filter((x) => x.display_status === 'received').length;
+  const missingConsent = (content.data?.items ?? []).filter((it) => it.names_a_person && !it.agreement_ticked).length;
+  const headerReady = Boolean(i.headline?.trim() && i.send_on);
+
+  const sideTabs: TabItem<SideTab>[] = [
+    { id: 'preview', label: 'Live preview' },
+    {
+      id: 'workflow',
+      label: i.status === 'sent' ? 'Approval & response' : 'Approval & updates',
+      count: inputList.length > 0 && i.status !== 'sent' ? `${receivedUpdates}/${inputList.length}` : undefined,
+    },
+  ];
 
   return (
     <>
       <PageHeader
-        eyebrow="The Greatness Brief · Editor"
+        eyebrow="The Greatness Brief · Studio"
         title={`${monthLabel(i.issue_month)} issue`}
         breadcrumb={[{ label: 'The Greatness Brief', to: '/newsletter' }, { label: `${monthLabel(i.issue_month)} issue` }]}
+        actions={
+          <div className="tec-row" style={{ padding: 0 }}>
+            {unsavedCount > 0 && <Chip tone="warn">{`${unsavedCount} unsaved`}</Chip>}
+            {can.test && (
+              <Button size="sm" variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
+                {test.isPending ? 'Sending test…' : 'Send a test'}
+              </Button>
+            )}
+            {can.submit && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={move.isPending || unsavedCount > 0 || missingConsent > 0}
+                onClick={() => move.mutate({ status: 'awaiting_coordinator' })}
+              >
+                Send to Coordinator
+              </Button>
+            )}
+            {/* SECURITY REVIEW 18 (Y01): approval sends the content version currently on screen. */}
+            {can.coordinatorApprove && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={move.isPending || !content.data?.version || unsavedCount > 0 || missingConsent > 0}
+                onClick={() => move.mutate({ status: 'awaiting_pastor', approved_version: content.data!.version })}
+              >
+                Approve &amp; send to Pastor
+              </Button>
+            )}
+            {can.pastorApprove && (
+              <Button
+                size="sm"
+                variant="lime"
+                icon="check"
+                disabled={move.isPending || !content.data?.version || missingConsent > 0}
+                onClick={() => move.mutate({ status: 'approved', approved_version: content.data!.version })}
+              >
+                Give final approval
+              </Button>
+            )}
+            {(can.sendNow || can.retry) && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={move.isPending}
+                onClick={async () => {
+                  if (
+                    await confirm({
+                      title: mode ? 'Send to G-Squad members now?' : 'Send to test list now?',
+                      message: mode ? 'Send this issue to G-Squad members now?' : 'Send this issue to the test list now?',
+                      confirmLabel: can.retry ? 'Try sending again' : 'Send now',
+                    })
+                  ) {
+                    move.mutate({ send_now_at: new Date().toISOString() });
+                  }
+                }}
+              >
+                {can.retry ? 'Try sending again' : 'Send now'}
+              </Button>
+            )}
+          </div>
+        }
       >
         <span className="app-issue-meta">
           <Chip tone={STATUS_TONE[i.status]}>
@@ -127,68 +249,38 @@ export function Issue() {
           <span>
             {i.status === 'sent' && i.sent_at
               ? `Sent ${shortDate(i.sent_at.slice(0, 10))}`
-              : `${audience} · send date ${i.send_on ? shortDate(i.send_on) : 'not set'}`}
+              : `${audienceShort} · send date ${i.send_on ? shortDate(i.send_on) : 'not set'}`}
           </span>
         </span>
       </PageHeader>
+
       <ResourcesHere place="newsletter" />
 
-      <div className="tec-row" style={{ padding: 0 }}>
-        <Button variant="secondary" aria-expanded={preview} onClick={() => setPreview(!preview)}>
-          {preview ? 'Close preview' : 'Preview email'}
-        </Button>
-        {can.test && (
-          <Button variant="secondary" disabled={test.isPending} onClick={() => test.mutate()}>
-            Send a test
-          </Button>
+      {/* Pre-flight readiness strip */}
+      <div className="nl-preflight" role="region" aria-label="Pre-flight readiness">
+        <span className="nl-preflight-item">
+          <Chip tone={headerReady ? 'ok' : 'warn'}>{headerReady ? 'Header ready' : 'Needs headline / date'}</Chip>
+        </span>
+        {inputList.length > 0 && (
+          <button type="button" className="nl-preflight-btn" onClick={() => setSideTab('workflow')}>
+            <Chip tone={receivedUpdates === inputList.length ? 'ok' : 'info'}>
+              {`Team updates ${receivedUpdates}/${inputList.length}`}
+            </Chip>
+          </button>
         )}
-        {can.submit && (
-          <Button variant="primary" disabled={move.isPending} onClick={() => move.mutate({ status: 'awaiting_coordinator' })}>
-            Send to G-Squad Coordinator
-          </Button>
-        )}
-        {/* SECURITY REVIEW 18 (Y01): an approval names the version of the content on this page;
-            the database refuses it if the content has changed since (the page then reloads it). */}
-        {can.coordinatorApprove && (
-          <Button
-            variant="primary"
-            disabled={move.isPending || !content.data?.version}
-            onClick={() => move.mutate({ status: 'awaiting_pastor', approved_version: content.data!.version })}
-          >
-            Approve and send to the Resident Pastor
-          </Button>
-        )}
-        {can.pastorApprove && (
-          <Button
-            variant="primary"
-            disabled={move.isPending || !content.data?.version}
-            onClick={() => move.mutate({ status: 'approved', approved_version: content.data!.version })}
-          >
-            Give final approval
-          </Button>
-        )}
-        {(can.sendNow || can.retry) && (
-          <Button
-            variant="primary"
-            disabled={move.isPending}
-            onClick={async () => {
-              if (
-                await confirm({
-                  title: mode ? 'Send to G-Squad members now?' : 'Send to test list now?',
-                  message: mode
-                    ? 'Send this issue to G-Squad members now?'
-                    : 'Send this issue to the test list now?',
-                  confirmLabel: can.retry ? 'Try sending again' : 'Send now',
-                })
-              ) {
-                move.mutate({ send_now_at: new Date().toISOString() });
-              }
-            }}
-          >
-            {can.retry ? 'Try sending again' : 'Send now'}
-          </Button>
+        <span className="nl-preflight-item">
+          <Chip tone={missingConsent === 0 ? 'ok' : 'danger'}>
+            {missingConsent === 0 ? 'R18 consent clear' : `${missingConsent} missing R18 consent`}
+          </Chip>
+        </span>
+        <span className="nl-preflight-item">
+          <Chip tone={mode ? 'ok' : 'neutral'}>{audienceShort}</Chip>
+        </span>
+        {unsavedCount > 0 && (
+          <span className="type-caption">Save your edited section{unsavedCount === 1 ? '' : 's'} before submitting or approving.</span>
         )}
       </div>
+
       {move.isError && <Notice tone="danger">{friendlyError(move.error)}</Notice>}
       {test.isError && <Notice tone="danger">{friendlyError(test.error)}</Notice>}
       {note && <Notice tone="ok">{note}</Notice>}
@@ -196,7 +288,7 @@ export function Issue() {
       {/* Migration 41: approved after its send time, so it waits for the Coordinator. */}
       {!sendingNow && heldForSendNow(i, settings.data?.newsletter_send_hour ?? 9) && (
         <Notice tone="warn" title="Waiting for Send now">
-          The Resident Pastor approved this issue after its send date, so it won't go out by itself. The G-Squad
+          The Resident Pastor approved this issue after its send date, so it won&apos;t go out by itself. The G-Squad
           Coordinator sends it with Send now.
         </Notice>
       )}
@@ -211,46 +303,143 @@ export function Issue() {
         </Notice>
       )}
 
-      {preview && content.data && <PreviewCard content={content.data} />}
-
-      <div className="app-project-grid">
-        <div className="app-project-main">
-          <GlanceCard key={i.updated_at} issue={i} canEdit={can.edit} onSaved={() => refresh(id)} />
+      {/* Split-Pane Live Studio */}
+      <div className="nl-studio">
+        <div className="nl-studio-compose">
+          <GlanceCard
+            key={i.updated_at}
+            issue={i}
+            canEdit={can.edit}
+            onSaved={handleSaved}
+            onDraft={(patch, dirty) => {
+              setDraft((cur) => ({ ...cur, ...patch }));
+              setDirty('glance', dirty);
+            }}
+          />
           {content.error && <Notice tone="danger">{friendlyError(content.error)}</Notice>}
-          {content.data && <CardsEditor key={`${i.updated_at}-${content.data.version}`} issue={i} content={content.data} canEdit={can.edit} onSaved={() => refresh(id)} />}
+          {content.data && (
+            <CardsEditor
+              key={`${i.updated_at}-${content.data.version}`}
+              issue={i}
+              content={content.data}
+              canEdit={can.edit}
+              onSaved={handleSaved}
+              onDraft={(cardKey, patch, dirty) => {
+                setDraft((cur) => ({ ...cur, ...patch }));
+                setDirty(cardKey, dirty);
+              }}
+            />
+          )}
         </div>
-        <aside className="app-project-side" aria-label="Approval and team updates">
-          <Card title="Approval">
-            <Stepper label="Approval" steps={approvalSteps(i.status)} />
-            {i.coordinator_approved_at && <p className="type-caption" style={{ margin: 0 }}>Coordinator approved {shortDate(i.coordinator_approved_at.slice(0, 10))}.</p>}
-            {i.pastor_approved_at && <p className="type-caption" style={{ margin: 0 }}>Resident Pastor approved {shortDate(i.pastor_approved_at.slice(0, 10))}.</p>}
-            {can.sendBack && (
-              <div>
-                <Button variant="quiet" size="sm" disabled={move.isPending} onClick={() => move.mutate({ status: 'draft' })}>
-                  Return to the editors
-                </Button>
+
+        <aside className="nl-studio-side" aria-label="Live preview and workflow">
+          <div className="nl-side-bar">
+            <Tabs label="Studio side panel" items={sideTabs} value={sideTab} onChange={setSideTab} idPrefix="nl-side" />
+            {sideTab === 'preview' && (
+              <div className="nl-preview-modes" role="group" aria-label="Preview format">
+                <button type="button" className="app-chip-filter" aria-pressed={previewMode === 'desktop'} onClick={() => setPreviewMode('desktop')}>
+                  Desktop
+                </button>
+                <button type="button" className="app-chip-filter" aria-pressed={previewMode === 'mobile'} onClick={() => setPreviewMode('mobile')}>
+                  Mobile
+                </button>
+                <button type="button" className="app-chip-filter" aria-pressed={previewMode === 'inbox'} onClick={() => setPreviewMode('inbox')}>
+                  Inbox
+                </button>
               </div>
             )}
-          </Card>
-          <TeamUpdatesCard projectId={i.project_id} />
-          <LastPollCard issueMonth={i.issue_month} />
-          {i.status === 'sent' && <StatsCard issueId={i.id} />}
+          </div>
+
+          {sideTab === 'preview' && previewContent && (
+            <LivePreviewPane content={previewContent} mode={previewMode} unsaved={unsavedCount > 0} isTest={!mode} />
+          )}
+
+          {sideTab === 'workflow' && (
+            <div className="nl-workflow-stack">
+              <Card title="Approval">
+                <Stepper label="Approval" steps={approvalSteps(i.status)} />
+                {i.coordinator_approved_at && (
+                  <p className="type-caption" style={{ margin: 0 }}>
+                    Coordinator approved {shortDate(i.coordinator_approved_at.slice(0, 10))}.
+                  </p>
+                )}
+                {i.pastor_approved_at && (
+                  <p className="type-caption" style={{ margin: 0 }}>
+                    Resident Pastor approved {shortDate(i.pastor_approved_at.slice(0, 10))}.
+                  </p>
+                )}
+                {can.sendBack && (
+                  <div>
+                    <Button variant="quiet" size="sm" disabled={move.isPending} onClick={() => move.mutate({ status: 'draft' })}>
+                      Return to the editors
+                    </Button>
+                  </div>
+                )}
+              </Card>
+              <TeamUpdatesCard projectId={i.project_id} />
+              <LastPollCard issueMonth={i.issue_month} />
+              {i.status === 'sent' && <StatsCard issueId={i.id} />}
+            </div>
+          )}
         </aside>
       </div>
     </>
   );
 }
 
-// ---------- Preview: the exact email in a sandboxed frame ----------
-function PreviewCard({ content }: { content: IssueContent }) {
-  const html = renderHtml(content, { appUrl: window.location.origin, links: null, firstName: 'Ada' });
+// ---------- Live Preview Pane: Desktop 600px, Mobile 375px, or Inbox snippet ----------
+function LivePreviewPane({
+  content,
+  mode,
+  unsaved,
+  isTest,
+}: {
+  content: IssueContent;
+  mode: PreviewMode;
+  unsaved: boolean;
+  isTest: boolean;
+}) {
+  const html = useMemo(
+    () => renderHtml(content, { appUrl: window.location.origin, links: null, firstName: 'Ada', test: isTest }),
+    [content, isTest],
+  );
+  const subject = subjectFor(content, isTest);
+
   return (
-    <Card title="Email preview">
-      <p className="type-caption" style={{ margin: 0 }}>
-        As members will see it, with sample personal links. Celebrations and recognitions withdrawn before sending are left out.
-      </p>
-      {/* sandbox with no permissions: no scripts, no forms, links cannot open from the frame. */}
-      <iframe className="app-email-frame" title="Email preview" sandbox="" srcDoc={html} />
+    <Card
+      title={mode === 'inbox' ? 'Inbox preview' : mode === 'mobile' ? 'Phone preview (375px)' : 'Email preview (600px)'}
+      action={unsaved ? <Chip tone="warn">Unsaved draft shown</Chip> : <Chip tone="ok">Live</Chip>}
+    >
+      {mode === 'inbox' ? (
+        <div className="nl-inbox-mock">
+          <div className="nl-inbox-row">
+            <span className="nl-inbox-avatar" aria-hidden="true">TEC</span>
+            <div className="nl-inbox-main">
+              <div className="nl-inbox-top">
+                <strong>The Greatness Brief</strong>
+                <span className="type-caption">09:00</span>
+              </div>
+              <div className="nl-inbox-subject">{subject}</div>
+              <div className="nl-inbox-pre">
+                {content.preheader?.trim() || content.standfirst?.trim() || 'Add inbox preview text to control this line.'}
+              </div>
+            </div>
+          </div>
+          <p className="type-caption" style={{ margin: 0 }}>
+            How the email appears in Gmail or Apple Mail before a member taps to open it.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className={`nl-frame-shell${mode === 'mobile' ? ' is-mobile' : ''}`}>
+            {/* sandbox with no permissions: no scripts, no forms, links cannot open from the frame. */}
+            <iframe className="nl-live-frame" title="Live email preview" sandbox="" srcDoc={html} />
+          </div>
+          <p className="type-caption" style={{ margin: 0 }}>
+            Exact HTML from the newsletter sender, with sample links. Withdrawn celebrations/recognitions are omitted on send.
+          </p>
+        </>
+      )}
     </Card>
   );
 }
@@ -274,7 +463,17 @@ const backNote = (issue: IssueRow, dirty: boolean) =>
   ) : null;
 
 // ---------- This month at a glance (always first in the email) ----------
-function GlanceCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boolean; onSaved: () => void }) {
+function GlanceCard({
+  issue,
+  canEdit,
+  onSaved,
+  onDraft,
+}: {
+  issue: IssueRow;
+  canEdit: boolean;
+  onSaved: () => void;
+  onDraft: (patch: LiveDraft, dirty: boolean) => void;
+}) {
   const start = {
     headline: issue.headline ?? '',
     standfirst: issue.standfirst ?? '',
@@ -285,28 +484,72 @@ function GlanceCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boo
   const [today] = useState(() => isoToLondon(new Date().toISOString()).date);
   const dirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => v[k] !== start[k]);
   const save = useSaveIssue(issue.id, onSaved);
+
+  const update = (next: typeof v) => {
+    setV(next);
+    const nextDirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => next[k] !== start[k]);
+    onDraft(
+      {
+        headline: next.headline.trim() || null,
+        standfirst: next.standfirst.trim() || null,
+        preheader: next.preheader.trim() || null,
+      },
+      nextDirty,
+    );
+  };
+
   return (
-    <Card title="This month at a glance">
-      <p className="type-caption" style={{ margin: 0 }}>
-        Always at the top of the email, under the masthead.
-      </p>
+    <Card
+      title="Header & inbox"
+      action={dirty ? <Chip tone="warn">Unsaved</Chip> : undefined}
+    >
       <div className="app-form">
-        <TextField id="is-head" label="Headline" maxLength={200} disabled={!canEdit} value={v.headline} onChange={(e) => setV({ ...v, headline: e.target.value })} />
-        <TextField id="is-stand" label="Standfirst" hint="One or two sentences under the headline" maxLength={500} disabled={!canEdit} value={v.standfirst} onChange={(e) => setV({ ...v, standfirst: e.target.value })} />
-        <TextField
-          id="is-pre"
-          label="Inbox preview text"
-          hint="Shown after the subject in the inbox. Finish the subject's thought, up to 120 characters"
-          maxLength={120}
-          disabled={!canEdit}
-          value={v.preheader}
-          onChange={(e) => setV({ ...v, preheader: e.target.value })}
-        />
-        <TextField id="is-send" label="Send date" type="date" min={today} disabled={!canEdit} value={v.send_on} onChange={(e) => setV({ ...v, send_on: e.target.value })} />
+        <div className="tec-fields app-grid-2">
+          <div className="app-field-wide">
+            <TextField
+              id="is-head"
+              label="Headline"
+              maxLength={200}
+              disabled={!canEdit}
+              value={v.headline}
+              onChange={(e) => update({ ...v, headline: e.target.value })}
+            />
+          </div>
+          <div className="app-field-wide">
+            <TextField
+              id="is-stand"
+              label="Standfirst"
+              hint="One or two sentences under the headline"
+              maxLength={500}
+              disabled={!canEdit}
+              value={v.standfirst}
+              onChange={(e) => update({ ...v, standfirst: e.target.value })}
+            />
+          </div>
+          <TextField
+            id="is-pre"
+            label="Inbox preview text"
+            hint={`${v.preheader.length}/120 characters shown after the subject`}
+            maxLength={120}
+            disabled={!canEdit}
+            value={v.preheader}
+            onChange={(e) => update({ ...v, preheader: e.target.value })}
+          />
+          <TextField
+            id="is-send"
+            label="Send date"
+            type="date"
+            min={today}
+            disabled={!canEdit}
+            value={v.send_on}
+            onChange={(e) => update({ ...v, send_on: e.target.value })}
+          />
+        </div>
         {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
         {canEdit && (
           <div className="tec-row" style={{ padding: 0 }}>
             <Button
+              size="sm"
               variant="primary"
               disabled={!dirty || save.isPending}
               onClick={() =>
@@ -318,7 +561,7 @@ function GlanceCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boo
                 })
               }
             >
-              Save
+              {save.isPending ? 'Saving…' : 'Save header'}
             </Button>
             {backNote(issue, dirty)}
           </div>
@@ -328,26 +571,81 @@ function GlanceCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boo
   );
 }
 
-// ---------- The cards, in the email's order ----------
-function CardsEditor({ issue, content, canEdit, onSaved }: { issue: IssueRow; content: IssueContent; canEdit: boolean; onSaved: () => void }) {
-  // The order shown is the one saved; a move shows at once and is saved straight away.
+// Summarises each card in 1 scannable phrase for its collapsed header bar.
+function cardSummary(key: string, issue: IssueRow, content: IssueContent, item?: Item): { text: string; empty: boolean; warn?: boolean } {
+  const shown = visible(content);
+  switch (key) {
+    case 'one_ask':
+      return issue.ask_title ? { text: issue.ask_title, empty: false } : { text: 'Hidden · empty', empty: true };
+    case 'pastor':
+      return issue.pastor_word
+        ? { text: issue.pastor_name ? `From ${issue.pastor_name}` : 'Written', empty: false }
+        : { text: 'Hidden · empty', empty: true };
+    case 'gatherings':
+      return shown.gatherings.length > 0
+        ? { text: `${shown.gatherings.length} of ${content.gatherings.length} included`, empty: false }
+        : { text: 'Hidden · none included', empty: true };
+    case 'teams':
+      return shown.team_updates.length > 0
+        ? { text: `${shown.team_updates.length} of ${content.team_updates.length} included`, empty: false }
+        : { text: 'Hidden · none yet', empty: true };
+    case 'celebrations':
+      return content.celebrations.length > 0
+        ? { text: `${content.celebrations.length} ${content.celebrations.length === 1 ? 'person' : 'people'}`, empty: false }
+        : { text: 'Hidden · none this month', empty: true };
+    case 'baptisms': {
+      const tot = content.baptisms.water + content.baptisms.holy_spirit;
+      return tot > 0
+        ? { text: `${content.baptisms.water} water · ${content.baptisms.holy_spirit} Spirit`, empty: false }
+        : { text: 'Hidden · none last month', empty: true };
+    }
+    case 'wins': {
+      const wins = content.items.filter((i) => i.kind === 'win');
+      const missing = wins.some((w) => w.names_a_person && !w.agreement_ticked);
+      const count = wins.length + shown.recognitions.length;
+      if (missing) return { text: 'R18 consent needed', empty: false, warn: true };
+      return count > 0 ? { text: `${count} ${count === 1 ? 'story' : 'stories'}`, empty: false } : { text: 'Hidden · empty', empty: true };
+    }
+    case 'poll':
+      return issue.poll_question ? { text: issue.poll_question, empty: false } : { text: 'Hidden · empty', empty: true };
+    default:
+      if (!item) return { text: 'Hidden · empty', empty: true };
+      if (item.names_a_person && !item.agreement_ticked) return { text: 'R18 consent needed', empty: false, warn: true };
+      return { text: item.link_label ? `With button "${item.link_label}"` : 'Custom card', empty: false };
+  }
+}
+
+// ---------- Collapsible Card Deck, in the email's order ----------
+function CardsEditor({
+  issue,
+  content,
+  canEdit,
+  onSaved,
+  onDraft,
+}: {
+  issue: IssueRow;
+  content: IssueContent;
+  canEdit: boolean;
+  onSaved: () => void;
+  onDraft: (cardKey: string, patch: LiveDraft, dirty: boolean) => void;
+}) {
   const [layout, setLayout] = useState(() => effectiveLayout(content));
+  const [expanded, setExpanded] = useState<string | null>(() => (canEdit ? effectiveLayout(content)[0] ?? null : null));
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [adding, setAdding] = useState('');
+
   const save = useMutation({
     mutationFn: async (next: string[]) => {
       const { error } = await supabase.from('newsletter_issues').update({ layout: next }).eq('id', issue.id).select('id').single();
       if (error) throw error;
     },
     onSuccess: onSaved,
-    // Refused (or failed): show the saved order again.
     onError: () => setLayout(effectiveLayout(content)),
   });
   const apply = (next: string[]) => {
     setLayout(next);
     save.mutate(next);
   };
-  // A card of the editors' own is a notice item, placed at the end of the issue.
   const newCard = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase
@@ -356,12 +654,15 @@ function CardsEditor({ issue, content, canEdit, onSaved }: { issue: IssueRow; co
         .select('id')
         .single();
       if (error) throw error;
-      const next = addCard(layout, itemKey(data.id));
+      const key = itemKey(data.id);
+      const next = addCard(layout, key);
       const { error: e2 } = await supabase.from('newsletter_issues').update({ layout: next }).eq('id', issue.id).select('id').single();
       if (e2) throw e2;
+      return key;
     },
-    onSuccess: () => {
+    onSuccess: (key) => {
       setAdding('');
+      setExpanded(key);
       onSaved();
     },
   });
@@ -373,96 +674,124 @@ function CardsEditor({ issue, content, canEdit, onSaved }: { issue: IssueRow; co
 
   return (
     <section className="app-nl-cards" aria-labelledby="nl-cards-h">
-      <div className="app-nl-cards-head">
-        <h2 id="nl-cards-h" className="app-issue-h" style={{ margin: 0 }}>
-          The issue, card by card
-        </h2>
-        {canEdit && (
-          <p className="type-caption" style={{ margin: 0 }}>
-            In the order the email shows them. Drag a card by its handle, or use Move up and Move down. Changes save straight away
-            {issue.status === 'awaiting_pastor' || issue.status === 'approved' ? ' and send the issue back to the G-Squad Coordinator' : ''}.
-          </p>
-        )}
+      <div className="nl-deck-head">
+        <div>
+          <h2 id="nl-cards-h" className="app-issue-h" style={{ margin: 0 }}>
+            Issue sections ({layout.length})
+          </h2>
+          {canEdit && (
+            <p className="type-caption" style={{ margin: 0 }}>
+              Click any section to edit. Drag by ⋮⋮ or use Up / Down to reorder — empty sections hide automatically in the email.
+            </p>
+          )}
+        </div>
       </div>
       {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
-      {layout.length === 0 && <p className="app-issue-empty">No cards. Add one below.</p>}
-      <ol className="app-nl-list">
-        {layout.map((k, n) => (
-          <li
-            key={k}
-            className={`app-nl-card${dragFrom === n ? ' is-dragging' : ''}`}
-            onDragOver={canEdit ? (e) => e.preventDefault() : undefined}
-            onDrop={
-              canEdit
-                ? (e) => {
-                    e.preventDefault();
-                    if (dragFrom !== null && dragFrom !== n) apply(moveCard(layout, dragFrom, n));
-                    setDragFrom(null);
-                  }
-                : undefined
-            }
-          >
-            <div className="app-nl-card-head">
-              {canEdit && (
-                <span
-                  className="app-nl-handle"
-                  draggable
-                  aria-hidden="true"
-                  title="Drag to move"
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', k);
-                    setDragFrom(n);
-                  }}
-                  onDragEnd={() => setDragFrom(null)}
-                >
-                  ⋮⋮
+      {layout.length === 0 && <p className="app-issue-empty">No sections yet. Add one below.</p>}
+      <ol className="app-nl-list nl-compact-list">
+        {layout.map((k, idx) => {
+          const item = items.get(k);
+          const sum = cardSummary(k, issue, content, item);
+          const isOpen = expanded === k;
+          return (
+            <li
+              key={k}
+              className={`app-nl-card${dragFrom === idx ? ' is-dragging' : ''}${sum.empty && !isOpen ? ' is-empty-card' : ''}`}
+              onDragOver={canEdit ? (e) => e.preventDefault() : undefined}
+              onDrop={
+                canEdit
+                  ? (e) => {
+                      e.preventDefault();
+                      if (dragFrom !== null && dragFrom !== idx) apply(moveCard(layout, dragFrom, idx));
+                      setDragFrom(null);
+                    }
+                  : undefined
+              }
+            >
+              <div className="app-nl-card-head nl-compact-head">
+                {canEdit && (
+                  <span
+                    className="app-nl-handle"
+                    draggable
+                    aria-hidden="true"
+                    title="Drag to move"
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', k);
+                      setDragFrom(idx);
+                    }}
+                    onDragEnd={() => setDragFrom(null)}
+                  >
+                    ⋮⋮
+                  </span>
+                )}
+                <span className="app-nl-card-pos" aria-hidden="true">
+                  {idx + 1}
                 </span>
-              )}
-              <span className="app-nl-card-pos" aria-hidden="true">
-                {n + 1}
-              </span>
-              <h3 className="app-nl-card-title">{titleOf(k)}</h3>
-              <Chip tone={isBuiltIn(k) ? (FROM_APP.has(k) ? 'app' : 'info') : 'neutral'}>{isBuiltIn(k) ? (FROM_APP.has(k) ? 'From the app' : 'Written here') : 'Your card'}</Chip>
-              {canEdit && (
+                <button
+                  type="button"
+                  className="nl-card-toggle"
+                  aria-expanded={isOpen}
+                  onClick={() => setExpanded(isOpen ? null : k)}
+                >
+                  <span className="nl-card-toggle-title">{titleOf(k)}</span>
+                  <span className={`nl-card-toggle-sub${sum.warn ? ' is-warn' : ''}`}>{sum.text}</span>
+                </button>
+                <Chip tone={isBuiltIn(k) ? (FROM_APP.has(k) ? 'app' : 'info') : 'neutral'}>
+                  {isBuiltIn(k) ? (FROM_APP.has(k) ? 'Auto' : 'Written') : 'Custom'}
+                </Chip>
                 <span className="app-nl-card-tools">
-                  <button type="button" className="app-link-button" disabled={busy || n === 0} onClick={() => apply(moveCard(layout, n, n - 1))} aria-label={`Move up: ${titleOf(k)}`}>
-                    Move up
-                  </button>
+                  {canEdit && (
+                    <>
+                      <button type="button" className="app-link-button" disabled={busy || idx === 0} onClick={() => apply(moveCard(layout, idx, idx - 1))} aria-label={`Move up: ${titleOf(k)}`}>
+                        Up
+                      </button>
+                      <button
+                        type="button"
+                        className="app-link-button"
+                        disabled={busy || idx === layout.length - 1}
+                        onClick={() => apply(moveCard(layout, idx, idx + 1))}
+                        aria-label={`Move down: ${titleOf(k)}`}
+                      >
+                        Down
+                      </button>
+                      {isBuiltIn(k) && (
+                        <button type="button" className="app-link-button" disabled={busy} onClick={() => apply(removeCard(layout, k))} aria-label={`Take out of this issue: ${titleOf(k)}`}>
+                          Remove
+                        </button>
+                      )}
+                    </>
+                  )}
                   <button
                     type="button"
                     className="app-link-button"
-                    disabled={busy || n === layout.length - 1}
-                    onClick={() => apply(moveCard(layout, n, n + 1))}
-                    aria-label={`Move down: ${titleOf(k)}`}
+                    aria-expanded={isOpen}
+                    onClick={() => setExpanded(isOpen ? null : k)}
                   >
-                    Move down
+                    {isOpen ? 'Collapse' : canEdit ? 'Edit' : 'View'}
                   </button>
-                  {isBuiltIn(k) && (
-                    <button type="button" className="app-link-button" disabled={busy} onClick={() => apply(removeCard(layout, k))} aria-label={`Take out of this issue: ${titleOf(k)}`}>
-                      Take out
-                    </button>
-                  )}
                 </span>
+              </div>
+              {isOpen && (
+                <div className="app-nl-card-body">
+                  <CardBody cardKey={k} issue={issue} content={content} item={item} canEdit={canEdit} onSaved={onSaved} onDraft={onDraft} />
+                </div>
               )}
-            </div>
-            <div className="app-nl-card-body">
-              <CardBody cardKey={k} issue={issue} content={content} item={items.get(k)} canEdit={canEdit} onSaved={onSaved} />
-            </div>
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ol>
       {canEdit && (
         <div className="app-nl-add">
           <SelectField
             id="nl-add"
-            label="Add a card"
+            label="Add a section"
             value={adding}
             onChange={(e) => setAdding(e.target.value)}
             options={[
-              { value: '', label: 'Choose a card' },
-              { value: 'new', label: 'A new card of your own' },
-              ...addable.map((k) => ({ value: k, label: `${CARD_TITLES[k]} (taken out)` })),
+              { value: '', label: 'Choose a section' },
+              { value: 'new', label: 'A new custom card' },
+              ...addable.map((k) => ({ value: k, label: `${CARD_TITLES[k]} (removed)` })),
             ]}
           />
           <Button
@@ -473,6 +802,7 @@ function CardsEditor({ issue, content, canEdit, onSaved }: { issue: IssueRow; co
               if (adding === 'new') newCard.mutate();
               else {
                 apply(addCard(layout, adding));
+                setExpanded(adding);
                 setAdding('');
               }
             }}
@@ -490,15 +820,31 @@ function CardsEditor({ issue, content, canEdit, onSaved }: { issue: IssueRow; co
 const FROM_APP = new Set(['gatherings', 'teams', 'celebrations', 'baptisms', 'wins']);
 
 // "1 birthday", "2 birthdays".
-const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
 // ---------- One card's inside ----------
-function CardBody({ cardKey, issue, content, item, canEdit, onSaved }: { cardKey: string; issue: IssueRow; content: IssueContent; item?: Item; canEdit: boolean; onSaved: () => void }) {
+function CardBody({
+  cardKey,
+  issue,
+  content,
+  item,
+  canEdit,
+  onSaved,
+  onDraft,
+}: {
+  cardKey: string;
+  issue: IssueRow;
+  content: IssueContent;
+  item?: Item;
+  canEdit: boolean;
+  onSaved: () => void;
+  onDraft: (cardKey: string, patch: LiveDraft, dirty: boolean) => void;
+}) {
   switch (cardKey) {
     case 'one_ask':
-      return <AskCard issue={issue} canEdit={canEdit} onSaved={onSaved} />;
+      return <AskCard issue={issue} canEdit={canEdit} onSaved={onSaved} onDraft={onDraft} />;
     case 'pastor':
-      return <PastorCard issue={issue} canEdit={canEdit} onSaved={onSaved} />;
+      return <PastorCard issue={issue} canEdit={canEdit} onSaved={onSaved} onDraft={onDraft} />;
     case 'gatherings':
     case 'teams':
     case 'celebrations':
@@ -507,35 +853,62 @@ function CardBody({ cardKey, issue, content, item, canEdit, onSaved }: { cardKey
     case 'wins':
       return <WinsCard issue={issue} content={content} canEdit={canEdit} onSaved={onSaved} />;
     case 'poll':
-      return <PollCard issue={issue} canEdit={canEdit} onSaved={onSaved} />;
+      return <PollCard issue={issue} canEdit={canEdit} onSaved={onSaved} onDraft={onDraft} />;
     default:
       return item ? <OwnCard key={item.id} item={item} canEdit={canEdit} onSaved={onSaved} /> : null;
   }
 }
 
 // ---------- This month's one ask ----------
-function AskCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boolean; onSaved: () => void }) {
+function AskCard({
+  issue,
+  canEdit,
+  onSaved,
+  onDraft,
+}: {
+  issue: IssueRow;
+  canEdit: boolean;
+  onSaved: () => void;
+  onDraft: (cardKey: string, patch: LiveDraft, dirty: boolean) => void;
+}) {
   const start = { title: issue.ask_title ?? '', body: issue.ask_body ?? '', label: issue.ask_label ?? '', url: issue.ask_url ?? '' };
   const [v, setV] = useState(start);
   const save = useSaveIssue(issue.id, onSaved);
   const dirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => v[k] !== start[k]);
   const problem = buttonProblem(v.label, v.url) ?? (!v.title.trim() && (v.body.trim() || v.label.trim()) ? 'Give the ask a title.' : null);
+
+  const update = (next: typeof v) => {
+    setV(next);
+    const nextDirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => next[k] !== start[k]);
+    const t = next.title.trim();
+    onDraft(
+      'one_ask',
+      {
+        ask: t
+          ? { title: t, body: next.body.trim() || null, label: next.label.trim() || null, url: next.url.trim() || null }
+          : null,
+      },
+      nextDirty,
+    );
+  };
+
   return (
     <div className="app-form">
       <p className="type-caption" style={{ margin: 0 }}>
         One action for everyone this month, shown on navy near the top. Leave the title empty to leave it out.
       </p>
-      <TextField id="ask-title" label="The ask" hint="Six words or fewer" maxLength={80} disabled={!canEdit} value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} />
+      <TextField id="ask-title" label="The ask" hint="Six words or fewer" maxLength={80} disabled={!canEdit} value={v.title} onChange={(e) => update({ ...v, title: e.target.value })} />
       <label className="tec-field" htmlFor="ask-body">
         <span>Why it matters, and when and where</span>
-        <AutoText id="ask-body" minRows={2} maxLength={400} disabled={!canEdit} value={v.body} onChange={(e) => setV({ ...v, body: e.target.value })} />
+        <AutoText id="ask-body" minRows={2} maxLength={400} disabled={!canEdit} value={v.body} onChange={(e) => update({ ...v, body: e.target.value })} />
       </label>
-      <ButtonFields id="ask" label={v.label} url={v.url} disabled={!canEdit} onChange={(label, url) => setV({ ...v, label, url })} />
+      <ButtonFields id="ask" label={v.label} url={v.url} disabled={!canEdit} onChange={(label, url) => update({ ...v, label, url })} />
       {problem && dirty && <Notice tone="warn">{problem}</Notice>}
       {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
       {canEdit && (
         <div className="tec-row" style={{ padding: 0 }}>
           <Button
+            size="sm"
             variant="primary"
             disabled={!dirty || !!problem || save.isPending}
             onClick={() => {
@@ -558,9 +931,17 @@ function AskCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boolea
 }
 
 // ---------- You choose next month (migration 62) ----------
-// A question and two or three options. Members choose with one tap from their own email;
-// editors see counts per option only, after sending and on next month's issue.
-function PollCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boolean; onSaved: () => void }) {
+function PollCard({
+  issue,
+  canEdit,
+  onSaved,
+  onDraft,
+}: {
+  issue: IssueRow;
+  canEdit: boolean;
+  onSaved: () => void;
+  onDraft: (cardKey: string, patch: LiveDraft, dirty: boolean) => void;
+}) {
   const opts = issue.poll_options ?? [];
   const start = { question: issue.poll_question ?? '', o1: opts[0] ?? '', o2: opts[1] ?? '', o3: opts[2] ?? '' };
   const [v, setV] = useState(start);
@@ -568,23 +949,33 @@ function PollCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boole
   const dirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => v[k] !== start[k]);
   const options = [v.o1, v.o2, v.o3].map((x) => x.trim()).filter(Boolean);
   const problem = pollProblem(v.question, options);
+
+  const update = (next: typeof v) => {
+    setV(next);
+    const nextDirty = (Object.keys(start) as (keyof typeof start)[]).some((k) => next[k] !== start[k]);
+    const q = next.question.trim();
+    const o = [next.o1, next.o2, next.o3].map((x) => x.trim()).filter(Boolean);
+    onDraft('poll', { poll: q && o.length >= 2 ? { question: q, options: o } : null }, nextDirty);
+  };
+
   return (
     <div className="app-form">
       <p className="type-caption" style={{ margin: 0 }}>
         Members choose with one tap; choosing again changes their choice. You see totals only, never who chose what. Leave the
         question empty to leave the poll out.
       </p>
-      <TextField id="poll-q" label="Question" hint="For example: What should January's issue cover?" maxLength={120} disabled={!canEdit} value={v.question} onChange={(e) => setV({ ...v, question: e.target.value })} />
+      <TextField id="poll-q" label="Question" hint="For example: What should January's issue cover?" maxLength={120} disabled={!canEdit} value={v.question} onChange={(e) => update({ ...v, question: e.target.value })} />
       <div className="tec-fields" style={{ padding: 0 }}>
-        <TextField id="poll-o1" label="Option 1" maxLength={40} disabled={!canEdit} value={v.o1} onChange={(e) => setV({ ...v, o1: e.target.value })} />
-        <TextField id="poll-o2" label="Option 2" maxLength={40} disabled={!canEdit} value={v.o2} onChange={(e) => setV({ ...v, o2: e.target.value })} />
-        <TextField id="poll-o3" label="Option 3 (optional)" maxLength={40} disabled={!canEdit} value={v.o3} onChange={(e) => setV({ ...v, o3: e.target.value })} />
+        <TextField id="poll-o1" label="Option 1" maxLength={40} disabled={!canEdit} value={v.o1} onChange={(e) => update({ ...v, o1: e.target.value })} />
+        <TextField id="poll-o2" label="Option 2" maxLength={40} disabled={!canEdit} value={v.o2} onChange={(e) => update({ ...v, o2: e.target.value })} />
+        <TextField id="poll-o3" label="Option 3 (optional)" maxLength={40} disabled={!canEdit} value={v.o3} onChange={(e) => update({ ...v, o3: e.target.value })} />
       </div>
       {problem && dirty && <Notice tone="warn">{problem}</Notice>}
       {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
       {canEdit && (
         <div className="tec-row" style={{ padding: 0 }}>
           <Button
+            size="sm"
             variant="primary"
             disabled={!dirty || !!problem || save.isPending}
             onClick={() => {
@@ -602,22 +993,44 @@ function PollCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boole
 }
 
 // ---------- A word from Pastor ----------
-function PastorCard({ issue, canEdit, onSaved }: { issue: IssueRow; canEdit: boolean; onSaved: () => void }) {
+function PastorCard({
+  issue,
+  canEdit,
+  onSaved,
+  onDraft,
+}: {
+  issue: IssueRow;
+  canEdit: boolean;
+  onSaved: () => void;
+  onDraft: (cardKey: string, patch: LiveDraft, dirty: boolean) => void;
+}) {
   const start = { pastor_word: issue.pastor_word ?? '', pastor_name: issue.pastor_name ?? '' };
   const [v, setV] = useState(start);
   const save = useSaveIssue(issue.id, onSaved);
   const dirty = v.pastor_word !== start.pastor_word || v.pastor_name !== start.pastor_name;
+
+  const update = (next: typeof v) => {
+    setV(next);
+    const nextDirty = next.pastor_word !== start.pastor_word || next.pastor_name !== start.pastor_name;
+    onDraft(
+      'pastor',
+      { pastor_word: next.pastor_word.trim() || null, pastor_name: next.pastor_name.trim() || null },
+      nextDirty,
+    );
+  };
+
   return (
     <div className="app-form">
       <label className="tec-field" htmlFor="is-word">
-        <span>The Pastor's word</span>
-        <AutoText id="is-word" minRows={3} maxLength={2000} disabled={!canEdit} value={v.pastor_word} onChange={(e) => setV({ ...v, pastor_word: e.target.value })} />
+        <span>The Pastor&apos;s word</span>
+        <AutoText id="is-word" minRows={3} maxLength={2000} disabled={!canEdit} value={v.pastor_word} onChange={(e) => update({ ...v, pastor_word: e.target.value })} />
       </label>
-      <TextField id="is-pname" label="Pastor's name" hint="Credited once, under the word" maxLength={100} disabled={!canEdit} value={v.pastor_name} onChange={(e) => setV({ ...v, pastor_name: e.target.value })} />
+      <TextField id="is-pname" label="Pastor's name" hint="Credited once, under the word" maxLength={100} disabled={!canEdit} value={v.pastor_name} onChange={(e) => update({ ...v, pastor_name: e.target.value })} />
       {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
       {canEdit && (
         <div className="tec-row" style={{ padding: 0 }}>
           <Button
+            size="sm"
             variant="primary"
             disabled={!dirty || save.isPending}
             onClick={() => save.mutate({ pastor_word: v.pastor_word.trim() || null, pastor_name: v.pastor_name.trim() || null })}
@@ -699,7 +1112,7 @@ function FromTheApp({ part, issue, content, canEdit, onSaved }: { part: 'gatheri
           ))}
         </ul>
         <p className="type-caption" style={{ margin: 0 }}>
-          Soonest first, each with an "I'll be there" button. In the email: {n(shown.gatherings.length, 'gathering', 'gatherings')}.
+          Soonest first, each with an &ldquo;I&apos;ll be there&rdquo; button. In the email: {plural(shown.gatherings.length, 'gathering', 'gatherings')}.
         </p>
       </>
     );
@@ -726,8 +1139,8 @@ function FromTheApp({ part, issue, content, canEdit, onSaved }: { part: 'gatheri
   if (part === 'celebrations')
     return (
       <p className="app-issue-empty">
-        {n(count('birthday'), 'birthday', 'birthdays')}, {n(count('anniversary'), 'anniversary', 'anniversaries')},{' '}
-        {n(count('new_member'), 'new member', 'new members')}. Only members who chose to share, by first name and initial, day and month.
+        {plural(count('birthday'), 'birthday', 'birthdays')}, {plural(count('anniversary'), 'anniversary', 'anniversaries')},{' '}
+        {plural(count('new_member'), 'new member', 'new members')}. Only members who chose to share, by first name and initial, day and month.
       </p>
     );
   return (
@@ -812,7 +1225,7 @@ function WinsCard({ issue, content, canEdit, onSaved }: { issue: IssueRow; conte
             <NamedFields id="win" named={v.names_a_person} agreed={v.agreement_ticked} onChange={(named, agreed) => setV({ ...v, names_a_person: named, agreement_ticked: agreed })} />
             {add.isError && <Notice tone="danger">{friendlyError(add.error)}</Notice>}
             <div>
-              <Button variant="secondary" disabled={!v.body.trim() || add.isPending} onClick={() => add.mutate()}>
+              <Button size="sm" variant="secondary" disabled={!v.body.trim() || add.isPending} onClick={() => add.mutate()}>
                 Add
               </Button>
             </div>
@@ -931,6 +1344,7 @@ function OwnCard({ item, canEdit, onSaved }: { item: Item; canEdit: boolean; onS
       {change.isError && <Notice tone="danger">{friendlyError(change.error)}</Notice>}
       <div className="tec-row" style={{ padding: 0 }}>
         <Button
+          size="sm"
           variant="primary"
           disabled={!dirty || !!problem || change.isPending}
           onClick={() =>
@@ -950,6 +1364,7 @@ function OwnCard({ item, canEdit, onSaved }: { item: Item; canEdit: boolean; onS
           Save card
         </Button>
         <Button
+          size="sm"
           variant="quiet"
           disabled={change.isPending}
           onClick={async () => {
@@ -979,15 +1394,22 @@ function TeamUpdatesCard({ projectId }: { projectId: string }) {
   const unitMap = byId(units.data);
   const list = inputs.data ?? [];
   const received = list.filter((x) => x.display_status === 'received').length;
+  const pct = list.length > 0 ? Math.round((received / list.length) * 100) : 0;
   return (
     <Card title="Team updates">
       {inputs.isPending && <LoadingState />}
       {inputs.data && list.length === 0 && <p style={{ margin: 0 }}>No team updates requested.</p>}
       {list.length > 0 && (
         <>
-          <p className="type-caption" style={{ margin: 0 }}>
-            {received} of {list.length} in · due {list[0].due_on ? shortDate(list[0].due_on) : ''}
-          </p>
+          <div className="tec-progress">
+            <div className="tec-progress-head">
+              <span>{received} of {list.length} received</span>
+              <b>due {list[0].due_on ? shortDate(list[0].due_on) : '25th'}</b>
+            </div>
+            <div className="tec-progress-track">
+              <span className="tec-progress-fill" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
           <ul className="app-issue-list">
             {list.map((x) => (
               <li key={x.id!}>
@@ -1037,18 +1459,31 @@ function StatsCard({ issueId }: { issueId: string }) {
   );
 }
 
-// ---------- The poll's totals, most chosen first (counts only) ----------
+// ---------- The poll's totals, most chosen first, with proportional bar (counts only) ----------
 function PollTotals({ rows }: { rows: { label: string; total: number }[] }) {
   const sorted = [...rows].sort((a, b) => b.total - a.total);
+  const sum = sorted.reduce((acc, r) => acc + r.total, 0);
   return (
-    <ul className="app-issue-list">
-      {sorted.map((r, k) => (
-        <li key={r.label}>
-          <span>{r.label}</span>
-          {k === 0 && sorted.length > 1 && r.total > sorted[1].total && <Chip tone="ok">Most chosen</Chip>}
-          <strong>{r.total}</strong>
-        </li>
-      ))}
+    <ul className="nl-poll-bars">
+      {sorted.map((r, k) => {
+        const pct = sum > 0 ? Math.round((r.total / sum) * 100) : 0;
+        return (
+          <li key={r.label}>
+            <div className="nl-poll-bar-head">
+              <span>
+                {r.label}
+                {k === 0 && sorted.length > 1 && r.total > sorted[1].total && (
+                  <> <Chip tone="ok">Most chosen</Chip></>
+                )}
+              </span>
+              <strong>{r.total} ({pct}%)</strong>
+            </div>
+            <div className="app-bar" aria-hidden="true">
+              <span style={{ width: `${pct}%` }} />
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -1056,7 +1491,6 @@ function PollTotals({ rows }: { rows: { label: string; total: number }[] }) {
 // ---------- Last month's poll, to plan this issue (migration 62) ----------
 function LastPollCard({ issueMonth }: { issueMonth: string }) {
   const issues = useIssues();
-  // The issue for the month before this one, if it was sent.
   const [y, m] = issueMonth.split('-').map(Number);
   const prev = `${m === 1 ? y - 1 : y}-${String(m === 1 ? 12 : m - 1).padStart(2, '0')}-01`;
   const last = (issues.data ?? []).find((x) => x.issue_month === prev && x.status === 'sent' && x.poll_question);
@@ -1070,7 +1504,7 @@ function LastPollCard({ issueMonth }: { issueMonth: string }) {
       {stats.data && rows.length === 0 && <p className="app-issue-empty">Nobody chose yet.</p>}
       {rows.length > 0 && <PollTotals rows={rows} />}
       <p className="type-caption" style={{ margin: 0 }}>
-        Counts only, from {monthLabel(prev)}'s issue.
+        Counts only, from {monthLabel(prev)}&apos;s issue.
       </p>
     </Card>
   );

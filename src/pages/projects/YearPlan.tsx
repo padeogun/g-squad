@@ -17,8 +17,9 @@ import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, usePurposes, useUnits } from '../../data/reference';
 import { formatDatesShort, isoToLondon, STATUS_LABEL, STATUS_TONE, useProjects, type Project } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
+import { Tabs, type TabItem } from '../../components/Tabs';
 
-const { SectionHeading, Card, Notice, Chip, StatTile } = TEC;
+const { Card, Notice, Chip, StatTile } = TEC;
 
 // Does a project run in this (London) year at all?
 const inYear = (p: Pick<Project, 'starts_at' | 'ends_at'>, year: number) =>
@@ -53,35 +54,92 @@ export function YearPlan() {
     byMonth.set(m, [...(byMonth.get(m) ?? []), p]);
   }
   const monthLabel = (m: string) => new Date(`${m}-01T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const waitingCount = goals.filter((p) => p.status === 'submitted').length;
+  const activeCount = goals.filter((p) => ['approved', 'in_progress'].includes(p.status)).length;
+  const yearTabs: TabItem<string>[] = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => ({
+    id: String(y),
+    label: String(y),
+  }));
 
   return (
     <>
-      <SectionHeading eyebrow="Projects and events" title={`Year plan ${year}`} rule>
-        Every project is put to the leadership and approved alongside the year&rsquo;s other projects. Goal-based projects are decided by the
-        Resident Pastor with the leadership; events keep their approvers.
-      </SectionHeading>
-      <div className="tec-row" style={{ padding: 0 }}>
-        <label className="tec-field" htmlFor="yp-year">
-          <span>Year</span>
-          <select id="yp-year" className="tec-input" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-            {[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Link to="/projects/new">New project</Link>
-      </div>
-      {projects.isPending && <LoadingState />}
+      <section className="bento-hero-grid" aria-label={`Year plan ${year}`}>
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Projects and events</span>
+              <h1 className="bento-hero-title">Year plan · {year}</h1>
+              <p className="bento-hero-sub">
+                Every project put to leadership alongside the year&rsquo;s other plans. Goal-based projects are decided by
+                the Resident Pastor with leadership.
+              </p>
+            </div>
+          </div>
+
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Goals waiting</dt>
+              <dd>{waitingCount}</dd>
+              <span>for approval</span>
+            </div>
+            <div>
+              <dt>Goals active</dt>
+              <dd>{activeCount}</dd>
+              <span>approved / live</span>
+            </div>
+            <div>
+              <dt>Events</dt>
+              <dd>{others.length}</dd>
+              <span>&amp; activities</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            <Link to="/projects/new" className="tec-btn tec-btn-lime tec-btn-sm">
+              + New project
+            </Link>
+            <Link to="/goals" className="bento-hero-ghost">
+              Goals
+            </Link>
+            <Link to="/projects" className="bento-hero-ghost">
+              Projects
+            </Link>
+            <Link to="/capacity" className="bento-hero-ghost">
+              Capacity
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <div className="bento-signals">
+            <StatTile
+              label="Goals waiting"
+              value={waitingCount}
+              note="for leadership"
+              tone={waitingCount ? 'brand' : 'default'}
+            />
+            <StatTile label="Approved / live" value={activeCount} note="goal-based" />
+            <StatTile label="Events & activities" value={others.length} note={`across ${byMonth.size} months`} />
+          </div>
+          <Card title="Planning year">
+            <div className="bento-control-group">
+              <span className="bento-control-label">Switch year</span>
+              <Tabs
+                label="Year plan"
+                items={yearTabs}
+                value={String(year)}
+                onChange={(v) => setYear(Number(v))}
+                idPrefix="yearplan-yr"
+              />
+            </div>
+          </Card>
+        </div>
+      </section>
+
+      {projects.isPending && <LoadingState variant="card" />}
       {projects.error && <Notice tone="danger">{friendlyError(projects.error)}</Notice>}
       {projects.data && (
         <>
-          <div className="tec-stats">
-            <StatTile label="Goal-based projects waiting" value={goals.filter((p) => p.status === 'submitted').length} />
-            <StatTile label="Goal-based projects approved or under way" value={goals.filter((p) => ['approved', 'in_progress'].includes(p.status)).length} />
-            <StatTile label="Events and activities" value={others.length} />
-          </div>
           <Card title={`Goal-based projects (${goals.length})`}>
             {goals.length === 0 ? (
               <p style={{ margin: 0 }}>None for {year} yet.</p>

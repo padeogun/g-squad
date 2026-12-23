@@ -13,7 +13,7 @@ import { friendlyError } from '../../data/errors';
 import { isoToLondon, STATUS_TONE, STATUS_LABEL, useProjects, type Project } from '../../data/projects';
 import { LoadingState } from '../../components/LoadingState';
 
-const { SectionHeading, Card, Notice, Chip, Button } = TEC;
+const { Card, Notice, Chip, Button } = TEC;
 
 const DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 // ISO weekday: Mon=1 … Sun=7; JS getDay: Sun=0 … Sat=6.
@@ -87,14 +87,103 @@ export function Calendar() {
   const data = projects.data ?? [];
   const cells = buildMonth(year, month, data, today);
   const selectedDay = selected ? cells.find((c) => c.iso === selected) : null;
+  const monthCells = cells.filter((c) => c.thisMonth);
+  const monthEvents = monthCells.reduce((n, c) => n + c.projects.length, 0);
+  const busyDays = monthCells.filter((c) => c.projects.length > 0).length;
+  const eventsOnly = monthCells.reduce((n, c) => n + c.projects.filter((p) => p.is_event).length, 0);
+  const highlights = monthCells.flatMap((c) => c.projects.map((p) => ({ iso: c.iso, day: c.day, project: p }))).slice(0, 4);
 
   return (
     <>
-      <SectionHeading eyebrow="Projects and events" title="Calendar" rule>
-        Monthly view of project and event start dates. Click a date to see the detail.
-      </SectionHeading>
+      <section className="bento-hero-grid" aria-label={`Calendar · ${monthLabel(year, month)}`}>
+        <div className="bento-hero-card">
+          <div className="bento-hero-top">
+            <div className="bento-hero-copy">
+              <span className="bento-hero-eyebrow">Projects and events</span>
+              <h1 className="bento-hero-title">{monthLabel(year, month)}</h1>
+              <p className="bento-hero-sub">
+                Monthly view of project and event start dates. Select a highlighted day to inspect its schedule.
+              </p>
+            </div>
+          </div>
 
-      {projects.isPending && <LoadingState />}
+          <dl className="bento-hero-metrics">
+            <div>
+              <dt>Scheduled</dt>
+              <dd>{monthEvents}</dd>
+              <span>this month</span>
+            </div>
+            <div>
+              <dt>Active days</dt>
+              <dd>{busyDays}</dd>
+              <span>with dates</span>
+            </div>
+            <div>
+              <dt>Events</dt>
+              <dd>{eventsOnly}</dd>
+              <span>vs {monthEvents - eventsOnly} projects</span>
+            </div>
+          </dl>
+
+          <div className="bento-hero-actions">
+            <button type="button" className="bento-hero-ghost" onClick={prevMonth} aria-label="Previous month">
+              ‹ Previous
+            </button>
+            <button type="button" className="bento-hero-ghost" onClick={nextMonth} aria-label="Next month">
+              Next ›
+            </button>
+            <Link to="/projects/new" className="tec-btn tec-btn-lime tec-btn-sm">
+              + New project
+            </Link>
+            <Link to="/projects" className="bento-hero-ghost">
+              All projects
+            </Link>
+          </div>
+        </div>
+
+        <div className="bento-hero-side">
+          <Card
+            title={
+              selectedDay
+                ? new Date(selectedDay.iso + 'T12:00:00').toLocaleDateString('en-GB', {
+                    weekday: 'short',
+                    day: 'numeric',
+                    month: 'short',
+                  })
+                : `In ${monthLabel(year, month)}`
+            }
+          >
+            {selectedDay && selectedDay.projects.length > 0 ? (
+              <ul className="app-bounded-rows">
+                {selectedDay.projects.map((p) => (
+                  <li key={p.id}>
+                    <Link to={`/projects/${p.id}`}>{p.name}</Link>
+                    <Chip tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Chip>
+                  </li>
+                ))}
+              </ul>
+            ) : highlights.length > 0 ? (
+              <ul className="app-bounded-rows">
+                {highlights.map(({ day, project }) => (
+                  <li key={project.id}>
+                    <span>
+                      <strong style={{ marginRight: 8 }}>{day}</strong>
+                      <Link to={`/projects/${project.id}`}>{project.name}</Link>
+                    </span>
+                    <Chip tone={STATUS_TONE[project.status]}>{STATUS_LABEL[project.status]}</Chip>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="type-caption" style={{ margin: 0 }}>
+                No projects or events start in {monthLabel(year, month)}.
+              </p>
+            )}
+          </Card>
+        </div>
+      </section>
+
+      {projects.isPending && <LoadingState variant="card" />}
       {projects.error && <Notice tone="danger">{friendlyError(projects.error)}</Notice>}
 
       {projects.data && (

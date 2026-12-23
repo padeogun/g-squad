@@ -38,7 +38,7 @@ export function MaturityReport() {
         <Notice tone="info">The Maturity report is for the Coordinator, Resident Pastor, Purpose Heads, Operations Lead and Pastoral Lead.</Notice>
       ) : (
         <>
-          <div className="tec-row app-no-print" style={{ padding: 0, alignItems: 'flex-end' }}>
+          <div className="tec-row app-no-print" style={{ padding: 0 }}>
             <SelectField
               id="maturity-quarter"
               label="Quarter"
