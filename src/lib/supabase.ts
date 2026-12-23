@@ -16,6 +16,8 @@ const env = parseEnv({
   VITE_SUPABASE_PUBLISHABLE_KEY: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 });
 
+export const supabaseUrl = env.supabaseUrl;
+
 export const supabase = createClient<Database>(env.supabaseUrl, env.supabaseKey, {
   // Migration 73: during a Super-Admin's "view as a leader", database requests carry the
   // support session id (see supportView.ts). The database decides what that means.

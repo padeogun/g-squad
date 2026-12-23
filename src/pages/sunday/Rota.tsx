@@ -93,7 +93,7 @@ export function Rota() {
             <Link to="/sundays" className="tec-btn tec-btn-lime tec-btn-sm">
               Sunday Operations
             </Link>
-            <Link to="/checkin" className="bento-hero-ghost">
+            <Link to="/check-in" className="bento-hero-ghost">
               Sunday check-in
             </Link>
           </div>

@@ -288,7 +288,7 @@ export function Leaders() {
                 {inviteOpen ? 'Hide invite form' : 'Invite a leader'}
               </Button>
             )}
-            <Link to="/admin/forms" className="bento-hero-ghost">
+            <Link to="/admin" className="bento-hero-ghost">
               Reference forms
             </Link>
             <Link to="/admin/backup" className="bento-hero-ghost">

@@ -182,10 +182,15 @@ export function Issues() {
                   : `Approved issues currently go only to the ${testCount} address${testCount === 1 ? '' : 'es'} on the test list, marked TEST.`}
               </p>
               {showSending && (
-                <div>
+                <div className="tec-row" style={{ padding: 0 }}>
                   <button type="button" className="app-link-button" style={{ padding: 0 }} onClick={() => setTab('sending')}>
                     Manage test list &amp; go-live settings →
                   </button>
+                  {hasRole(me.data, 'gsquad_coordinator') && (
+                    <Link to="/admin/church" className="app-open-link">
+                      Church details →
+                    </Link>
+                  )}
                 </div>
               )}
             </Card>

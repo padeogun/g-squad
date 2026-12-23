@@ -312,14 +312,14 @@ isOneToOne: false
                   ]
                 },"church_settings": {
                   Row: {
-                    "active_min_serves": number,"active_window_weeks": number,"church_id": string,"committees_max": number,"grid_finalise_dow": number,"handed_over_at": string | null,"hours_per_slot": number,"inactive_after_weeks": number,"input_reminder_days": number,"labels": NonNullable<Json>,"lead_time_large_weeks": number,"lead_time_medium_weeks": number,"lead_time_small_weeks": number,"leader_roles_max": number,"monthly_report_due_day": number,"new_volunteer_days": number,"newsletter_live": boolean,"newsletter_send_hour": number,"newsletter_test_recipients": (string)[],"newsletter_update_due_day": number,"one_to_one_reminder_days": number,"projects_before_approval": number,"purpose_heads_read_pastoral": boolean,"recognition_retention_months": number,"retention_months": number,"serving_limit_per_month": number,"sundays_off_per_month": number,"unfilled_reminder_weeks": (number)[],"units_before_approval": number,"updated_at": string,"went_live_at": string | null
+                    "active_min_serves": number,"active_window_weeks": number,"church_address": string | null,"church_display_name": string | null,"church_email": string | null,"church_id": string,"church_phone": string | null,"church_website": string | null,"committees_max": number,"grid_finalise_dow": number,"handed_over_at": string | null,"hours_per_slot": number,"inactive_after_weeks": number,"input_reminder_days": number,"labels": NonNullable<Json>,"lead_time_large_weeks": number,"lead_time_medium_weeks": number,"lead_time_small_weeks": number,"leader_roles_max": number,"monthly_report_due_day": number,"new_volunteer_days": number,"newsletter_live": boolean,"newsletter_send_hour": number,"newsletter_test_recipients": (string)[],"newsletter_update_due_day": number,"one_to_one_reminder_days": number,"projects_before_approval": number,"purpose_heads_read_pastoral": boolean,"recognition_retention_months": number,"retention_months": number,"service_times": string | null,"serving_limit_per_month": number,"social_facebook": string | null,"social_instagram": string | null,"social_x": string | null,"social_youtube": string | null,"sundays_off_per_month": number,"unfilled_reminder_weeks": (number)[],"units_before_approval": number,"updated_at": string,"went_live_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id": string,"committees_max"?: number,"grid_finalise_dow"?: number,"handed_over_at"?: string | null,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string,"went_live_at"?: string | null
+                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_address"?: string | null,"church_display_name"?: string | null,"church_email"?: string | null,"church_id": string,"church_phone"?: string | null,"church_website"?: string | null,"committees_max"?: number,"grid_finalise_dow"?: number,"handed_over_at"?: string | null,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"service_times"?: string | null,"serving_limit_per_month"?: number,"social_facebook"?: string | null,"social_instagram"?: string | null,"social_x"?: string | null,"social_youtube"?: string | null,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string,"went_live_at"?: string | null
                   }
                   Update: {
-                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_id"?: string,"committees_max"?: number,"grid_finalise_dow"?: number,"handed_over_at"?: string | null,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"serving_limit_per_month"?: number,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string,"went_live_at"?: string | null
+                    "active_min_serves"?: number,"active_window_weeks"?: number,"church_address"?: string | null,"church_display_name"?: string | null,"church_email"?: string | null,"church_id"?: string,"church_phone"?: string | null,"church_website"?: string | null,"committees_max"?: number,"grid_finalise_dow"?: number,"handed_over_at"?: string | null,"hours_per_slot"?: number,"inactive_after_weeks"?: number,"input_reminder_days"?: number,"labels"?: NonNullable<Json>,"lead_time_large_weeks"?: number,"lead_time_medium_weeks"?: number,"lead_time_small_weeks"?: number,"leader_roles_max"?: number,"monthly_report_due_day"?: number,"new_volunteer_days"?: number,"newsletter_live"?: boolean,"newsletter_send_hour"?: number,"newsletter_test_recipients"?: (string)[],"newsletter_update_due_day"?: number,"one_to_one_reminder_days"?: number,"projects_before_approval"?: number,"purpose_heads_read_pastoral"?: boolean,"recognition_retention_months"?: number,"retention_months"?: number,"service_times"?: string | null,"serving_limit_per_month"?: number,"social_facebook"?: string | null,"social_instagram"?: string | null,"social_x"?: string | null,"social_youtube"?: string | null,"sundays_off_per_month"?: number,"unfilled_reminder_weeks"?: (number)[],"units_before_approval"?: number,"updated_at"?: string,"went_live_at"?: string | null
                   }
                   Relationships: [
                     {
@@ -1267,6 +1267,26 @@ isOneToOne: false
       columns: ["church_id","source_project_id"]
 isOneToOne: false
       referencedRelation: "projects"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
+                },"newsletter_photos": {
+                  Row: {
+                    "agreement_ticked": boolean,"alt_text": string,"caption": string | null,"church_id": string,"created_at": string,"id": string,"identifies_people": boolean,"issue_id": string,"position": number,"storage_path": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "agreement_ticked"?: boolean,"alt_text": string,"caption"?: string | null,"church_id"?: string,"created_at"?: string,"id"?: string,"identifies_people"?: boolean,"issue_id": string,"position"?: number,"storage_path": string
+                  }
+                  Update: {
+                    "agreement_ticked"?: boolean,"alt_text"?: string,"caption"?: string | null,"church_id"?: string,"created_at"?: string,"id"?: string,"identifies_people"?: boolean,"issue_id"?: string,"position"?: number,"storage_path"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "newsletter_photos_church_id_issue_id_fkey"
+      columns: ["church_id","issue_id"]
+isOneToOne: false
+      referencedRelation: "newsletter_issues"
       referencedColumns: ["church_id","id"]
     }
                   ]

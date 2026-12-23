@@ -60,6 +60,29 @@ export interface Ask {
   label: string | null;
   url: string | null;
 }
+// Migration 74: church public profile details configured by the G-Squad Coordinator.
+export interface ChurchProfile {
+  name?: string | null;
+  service_times?: string | null;
+  address?: string | null;
+  website?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  instagram?: string | null;
+  youtube?: string | null;
+  facebook?: string | null;
+  x?: string | null;
+}
+// Migration 74: picture gallery photo attached to an issue.
+export interface Photo {
+  id: string;
+  storage_path: string;
+  caption: string | null;
+  alt_text: string;
+  position: number;
+  identifies_people?: boolean;
+  agreement_ticked?: boolean;
+}
 export interface IssueContent {
   issue_id?: string;
   // SECURITY REVIEW 18 (Y01): the content's fingerprint (app view only); approvals send it back.
@@ -81,6 +104,9 @@ export interface IssueContent {
   layout?: string[] | null;
   // Migration 62: "You choose next month" (two or three options).
   poll?: Poll | null;
+  // Migration 74: church setup details & picture gallery photos.
+  church_profile?: ChurchProfile | null;
+  photos?: Photo[];
 }
 export interface Poll {
   question: string;
@@ -90,7 +116,7 @@ export interface Poll {
 // ---------- The cards and their order (migration 61) ----------
 // The built-in sections, in the standard order. Editors' own cards are 'item:<id>'. The
 // masthead and "This month at a glance" always come first, the reactions and footer last.
-export const BUILT_IN_CARDS = ['one_ask', 'pastor', 'gatherings', 'teams', 'celebrations', 'baptisms', 'wins', 'poll'] as const;
+export const BUILT_IN_CARDS = ['one_ask', 'pastor', 'gatherings', 'teams', 'celebrations', 'baptisms', 'wins', 'gallery', 'poll'] as const;
 export type BuiltInCard = (typeof BUILT_IN_CARDS)[number];
 export const CARD_TITLES: Record<BuiltInCard, string> = {
   one_ask: "This month's one ask",
@@ -100,6 +126,7 @@ export const CARD_TITLES: Record<BuiltInCard, string> = {
   celebrations: 'Celebrations',
   baptisms: 'Growing Together',
   wins: 'Wins and Testimonies',
+  gallery: 'Picture Gallery',
   poll: 'You choose next month',
 };
 export const itemKey = (id: string) => `item:${id}`;
@@ -150,10 +177,19 @@ export interface MemberLinks {
 
 export interface RenderOptions {
   appUrl: string; // e.g. https://tecmanchester-g-squad.netlify.app (no trailing slash)
+  mediaBaseUrl?: string; // e.g. https://<project>.supabase.co/storage/v1/object/public/newsletter-media
   firstName?: string | null;
   links?: MemberLinks | null; // null: test or preview (links go to a "test link" page)
   test?: boolean; // adds [TEST] to the subject and a banner
   churchName?: string;
+}
+
+const PHOTO_PATH_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp)$/;
+
+export function photoUrl(mediaBaseUrl: string | undefined, storagePath: string): string | null {
+  if (!mediaBaseUrl || !PHOTO_PATH_RE.test(storagePath)) return null;
+  const full = `${mediaBaseUrl.replace(/\/+$/, '')}/${storagePath}`;
+  return safeLink(full);
 }
 
 // TEC colours (tokens.json): brand blue, lime accent, soft lime tint, ink, muted text, surface tint.
@@ -215,6 +251,7 @@ export function visible(c: IssueContent): IssueContent {
     recognitions: (c.recognitions ?? []).filter((r) => !r.excluded),
     celebrations: c.celebrations ?? [],
     items: c.items ?? [],
+    photos: c.photos ?? [],
     baptisms: c.baptisms ?? { water: 0, holy_spirit: 0 },
   };
 }
@@ -264,7 +301,7 @@ function estimateReadMinutes(c: IssueContent): number {
 }
 
 // Short scannable digest pills for "In this issue" (counts only — never duplicates card copy).
-function digestSummary(c: IssueContent, layout: string[]): string[] {
+function digestSummary(c: IssueContent, layout: string[], mediaBaseUrl?: string): string[] {
   const parts: string[] = [];
   for (const k of layout) {
     if (k === 'one_ask' && c.ask?.title) parts.push('1 key ask');
@@ -275,9 +312,12 @@ function digestSummary(c: IssueContent, layout: string[]): string[] {
       const count = c.items.filter((i) => i.kind === 'win').length + c.recognitions.length;
       if (count > 0) parts.push(`${count} ${count === 1 ? 'win' : 'wins'}`);
     } else if (k === 'celebrations' && c.celebrations.length > 0) parts.push(`${c.celebrations.length} ${c.celebrations.length === 1 ? 'celebration' : 'celebrations'}`);
-    else if (k === 'poll' && c.poll?.question && c.poll.options?.length) parts.push('1 quick poll');
+    else if (k === 'gallery') {
+      const validPhotos = (c.photos ?? []).filter((p) => photoUrl(mediaBaseUrl, p.storage_path) !== null).length;
+      if (validPhotos > 0) parts.push(`${validPhotos} ${validPhotos === 1 ? 'photo' : 'photos'}`);
+    } else if (k === 'poll' && c.poll?.question && c.poll.options?.length) parts.push('1 quick poll');
   }
-  return parts.slice(0, 5);
+  return parts.slice(0, 6);
 }
 
 // A card: section title with a crisp lime rule, then its inside.
@@ -438,6 +478,32 @@ ${o.links && !rsvp ? '' : `<p style="margin:10px 0 0 0;">${button(href, "I'll be
       ].join('');
       return card(CARD_TITLES.wins, inner);
     }
+    case 'gallery': {
+      const photos = (c.photos ?? [])
+        .map((p) => ({ ...p, url: photoUrl(o.mediaBaseUrl, p.storage_path) }))
+        .filter((p): p is Photo & { url: string } => p.url !== null);
+      if (!photos.length) return '';
+      const cell = (p: Photo & { url: string }, width: string, pad: string) =>
+        `<td width="${width}" valign="top" style="padding:${pad};">
+<img src="${esc(p.url)}" alt="${esc(p.alt_text)}" width="${width === '100%' ? '504' : '246'}" style="display:block;width:100%;height:auto;border-radius:12px;border:1px solid ${C.line};">
+${p.caption ? `<p style="margin:6px 0 0 0;font:400 12px/17px ${FONT};color:${C.muted};">${esc(p.caption)}</p>` : ''}
+</td>`;
+      const rows: string[] = [];
+      for (let idx = 0; idx < photos.length; idx += 2) {
+        const a = photos[idx];
+        const b = photos[idx + 1];
+        const rowPad = idx === 0 ? '0' : '12px';
+        if (b) {
+          rows.push(`<tr>${cell(a, '50%', `${rowPad} 6px 0 0`)}${cell(b, '50%', `${rowPad} 0 0 6px`)}</tr>`);
+        } else {
+          rows.push(`<tr><td colspan="2" style="padding:${rowPad} 0 0 0;">
+<img src="${esc(a.url)}" alt="${esc(a.alt_text)}" width="504" style="display:block;width:100%;height:auto;border-radius:12px;border:1px solid ${C.line};">
+${a.caption ? `<p style="margin:6px 0 0 0;font:400 12px/17px ${FONT};color:${C.muted};">${esc(a.caption)}</p>` : ''}
+</td></tr>`);
+        }
+      }
+      return card(CARD_TITLES.gallery, `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rows.join('')}</table>`);
+    }
     case 'poll': {
       // Migration 62: one personal link per option; the app's page confirms before counting.
       const p = c.poll;
@@ -475,10 +541,20 @@ ${href && it.link_label ? `<p style="margin:16px 0 0 0;">${button(href, it.link_
 export function renderHtml(content: IssueContent, o: RenderOptions): string {
   const c = visible(content);
   const month = monthLabel(c.issue_month);
-  const church = o.churchName ?? 'The Elevation Church Manchester';
+  const prof = c.church_profile;
+  const church = prof?.name?.trim() || o.churchName || 'The Elevation Church Manchester';
+  const serviceLine = [prof?.service_times?.trim(), prof?.address?.trim()].filter(Boolean).join(' · ') || SERVICE_LINE;
+  const contactLine = [prof?.phone?.trim(), prof?.email?.trim()].filter(Boolean).join(' · ');
+  const footerLinks = [
+    ['Website', safeLink(prof?.website)],
+    ['Instagram', safeLink(prof?.instagram)],
+    ['YouTube', safeLink(prof?.youtube)],
+    ['Facebook', safeLink(prof?.facebook)],
+    ['X', safeLink(prof?.x)],
+  ].filter((x): x is [string, string] => x[1] !== null);
   const layout = effectiveLayout(c);
   const readMins = estimateReadMinutes(c);
-  const digest = digestSummary(c, layout);
+  const digest = digestSummary(c, layout, o.mediaBaseUrl);
   const parts: string[] = [];
 
   if (o.test) {
@@ -520,11 +596,19 @@ ${digestHtml}
 <p style="margin:0 0 4px 0;font:700 16px ${HEAD};color:${C.ink};">How did this issue land with you?</p>
 <p style="margin:0 0 10px 0;font:400 13px ${FONT};color:${C.muted};">One tap, no sign-in needed. Or reply to this email.</p>${react}</td></tr></table></td></tr>`);
 
-  // Footer: navy, service times, why they get it, and how to stop.
+  // Footer: navy, church details (service times, address, contact, socials), why they get it, and unsubscribe.
   const unsub = linkUrl(o.appUrl, o.links ? o.links.unsubscribe : null);
+  const socialsHtml =
+    footerLinks.length > 0
+      ? `<p style="margin:0 0 12px 0;font:600 12px/18px ${FONT};">${footerLinks
+          .map(([label, href]) => `<a href="${esc(href)}" style="color:${C.lime};text-decoration:none;">${esc(label)}</a>`)
+          .join(` &nbsp;<span style="color:${ON_NAVY_MUTED};">&middot;</span>&nbsp; `)}</p>`
+      : '';
   parts.push(`<tr><td align="center" bgcolor="${NAVY}" style="padding:28px 24px;background:${NAVY};font:400 13px/20px ${FONT};color:${ON_NAVY_MUTED};">
-<p style="margin:0 0 8px 0;font:700 12px ${HEAD};letter-spacing:.18em;text-transform:uppercase;color:#ffffff;">${esc(church)}</p>
-<p style="margin:0 0 12px 0;">${esc(SERVICE_LINE)}</p>
+<p style="margin:0 0 6px 0;font:700 12px ${HEAD};letter-spacing:.18em;text-transform:uppercase;color:#ffffff;">${esc(church)}</p>
+<p style="margin:0 0 ${contactLine ? '4px' : '12px'} 0;">${esc(serviceLine)}</p>
+${contactLine ? `<p style="margin:0 0 12px 0;font-size:12px;">${esc(contactLine)}</p>` : ''}
+${socialsHtml}
 <p style="margin:0;font-size:12px;">You receive The Greatness Brief as a member of the G-Squad. Celebrations appear only for members who chose to share them.<br>
 <a href="${esc(unsub)}" style="color:${ON_NAVY_MUTED};">Stop receiving The Greatness Brief</a></p>
 </td></tr>`);
@@ -590,6 +674,16 @@ function cardText(key: string, c: IssueContent, o: RenderOptions): string[] {
       for (const r of c.recognitions) out.push(`- ${r.name} (${r.value}): ${r.description}`);
       break;
     }
+    case 'gallery': {
+      const photos = c.photos ?? [];
+      if (!photos.length) break;
+      out.push('', CARD_TITLES.gallery.toUpperCase());
+      for (const p of photos) {
+        const line = p.caption ? `${p.caption} (${p.alt_text})` : p.alt_text;
+        out.push(`- [Photo] ${line}`);
+      }
+      break;
+    }
     case 'poll': {
       const p = c.poll;
       if (!p?.question || !p.options?.length) break;
@@ -620,7 +714,11 @@ export function renderText(content: IssueContent, o: RenderOptions): string {
   if (c.headline) out.push(c.headline);
   if (c.standfirst) out.push(c.standfirst);
   for (const key of effectiveLayout(c)) out.push(...cardText(key, c, o));
-  out.push('', SERVICE_LINE);
+  const prof = c.church_profile;
+  const serviceLine = [prof?.service_times?.trim(), prof?.address?.trim()].filter(Boolean).join(' · ') || SERVICE_LINE;
+  const contactLine = [prof?.phone?.trim(), prof?.email?.trim(), safeLink(prof?.website)].filter(Boolean).join(' · ');
+  out.push('', serviceLine);
+  if (contactLine) out.push(contactLine);
   out.push('', `Stop receiving The Greatness Brief: ${linkUrl(o.appUrl, o.links ? o.links.unsubscribe : null)}`);
   return out.join('\n');
 }

@@ -8,7 +8,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
-import { supabase } from '../lib/supabase';
+import { supabase, supabaseUrl } from '../lib/supabase';
 import { BUILT_IN_CARDS, REACTIONS, type BuiltInCard, type IssueContent } from '../../supabase/functions/_shared/newsletter.ts';
 import type { AppRole } from '../auth/useMe';
 
@@ -338,3 +338,23 @@ export const addCard = (layout: string[], key: string): string[] => (layout.incl
 
 // The built-in sections not in the issue now, in the standard order, to offer under "Add a card".
 export const addableSections = (layout: string[]): BuiltInCard[] => BUILT_IN_CARDS.filter((k) => !layout.includes(k));
+
+// ---- Picture Gallery (migration 74) ---------------------------------------------------
+export const NEWSLETTER_MEDIA_BUCKET = 'newsletter-media';
+export const NEWSLETTER_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+export const MAX_ISSUE_PHOTOS = 6;
+export const NEWSLETTER_PHOTO_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+export function newsletterMediaBaseUrl(): string {
+  return `${supabaseUrl.replace(/\/+$/, '')}/storage/v1/object/public/${NEWSLETTER_MEDIA_BUCKET}`;
+}
+
+export function newsletterPhotoPath(churchId: string, issueId: string, mimeType: string, randomId: string): string {
+  const ext = NEWSLETTER_PHOTO_EXT[mimeType];
+  if (!ext) throw new Error('Only JPEG, PNG or WebP images can be uploaded.');
+  return `${churchId}/${issueId}/${randomId}.${ext}`;
+}

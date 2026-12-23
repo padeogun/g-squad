@@ -111,7 +111,7 @@ describe('cards', () => {
   const N = '22222222-2222-4222-8222-222222222222';
   const card = { id: N, kind: 'notice' as const, title: 'Car park', body: 'Use the side entrance.', link_label: 'See the map', link_url: 'https://example.org/map' };
   it('uses the standard order with no saved layout, then the editors\' cards', () => {
-    expect(effectiveLayout(content({ items: [card] }))).toEqual(['one_ask', 'pastor', 'gatherings', 'teams', 'celebrations', 'baptisms', 'wins', 'poll', `item:${N}`]);
+    expect(effectiveLayout(content({ items: [card] }))).toEqual(['one_ask', 'pastor', 'gatherings', 'teams', 'celebrations', 'baptisms', 'wins', 'gallery', 'poll', `item:${N}`]);
   });
   it('follows the saved order, drops unknown names and never loses a new card', () => {
     expect(effectiveLayout(content({ items: [card], layout: ['wins', 'item:gone', 'pastor', 'wins'] }))).toEqual(['wins', 'pastor', `item:${N}`]);
@@ -179,6 +179,66 @@ describe('poll', () => {
   it('is left out with no question or when taken out of the layout', () => {
     expect(renderHtml(content(), { appUrl: APP })).not.toContain('You choose next month');
     expect(renderHtml(content({ poll, layout: ['pastor'] }), { appUrl: APP })).not.toContain('What should January cover?');
+  });
+});
+
+// Migration 74: church public profile details & picture gallery.
+describe('church profile and picture gallery', () => {
+  const MEDIA = 'https://example.supabase.co/storage/v1/object/public/newsletter-media';
+  const P1 = '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.jpg';
+  const P2 = '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/44444444-4444-4444-8444-444444444444.png';
+
+  it('prints configured church details and https socials in masthead and footer', () => {
+    const html = renderHtml(
+      content({
+        church_profile: {
+          name: 'TEC Manchester North',
+          service_times: 'Sundays 9:30am & 11:30am',
+          address: '10 Deansgate, M3 1AA',
+          website: 'https://tecmanchester.org',
+          phone: '+44 161 123 4567',
+          email: 'hello@tecmanchester.org',
+          instagram: 'https://instagram.com/tecmanchester',
+          youtube: 'javascript:alert(1)',
+        },
+      }),
+      { appUrl: APP },
+    );
+    expect(html).toContain('TEC Manchester North');
+    expect(html).toContain('Sundays 9:30am &amp; 11:30am · 10 Deansgate, M3 1AA');
+    expect(html).toContain('+44 161 123 4567 · hello@tecmanchester.org');
+    expect(html).toContain('href="https://tecmanchester.org"');
+    expect(html).toContain('href="https://instagram.com/tecmanchester"');
+    expect(html).not.toContain('javascript:alert(1)');
+    expect(html).not.toContain('YouTube');
+  });
+
+  it('renders picture gallery photos with escaped alt text and captions, and rejects bad paths', () => {
+    const html = renderHtml(
+      content({
+        photos: [
+          { id: 'p1', storage_path: P1, alt_text: 'Choir <singing>', caption: 'Sunday worship', position: 1 },
+          { id: 'p2', storage_path: P2, alt_text: 'Welcome team', caption: null, position: 2 },
+          { id: 'bad', storage_path: '../../evil.svg', alt_text: 'Bad', caption: 'Should drop', position: 3 },
+        ],
+      }),
+      { appUrl: APP, mediaBaseUrl: MEDIA },
+    );
+    expect(html).toContain('Picture Gallery');
+    expect(html).toContain(`${MEDIA}/${P1}`);
+    expect(html).toContain(`${MEDIA}/${P2}`);
+    expect(html).toContain('alt="Choir &lt;singing&gt;"');
+    expect(html).toContain('Sunday worship');
+    expect(html).toContain('2 photos');
+    expect(html).not.toContain('evil.svg');
+    expect(html).not.toContain('Should drop');
+
+    const text = renderText(
+      content({ photos: [{ id: 'p1', storage_path: P1, alt_text: 'Choir', caption: 'Sunday worship', position: 1 }] }),
+      { appUrl: APP, mediaBaseUrl: MEDIA },
+    );
+    expect(text).toContain('PICTURE GALLERY');
+    expect(text).toContain('- [Photo] Sunday worship (Choir)');
   });
 });
 

@@ -10114,6 +10114,53 @@ delete from public.network_users where id = test.id('ul_b');
 delete from public.role_assignments where user_id = test.id('ul_b') and role = 'resident_pastor';
 update public.network_role_assignments set is_active = true where user_id = test.id('rp') and role = 'network_pastor';
 
+-- ---------- Migration 79: Church setup details (Coordinator only) & Greatness Brief picture gallery ----------
+select test.login('ops'); set role authenticated;
+select test.ok(test.err($$update public.church_settings set church_website = 'https://tecmanchester.org' where church_id = app.current_church_id()$$) like '%Only the G-Squad Coordinator%',
+               'M79: Operations Lead cannot change church setup details');
+reset role; select test.login('gc'); set role authenticated;
+select test.ok(test.err($$update public.church_settings set church_website = 'http://insecure.example' where church_id = app.current_church_id()$$) <> '',
+               'M79: church website must be https');
+update public.church_settings
+   set church_display_name = 'TEC Manchester',
+       service_times = 'Sundays 10:30am',
+       church_address = 'University of Salford, M6 6PU',
+       church_website = 'https://tecmanchester.org',
+       church_phone = '+44 161 000 0000',
+       church_email = 'hello@tecmanchester.org',
+       social_instagram = 'https://instagram.com/tecmanchester'
+ where church_id = app.current_church_id();
+select test.ok(exists (select 1 from public.church_settings where church_website = 'https://tecmanchester.org'),
+               'M79: G-Squad Coordinator saves church setup details');
+reset role; select test.login('');
+
+-- Newsletter photos: RLS, layout accepts gallery, R18 blocks submission when consent unticked.
+select test.ok(app.newsletter_layout_ok(array['one_ask','gallery','poll']),
+               'M79: newsletter layout accepts the gallery card');
+do $$
+declare v_issue uuid; v_church uuid; v_path text;
+begin
+  select id, church_id into v_issue, v_church from public.newsletter_issues where status = 'draft' limit 1;
+  if v_issue is not null then
+    v_path := v_church::text || '/' || v_issue::text || '/11111111-1111-4111-8111-111111111111.jpg';
+    perform test.login('ul_a');
+    set local role authenticated;
+    perform test.ok(test.err(format('insert into public.newsletter_photos (issue_id, storage_path, alt_text) values (%L, %L, ''Sunday worship'')', v_issue, v_path)) <> '',
+                    'M79: Team Lead cannot upload newsletter photos');
+    reset role;
+    perform test.login('ops');
+    set local role authenticated;
+    insert into public.newsletter_photos (issue_id, storage_path, alt_text, caption, identifies_people, agreement_ticked)
+    values (v_issue, v_path, 'Worship team leading Sunday service', 'Sunday worship', true, false);
+    perform test.ok(test.err(format('update public.newsletter_issues set status = ''awaiting_coordinator'' where id = %L', v_issue)) like '%agreement (R18)%',
+                    'M79: photo identifying people without R18 consent blocks submission');
+    update public.newsletter_photos set agreement_ticked = true where storage_path = v_path;
+    delete from public.newsletter_photos where storage_path = v_path;
+    reset role;
+  end if;
+end $$;
+select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;
