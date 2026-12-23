@@ -11,6 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import type { Database } from '../lib/database.types';
+import { DASHBOARD_ROLES } from './dashboards';
 
 export type FocusArea = Database['public']['Enums']['focus_area'];
 export type GrowthProgress = Database['public']['Enums']['growth_progress'];
@@ -276,7 +277,8 @@ export function useSaveReflection(unitId: string) {
 }
 
 // ---------- the quarter at a glance (counts only) ----------
-export const SUMMARY_READERS = ['gsquad_coordinator', 'resident_pastor', 'purpose_head', 'operations_lead', 'pastoral_lead'] as const;
+// Everyone who sees the Church Dashboard (migration 78); the database asks the same question.
+export const SUMMARY_READERS = DASHBOARD_ROLES;
 
 export interface FocusSummary {
   quarter_start: string;

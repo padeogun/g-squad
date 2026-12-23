@@ -4436,13 +4436,52 @@ select test.ok((select growth_area from public.one_to_ones where person_id = tes
                'R33: those who read the one-to-one read the step');
 reset role;
 
--- The quarter at a glance: counts only, for the roles that read the monthly report.
+-- The quarter at a glance: counts only, for everyone on the Church Dashboard (migration 78).
 select test.login('ul_a'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R33: a Team Lead does not read the church summary');
+select test.lives('select public.focus_areas_summary()', 'R78: a Team Lead reads the church summary');
 reset role;
 select test.login('editor'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R33: nor does an editor');
+select test.throws('select public.focus_areas_summary()', 'R33: an editor does not');
 reset role;
+select test.login('teci'); set role authenticated;
+select test.throws('select public.focus_areas_summary()', 'R78: nor does the TECi Coordinator');
+reset role;
+-- A Deputy and nothing else: a throwaway leader, made as the system (nobody signed in) and
+-- removed straight after. Linked to a member record, as every leader must be.
+select test.login('');
+insert into test.ids values ('dep78', '00000000-0000-0000-0000-0000000078d1'), ('dep78p', '00000000-0000-0000-0000-0000000078d2');
+insert into auth.users (id, email) values (test.id('dep78'), 'deputy78@example.org');
+insert into public.people (id, church_id, first_name, surname) values (test.id('dep78p'), test.id('churchA'), 'Deputy', 'Seventyeight');
+insert into public.app_users (id, church_id, display_name, person_id)
+values (test.id('dep78'), test.id('churchA'), 'Deputy 78', test.id('dep78p'));
+insert into public.role_assignments (church_id, user_id, role, unit_id)
+values (test.id('churchA'), test.id('dep78'), 'deputy_unit_lead', test.id('A1'));
+select test.login('dep78'); set role authenticated;
+select test.ok(jsonb_array_length(public.focus_areas_summary() -> 'areas') = 4, 'R78: a Deputy Team Lead reads the four areas');
+select test.lives($q$select public.focus_areas_summary(((now() at time zone 'Europe/London')::date - interval '3 months')::date)$q$,
+                  'R78: ... and last quarter');
+-- SECURITY REVIEW 99 (V02): not older or future quarters, which the card never asks for.
+select test.throws($q$select public.focus_areas_summary('2020-01-01')$q$, 'R78: ... but no older quarter');
+select test.throws($q$select public.focus_areas_summary(((now() at time zone 'Europe/London')::date + interval '3 months')::date)$q$,
+                   'R78: ... nor a future one');
+select test.throws('select public.maturity_report()', 'R78: ... nor the Maturity report');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives($q$select public.focus_areas_summary('2020-01-01')$q$, 'R78: the monthly report''s readers may still look back');
+reset role;
+select test.login('');
+delete from public.role_assignments where user_id = test.id('dep78');
+-- The same leader with Finance and nothing else (the finance fixture leads a team by now).
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('dep78'), 'finance');
+select test.login('dep78'); set role authenticated;
+select test.throws('select public.focus_areas_summary()', 'R78: Finance alone does not read the summary');
+reset role;
+select test.login('');
+delete from public.role_assignments where user_id = test.id('dep78');
+delete from public.app_users where id = test.id('dep78');
+delete from auth.users where id = test.id('dep78');
+delete from public.people where id = test.id('dep78p');
+delete from test.ids where name in ('dep78', 'dep78p');
 select test.login('coord'); set role authenticated;
 select test.ok(jsonb_array_length(public.focus_areas_summary() -> 'areas') = 4, 'R33: the summary covers the four areas');
 select test.ok((public.focus_areas_summary() -> 'outcomes' ->> 'first_time_guests')::int >= 12
