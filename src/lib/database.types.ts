@@ -1283,6 +1283,12 @@ isOneToOne: false
                   }
                   Relationships: [
                     {
+      foreignKeyName: "newsletter_photos_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "newsletter_photos_church_id_issue_id_fkey"
       columns: ["church_id","issue_id"]
 isOneToOne: false

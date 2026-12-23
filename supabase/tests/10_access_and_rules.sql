@@ -4436,15 +4436,16 @@ select test.ok((select growth_area from public.one_to_ones where person_id = tes
                'R33: those who read the one-to-one read the step');
 reset role;
 
--- The quarter at a glance: counts only, for everyone on the Church Dashboard (migration 78).
+-- The quarter at a glance: counts only, for every leader (migrations 78 and 80).
 select test.login('ul_a'); set role authenticated;
 select test.lives('select public.focus_areas_summary()', 'R78: a Team Lead reads the church summary');
 reset role;
 select test.login('editor'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R33: an editor does not');
+select test.lives('select public.focus_areas_summary()', 'R80: so does a newsletter editor');
 reset role;
 select test.login('teci'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R78: nor does the TECi Coordinator');
+select test.lives('select public.focus_areas_summary()', 'R80: and the TECi Coordinator');
+select test.throws($q$select public.focus_areas_summary('2020-01-01')$q$, 'R80: ... but no older quarter');
 reset role;
 -- A Deputy and nothing else: a throwaway leader, made as the system (nobody signed in) and
 -- removed straight after. Linked to a member record, as every leader must be.
@@ -4474,7 +4475,18 @@ delete from public.role_assignments where user_id = test.id('dep78');
 -- The same leader with Finance and nothing else (the finance fixture leads a team by now).
 insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('dep78'), 'finance');
 select test.login('dep78'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R78: Finance alone does not read the summary');
+select test.lives('select public.focus_areas_summary()', 'R80: Finance alone reads the summary');
+reset role;
+-- The role switched off, then no role at all: not a leader, so refused.
+select test.login('');
+update public.role_assignments set is_active = false where user_id = test.id('dep78');
+select test.login('dep78'); set role authenticated;
+select test.throws('select public.focus_areas_summary()', 'R80: a switched-off role does not read it');
+reset role;
+select test.login('');
+delete from public.role_assignments where user_id = test.id('dep78');
+select test.login('dep78'); set role authenticated;
+select test.throws('select public.focus_areas_summary()', 'R80: nor does an account with no role');
 reset role;
 select test.login('');
 delete from public.role_assignments where user_id = test.id('dep78');
@@ -10118,7 +10130,7 @@ update public.network_role_assignments set is_active = true where user_id = test
 select test.login('ops'); set role authenticated;
 select test.ok(test.err($$update public.church_settings set church_website = 'https://tecmanchester.org' where church_id = app.current_church_id()$$) like '%Only the G-Squad Coordinator%',
                'M79: Operations Lead cannot change church setup details');
-reset role; select test.login('gc'); set role authenticated;
+reset role; select test.login('coord'); set role authenticated;
 select test.ok(test.err($$update public.church_settings set church_website = 'http://insecure.example' where church_id = app.current_church_id()$$) <> '',
                'M79: church website must be https');
 update public.church_settings

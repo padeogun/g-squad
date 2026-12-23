@@ -2994,3 +2994,21 @@ Score 84/100; U02 accepted by Paul. `npm run check` (497 tests) and `npm run db:
 | V04 | Info | "Check-ins open" here counts members who have left; the dashboard's tile doesn't. | Not new and not changed here. | Open | `focus_areas_summary` |
 
 `npm run check` (500 tests) and `npm run db:test` (2388 of 2388 checks) pass after the fixes. The generated types are unchanged.
+
+## Security review 100 — Four focus areas card for all leader roles (migration 80, 23 Dec 2026)
+
+**Date:** 23 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261223230000_focus_cards_all_leader_roles.sql`, its checks, `Home.tsx`, `FocusSummary.tsx`, `src/data/focus.ts`. Paul (23 Dec 2026): "All leaders need to have access to the 4 focus cards", so newsletter editors, Finance and the TECi Coordinator now read `focus_areas_summary` too, on their welcome page.
+
+**Checked and sound:** apart from the gate the function is as migration 78 left it; an active role on an active account is needed, and counts stay within the caller's church; `anon` is still refused; the older-quarter limit (review 99, V02) covers the new roles; a support view answers as the leader viewed; the screen's gate matches the database; the Maturity report link keeps its narrower readers. No table changes.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| W01 | Low | Newsletter editors and Finance can't read members' faith, one-to-one or check-in records, but now see exact church totals, so the small-count inference in review 99 (V02) reaches them. | Follows from Paul's decision; no names or teams. Hiding small baptism counts is put to Paul. | Paul to decide | `focus_areas_summary` |
+| W02 | Info | Any role added to the app later is let in too. | Intended ("all leaders") and commented in the migration; recheck when a role is added. | Accepted | `focus_areas_summary` |
+| W03 | Info | `docs/database.md` has no row for migration 79. | Outside this change. | Open | docs |
+
+Also fixed here: two of migration 79's checks signed in as a test user that doesn't exist (`gc`; the Coordinator is `coord`), which had left the database checks failing on `main`. The generated types gain a `newsletter_photos` link that migration 79 left out.
+
+`npm run check` (510 tests) and `npm run db:test` (2397 of 2397 checks) pass.

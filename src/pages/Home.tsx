@@ -1,7 +1,7 @@
 // -------------------------------------------------------------------------------------
 // Home page: the Church Dashboard for the leadership group (slice 3); for other leaders
 // (e.g. newsletter editors, finance, TECi coordinators), a Bento Command welcome hero
-// beside their Time off card, quick-access tiles for their permitted sections, and the
+// beside their Time off card, the Four focus areas, quick-access tiles for their permitted sections, and the
 // ASHLIE core values. Access is still enforced in Postgres (RLS).
 // -------------------------------------------------------------------------------------
 import { Link } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { DASHBOARD_ROLES } from '../data/dashboards';
 import { navFor } from '../app/navigation';
 import { ChurchDashboard } from './dashboard/ChurchDashboard';
 import { LoadingState } from '../components/LoadingState';
+import { FocusSummaryCard } from './dashboard/FocusSummary';
 import { AbsenceCard } from './dashboard/AbsenceCard';
 
 const { Card, ValuesStrip } = TEC;
@@ -77,6 +78,9 @@ function Welcome({ displayName, roles }: { displayName: string; roles: Parameter
           <AbsenceCard />
         </div>
       </section>
+
+      {/* Migration 80: every leader sees the four focus areas, dashboard or not. */}
+      <FocusSummaryCard />
 
       {allLinks.length > 0 && (
         <Card title="Your sections">
