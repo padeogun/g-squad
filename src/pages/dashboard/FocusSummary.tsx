@@ -1,9 +1,9 @@
 // -------------------------------------------------------------------------------------
-// The four focus areas, this quarter or last, on the Church Dashboard (migration 33). Counts
+// The four focus areas, this quarter or last, on the home page (migration 33). Counts
 // only, from public.focus_areas_summary: for each area, the events that aimed at it and how far
 // they achieved it, members growing in it (one-to-ones), teams that talked it through, and what
-// the app already knows about the G-Squad in that area. No names. Read by everyone who sees the
-// Church Dashboard (migration 78); the database checks.
+// the app already knows about the G-Squad in that area. No names. Read by every leader (migration
+// 80), on the Church Dashboard or the welcome page; the database checks.
 //
 // Design (1 Dec 2026, TEC Design System): one card per area, each with an icon tile, the
 // headline "events aiming at it" with a worded rating chip, two shared counts, the area's own
@@ -21,7 +21,7 @@ import {
   previousQuarter,
   quarterName,
   quarterOf,
-  SUMMARY_READERS,
+  readsFocusSummary,
   useFocusSummary,
   type FocusArea,
 } from '../../data/focus';
@@ -33,7 +33,7 @@ const { Card, Chip, Notice, Progress, Segmented } = TEC;
 
 export function FocusSummaryCard() {
   const me = useMe();
-  const reader = hasRole(me.data, ...SUMMARY_READERS);
+  const reader = readsFocusSummary(me.data);
   const [thisQ] = useState(() => quarterOf(todayIso()));
   const lastQ = previousQuarter(thisQ);
   const [q, setQ] = useState(thisQ);

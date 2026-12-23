@@ -11,7 +11,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import type { Database } from '../lib/database.types';
-import { DASHBOARD_ROLES } from './dashboards';
+import type { Me } from '../auth/useMe';
 
 export type FocusArea = Database['public']['Enums']['focus_area'];
 export type GrowthProgress = Database['public']['Enums']['growth_progress'];
@@ -277,8 +277,8 @@ export function useSaveReflection(unitId: string) {
 }
 
 // ---------- the quarter at a glance (counts only) ----------
-// Everyone who sees the Church Dashboard (migration 78); the database asks the same question.
-export const SUMMARY_READERS = DASHBOARD_ROLES;
+// Every leader reads it, whatever their role (migration 80); the database asks the same.
+export const readsFocusSummary = (me: Me | null | undefined): boolean => !!me && me.roles.length > 0;
 
 export interface FocusSummary {
   quarter_start: string;
