@@ -5,7 +5,7 @@
 // that screen is opened.
 // -------------------------------------------------------------------------------------
 import { lazy, Suspense, type ComponentType } from 'react';
-import { createBrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
 import { RequireAuth } from '../auth/RequireAuth';
 import { AppShell } from './AppShell';
 import { PLACEHOLDER_ITEMS } from './navigation';
@@ -41,6 +41,7 @@ export const router = createBrowserRouter([
           { index: true, element: lazyRoute(() => import('../pages/Home').then((m) => ({ default: m.Home }))) },
           { path: '/profile', element: lazyRoute(() => import('../pages/Profile').then((m) => ({ default: m.Profile }))) },
           { path: '/admin/leaders', element: lazyRoute(() => import('../pages/admin/Leaders').then((m) => ({ default: m.Leaders }))) },
+          { path: '/admin/church', element: lazyRoute(() => import('../pages/admin/ChurchDetails').then((m) => ({ default: m.ChurchDetails }))) },
           { path: '/admin', element: lazyRoute(() => import('../pages/admin/ReferenceForms').then((m) => ({ default: m.ReferenceForms }))) },
           { path: '/members', element: lazyRoute(() => import('../pages/people/Members').then((m) => ({ default: m.Members }))) },
           { path: '/members/new', element: lazyRoute(() => import('../pages/people/MemberForm').then((m) => ({ default: m.MemberForm }))) },
@@ -55,6 +56,7 @@ export const router = createBrowserRouter([
           { path: '/run-of-show/:gridId', element: lazyRoute(() => import('../pages/sunday/ServiceGrid').then((m) => ({ default: m.ServiceGrid }))) },
           { path: '/rota', element: lazyRoute(() => import('../pages/sunday/Rota').then((m) => ({ default: m.Rota }))) },
           { path: '/check-in', element: lazyRoute(() => import('../pages/sunday/CheckIn').then((m) => ({ default: m.CheckIn }))) },
+          { path: '/checkin', element: <Navigate to="/check-in" replace /> },
           { path: '/capacity', element: lazyRoute(() => import('../pages/dashboard/Capacity').then((m) => ({ default: m.Capacity }))) },
           { path: '/maturity', element: lazyRoute(() => import('../pages/dashboard/MaturityReport').then((m) => ({ default: m.MaturityReport }))) },
           { path: '/programme-reports', element: lazyRoute(() => import('../pages/dashboard/ProgrammeReports').then((m) => ({ default: m.ProgrammeReports }))) },

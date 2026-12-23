@@ -43,6 +43,7 @@ const ALLOWED = parseOrigins(Deno.env.get('ALLOWED_ORIGINS'), defaultOrigins(SUP
 // Links in emails go to the app; only an allowed origin may be used for them.
 const APP_URL = parseOrigins(Deno.env.get('APP_URL'), PRODUCTION_ORIGINS)[0];
 const FUNCTIONS_URL = `${SUPABASE_URL}/functions/v1`;
+const MEDIA_BASE_URL = `${SUPABASE_URL}/storage/v1/object/public/newsletter-media`;
 // Batches per run: keeps one run well inside the function's time limit; the next run carries on.
 const MAX_BATCHES_PER_RUN = 10;
 const BATCH_SIZE = 50;
@@ -136,8 +137,8 @@ async function tick(admin: SupabaseClient): Promise<Response> {
         from: FROM!,
         to: [r.email],
         subject,
-        html: renderHtml(c, { appUrl: APP_URL, firstName: r.first_name, links: r.links, test: !issue.live, churchName }),
-        text: renderText(c, { appUrl: APP_URL, firstName: r.first_name, links: r.links, test: !issue.live, churchName }),
+        html: renderHtml(c, { appUrl: APP_URL, mediaBaseUrl: MEDIA_BASE_URL, firstName: r.first_name, links: r.links, test: !issue.live, churchName }),
+        text: renderText(c, { appUrl: APP_URL, mediaBaseUrl: MEDIA_BASE_URL, firstName: r.first_name, links: r.links, test: !issue.live, churchName }),
         headers: r.links ? unsubscribeHeaders(FUNCTIONS_URL, r.links.unsubscribe) : undefined,
       }));
       const who = (r: (typeof list)[number]) => (r.person_id ? { person_id: r.person_id } : { test_address: r.email });
@@ -198,8 +199,8 @@ async function testSend(req: Request, issueId: string, cors: Record<string, stri
     from: FROM!,
     to: [addr],
     subject: subjectFor(c, true),
-    html: renderHtml(c, { appUrl: APP_URL, links: null, test: true, churchName }),
-    text: renderText(c, { appUrl: APP_URL, links: null, test: true, churchName }),
+    html: renderHtml(c, { appUrl: APP_URL, mediaBaseUrl: MEDIA_BASE_URL, links: null, test: true, churchName }),
+    text: renderText(c, { appUrl: APP_URL, mediaBaseUrl: MEDIA_BASE_URL, links: null, test: true, churchName }),
   }));
   // A fresh key each time: a test is meant to be sent again after an edit.
   const sent = await sendBatch(emails, `gsquad-test-${issueId}-${crypto.randomUUID()}`);

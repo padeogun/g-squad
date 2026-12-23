@@ -2692,3 +2692,53 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
   .nl-studio { grid-template-columns: minmax(0, 1fr); }
   .nl-studio-side { position: static; }
 }
+
+/* Church details footer preview card & Greatness Brief picture gallery editor */
+.nl-footer-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: var(--space-5) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--navy);
+  color: var(--on-navy-muted);
+}
+.nl-footer-preview-name {
+  font: 700 12px/16px var(--font-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--on-navy);
+}
+.nl-footer-preview-line { margin: 0; font-size: 13px; line-height: 18px; color: var(--on-navy-muted); }
+.nl-footer-preview-links { margin: 2px 0; font: 600 12px/18px var(--font-sans); color: var(--lime); }
+.nl-footer-preview-note { margin: 4px 0 0; font-size: 11px; line-height: 16px; color: var(--on-navy-muted); opacity: 0.85; }
+
+.nl-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-3);
+}
+.nl-gallery-tile {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface);
+}
+.nl-gallery-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: var(--neutral-soft);
+}
+.nl-gallery-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--space-3);
+  font-size: 13px;
+}

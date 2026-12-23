@@ -14,6 +14,7 @@ import {
   addCard,
   addableSections,
   moveCard,
+  newsletterPhotoPath,
   removeCard,
 } from './newsletter';
 
@@ -125,6 +126,15 @@ describe('card layout', () => {
     expect(addCard(L, 'item:x')).toEqual([...L, 'item:x']);
   });
   it('offers the built-in sections not in the issue, in the standard order', () => {
-    expect(addableSections(L)).toEqual(['teams', 'celebrations', 'baptisms', 'poll']);
+    expect(addableSections(L)).toEqual(['teams', 'celebrations', 'baptisms', 'gallery', 'poll']);
+  });
+});
+
+describe('newsletterPhotoPath', () => {
+  it('builds a safe church/issue/uuid path for allowed image MIME types only', () => {
+    expect(newsletterPhotoPath('c1', 'i1', 'image/jpeg', 'r1')).toBe('c1/i1/r1.jpg');
+    expect(newsletterPhotoPath('c1', 'i1', 'image/png', 'r1')).toBe('c1/i1/r1.png');
+    expect(newsletterPhotoPath('c1', 'i1', 'image/webp', 'r1')).toBe('c1/i1/r1.webp');
+    expect(() => newsletterPhotoPath('c1', 'i1', 'image/svg+xml', 'r1')).toThrow();
   });
 });

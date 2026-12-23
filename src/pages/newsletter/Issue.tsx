@@ -28,6 +28,7 @@ import {
   isBuiltIn,
   itemKey,
   monthLabel,
+  photoUrl,
   renderHtml,
   safeLink,
   subjectFor,
@@ -35,6 +36,7 @@ import {
   whenLabel,
   type IssueContent,
   type Item,
+  type Photo,
 } from '../../../supabase/functions/_shared/newsletter.ts';
 import {
   addableSections,
@@ -44,7 +46,13 @@ import {
   heldForSendNow,
   isSending,
   issueActions,
+  MAX_ISSUE_PHOTOS,
   moveCard,
+  NEWSLETTER_MEDIA_BUCKET,
+  NEWSLETTER_PHOTO_EXT,
+  NEWSLETTER_PHOTO_MAX_BYTES,
+  newsletterMediaBaseUrl,
+  newsletterPhotoPath,
   removeCard,
   STATUS_LABEL,
   STATUS_TONE,
@@ -132,11 +140,27 @@ export function Issue() {
     onSuccess: (r) => setNote(`Test sent to ${r.sent ?? 0} address${r.sent === 1 ? '' : 'es'} on the test list.`),
   });
 
-  // Merge saved issue content with live unsaved edits for instant preview feedback.
+  // Merge saved issue content with live unsaved edits (and current church profile fallback) for instant preview.
   const previewContent = useMemo<IssueContent | null>(() => {
     if (!content.data) return null;
+    const s = settings.data;
+    const church_profile = content.data.church_profile ?? (s
+      ? {
+          name: s.church_display_name,
+          service_times: s.service_times,
+          address: s.church_address,
+          website: s.church_website,
+          phone: s.church_phone,
+          email: s.church_email,
+          instagram: s.social_instagram,
+          youtube: s.social_youtube,
+          facebook: s.social_facebook,
+          x: s.social_x,
+        }
+      : null);
     return {
       ...content.data,
+      church_profile,
       ...(draft.headline !== undefined ? { headline: draft.headline } : {}),
       ...(draft.standfirst !== undefined ? { standfirst: draft.standfirst } : {}),
       ...(draft.preheader !== undefined ? { preheader: draft.preheader } : {}),
@@ -145,7 +169,7 @@ export function Issue() {
       ...(draft.ask !== undefined ? { ask: draft.ask } : {}),
       ...(draft.poll !== undefined ? { poll: draft.poll } : {}),
     };
-  }, [content.data, draft]);
+  }, [content.data, draft, settings.data]);
 
   if (issue.isPending || me.isPending) return <LoadingState variant="page" />;
   if (issue.error) return <Notice tone="danger">{friendlyError(issue.error)}</Notice>;
@@ -157,10 +181,12 @@ export function Issue() {
   const testCount = settings.data?.newsletter_test_recipients.length ?? 0;
   const audienceShort = mode ? `Live · ${recipients.data ?? '…'} members` : `Test list · ${testCount}`;
 
-  // Pre-flight readiness checks
+  // Pre-flight readiness checks (items + gallery photos both enforce R18 consent).
   const inputList = inputs.data ?? [];
   const receivedUpdates = inputList.filter((x) => x.display_status === 'received').length;
-  const missingConsent = (content.data?.items ?? []).filter((it) => it.names_a_person && !it.agreement_ticked).length;
+  const missingItemConsent = (content.data?.items ?? []).filter((it) => it.names_a_person && !it.agreement_ticked).length;
+  const missingPhotoConsent = (content.data?.photos ?? []).filter((ph) => ph.identifies_people && !ph.agreement_ticked).length;
+  const missingConsent = missingItemConsent + missingPhotoConsent;
   const headerReady = Boolean(i.headline?.trim() && i.send_on);
 
   const sideTabs: TabItem<SideTab>[] = [
@@ -400,7 +426,14 @@ function LivePreviewPane({
   isTest: boolean;
 }) {
   const html = useMemo(
-    () => renderHtml(content, { appUrl: window.location.origin, links: null, firstName: 'Ada', test: isTest }),
+    () =>
+      renderHtml(content, {
+        appUrl: window.location.origin,
+        mediaBaseUrl: newsletterMediaBaseUrl(),
+        links: null,
+        firstName: 'Ada',
+        test: isTest,
+      }),
     [content, isTest],
   );
   const subject = subjectFor(content, isTest);
@@ -605,6 +638,13 @@ function cardSummary(key: string, issue: IssueRow, content: IssueContent, item?:
       const count = wins.length + shown.recognitions.length;
       if (missing) return { text: 'R18 consent needed', empty: false, warn: true };
       return count > 0 ? { text: `${count} ${count === 1 ? 'story' : 'stories'}`, empty: false } : { text: 'Hidden · empty', empty: true };
+    }
+    case 'gallery': {
+      const photos = content.photos ?? [];
+      if (photos.some((p) => p.identifies_people && !p.agreement_ticked)) return { text: 'R18 consent needed', empty: false, warn: true };
+      return photos.length > 0
+        ? { text: `${photos.length} of ${MAX_ISSUE_PHOTOS} ${photos.length === 1 ? 'photo' : 'photos'}`, empty: false }
+        : { text: 'Hidden · no photos', empty: true };
     }
     case 'poll':
       return issue.poll_question ? { text: issue.poll_question, empty: false } : { text: 'Hidden · empty', empty: true };
@@ -852,6 +892,8 @@ function CardBody({
       return <FromTheApp part={cardKey} issue={issue} content={content} canEdit={canEdit} onSaved={onSaved} />;
     case 'wins':
       return <WinsCard issue={issue} content={content} canEdit={canEdit} onSaved={onSaved} />;
+    case 'gallery':
+      return <GalleryCard issue={issue} photos={content.photos ?? []} canEdit={canEdit} onSaved={onSaved} />;
     case 'poll':
       return <PollCard issue={issue} canEdit={canEdit} onSaved={onSaved} onDraft={onDraft} />;
     default:
@@ -1242,6 +1284,241 @@ function NamedFields({ id, named, agreed, onChange }: { id: string; named: boole
       <Checkbox id={`${id}-named`} label="It names or identifies a person" checked={named} onChange={(e) => onChange(e.target.checked, agreed)} />
       {named && <Checkbox id={`${id}-agreed`} label="They agreed to share it" checked={agreed} onChange={(e) => onChange(named, e.target.checked)} />}
     </>
+  );
+}
+
+// ---------- Picture Gallery (migration 74): up to 6 photos with captions & R18 consent ----------
+function GalleryCard({
+  issue,
+  photos,
+  canEdit,
+  onSaved,
+}: {
+  issue: IssueRow;
+  photos: Photo[];
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const confirm = useConfirm();
+  const mediaBase = newsletterMediaBaseUrl();
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState('');
+  const [caption, setCaption] = useState('');
+  const [identifies, setIdentifies] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const [fileErr, setFileErr] = useState('');
+
+  const upload = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error('Choose a photo first.');
+      if (!NEWSLETTER_PHOTO_EXT[file.type]) throw new Error('Use a JPEG, PNG or WebP image.');
+      if (file.size > NEWSLETTER_PHOTO_MAX_BYTES) throw new Error('Photos must be 5 MB or smaller.');
+      if (!alt.trim()) throw new Error('Add a short description (alt text) for screen readers.');
+      const path = newsletterPhotoPath(issue.church_id, issue.id, file.type, crypto.randomUUID());
+      const up = await supabase.storage
+        .from(NEWSLETTER_MEDIA_BUCKET)
+        .upload(path, file, { contentType: file.type, upsert: false });
+      if (up.error) throw up.error;
+      const nextPos = Math.min(12, photos.reduce((m, p) => Math.max(m, p.position), 0) + 1);
+      const { error } = await supabase.from('newsletter_photos').insert({
+        church_id: issue.church_id,
+        issue_id: issue.id,
+        storage_path: path,
+        alt_text: alt.trim(),
+        caption: caption.trim() || null,
+        position: nextPos,
+        identifies_people: identifies,
+        agreement_ticked: identifies && agreed,
+      });
+      if (error) {
+        await supabase.storage.from(NEWSLETTER_MEDIA_BUCKET).remove([path]);
+        throw error;
+      }
+    },
+    onSuccess: () => {
+      setFile(null);
+      setAlt('');
+      setCaption('');
+      setIdentifies(false);
+      setAgreed(false);
+      setFileErr('');
+      onSaved();
+    },
+  });
+
+  const patchPhoto = useMutation({
+    mutationFn: async ({ photoId, patch }: { photoId: string; patch: { caption?: string | null; alt_text?: string; position?: number; agreement_ticked?: boolean } }) => {
+      const { error } = await supabase.from('newsletter_photos').update(patch).eq('id', photoId).select('id').single();
+      if (error) throw error;
+    },
+    onSuccess: onSaved,
+  });
+
+  const removePhoto = useMutation({
+    mutationFn: async (photo: Photo) => {
+      const { error } = await supabase.from('newsletter_photos').delete().eq('id', photo.id).select('id').single();
+      if (error) throw error;
+      await supabase.storage.from(NEWSLETTER_MEDIA_BUCKET).remove([photo.storage_path]);
+    },
+    onSuccess: onSaved,
+  });
+
+  const swap = async (idx: number, dir: -1 | 1) => {
+    const a = photos[idx];
+    const b = photos[idx + dir];
+    if (!a || !b) return;
+    await patchPhoto.mutateAsync({ photoId: a.id, patch: { position: b.position === a.position ? idx + dir + 1 : b.position } });
+    await patchPhoto.mutateAsync({ photoId: b.id, patch: { position: a.position === b.position ? idx + 1 : a.position } });
+  };
+
+  const busy = upload.isPending || patchPhoto.isPending || removePhoto.isPending;
+
+  return (
+    <div className="app-form">
+      <p className="type-caption" style={{ margin: 0 }}>
+        Up to {MAX_ISSUE_PHOTOS} photos (JPEG, PNG or WebP, max 5 MB each), displayed as a 2-column gallery in the email.
+        Leave empty to hide this section automatically.
+      </p>
+
+      {photos.length === 0 ? (
+        <p className="app-issue-empty">No photos added yet.</p>
+      ) : (
+        <div className="nl-gallery-grid">
+          {photos.map((p, idx) => {
+            const src = photoUrl(mediaBase, p.storage_path);
+            return (
+              <div key={p.id} className="nl-gallery-tile">
+                {src && <img src={src} alt={p.alt_text} className="nl-gallery-thumb" loading="lazy" />}
+                <div className="nl-gallery-meta">
+                  <strong>{p.caption || p.alt_text}</strong>
+                  {p.caption && <span className="type-caption">Alt: {p.alt_text}</span>}
+                  {p.identifies_people && (
+                    <div className="tec-row" style={{ padding: 0 }}>
+                      <Checkbox
+                        id={`ph-ag-${p.id}`}
+                        label="People pictured agreed to share"
+                        checked={!!p.agreement_ticked}
+                        disabled={!canEdit || busy}
+                        onChange={(e) => patchPhoto.mutate({ photoId: p.id, patch: { agreement_ticked: e.target.checked } })}
+                      />
+                      {!p.agreement_ticked && <Chip tone="danger">R18 consent needed</Chip>}
+                    </div>
+                  )}
+                  {canEdit && (
+                    <div className="tec-row" style={{ padding: 0 }}>
+                      <button type="button" className="app-link-button" disabled={busy || idx === 0} onClick={() => void swap(idx, -1)}>
+                        Earlier
+                      </button>
+                      <button type="button" className="app-link-button" disabled={busy || idx === photos.length - 1} onClick={() => void swap(idx, 1)}>
+                        Later
+                      </button>
+                      <button
+                        type="button"
+                        className="app-link-button"
+                        disabled={busy}
+                        onClick={async () => {
+                          if (
+                            await confirm({
+                              title: 'Remove this photo?',
+                              message: 'This deletes the photo from this issue and its storage.',
+                              confirmLabel: 'Remove photo',
+                              tone: 'danger',
+                            })
+                          ) {
+                            removePhoto.mutate(p);
+                          }
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {(patchPhoto.isError || removePhoto.isError) && (
+        <Notice tone="danger">{friendlyError(patchPhoto.error ?? removePhoto.error)}</Notice>
+      )}
+
+      {canEdit && photos.length < MAX_ISSUE_PHOTOS && (
+        <details className="app-details">
+          <summary>Add a photo ({photos.length}/{MAX_ISSUE_PHOTOS})</summary>
+          <div className="app-form">
+            <label className="tec-field" htmlFor="ph-file">
+              <span>Photo file <span className="tec-hint">JPEG, PNG or WebP · up to 5 MB</span></span>
+              <input
+                id="ph-file"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="tec-input app-file-input"
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setFileErr('');
+                  if (f && !NEWSLETTER_PHOTO_EXT[f.type]) {
+                    setFileErr('Choose a JPEG, PNG or WebP image.');
+                    setFile(null);
+                    return;
+                  }
+                  if (f && f.size > NEWSLETTER_PHOTO_MAX_BYTES) {
+                    setFileErr('That image is over 5 MB. Resize it before uploading.');
+                    setFile(null);
+                    return;
+                  }
+                  setFile(f);
+                }}
+              />
+            </label>
+            <div className="tec-fields app-grid-2">
+              <TextField
+                id="ph-alt"
+                label="Description (alt text)"
+                hint="Required for screen readers and email clients"
+                maxLength={200}
+                value={alt}
+                onChange={(e) => setAlt(e.target.value)}
+              />
+              <TextField
+                id="ph-cap"
+                label="Caption (optional)"
+                hint="Shown under the photo in the email"
+                maxLength={160}
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+              />
+            </div>
+            <Checkbox
+              id="ph-ident"
+              label="Recognisable people appear in this photo"
+              checked={identifies}
+              onChange={(e) => setIdentifies(e.target.checked)}
+            />
+            {identifies && (
+              <Checkbox
+                id="ph-agree"
+                label="They agreed to be shared in The Greatness Brief (R18)"
+                checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)}
+              />
+            )}
+            {(fileErr || upload.isError) && <Notice tone="danger">{fileErr || friendlyError(upload.error)}</Notice>}
+            <div>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={!file || !alt.trim() || upload.isPending}
+                onClick={() => upload.mutate()}
+              >
+                {upload.isPending ? 'Uploading…' : 'Upload photo'}
+              </Button>
+            </div>
+          </div>
+        </details>
+      )}
+    </div>
   );
 }
 

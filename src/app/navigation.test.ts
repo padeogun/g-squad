@@ -26,6 +26,8 @@ describe('isNavCurrent', () => {
   it('lets a more specific sibling nav item win over a shorter prefix', () => {
     expect(isNavCurrent('/admin/leaders', '/admin/leaders', ALL_PATHS)).toBe(true);
     expect(isNavCurrent('/admin', '/admin/leaders', ALL_PATHS)).toBe(false);
+    expect(isNavCurrent('/admin/church', '/admin/church', ALL_PATHS)).toBe(true);
+    expect(isNavCurrent('/admin', '/admin/church', ALL_PATHS)).toBe(false);
     expect(isNavCurrent('/teci/invite', '/teci/invite', ALL_PATHS)).toBe(true);
     expect(isNavCurrent('/teci', '/teci/invite', ALL_PATHS)).toBe(false);
     expect(isNavCurrent('/attendance/import', '/attendance/import', ALL_PATHS)).toBe(true);

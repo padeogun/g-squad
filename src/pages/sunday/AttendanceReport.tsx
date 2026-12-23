@@ -226,7 +226,7 @@ export function AttendanceReport() {
               Import past figures
             </Link>
           )}
-          <Link to="/checkin" className="tec-btn tec-btn-quiet tec-btn-sm">
+          <Link to="/check-in" className="tec-btn tec-btn-quiet tec-btn-sm">
             Check-in
           </Link>
         </div>
