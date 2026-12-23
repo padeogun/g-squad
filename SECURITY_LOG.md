@@ -2977,3 +2977,20 @@ Score 84/100; U02 accepted by Paul. `npm run check` (497 tests) and `npm run db:
 **Findings:** No findings.
 
 `npm run check` (500 tests) passes. `npm run db:test` was not run: nothing in the database changed.
+
+## Security review 99 — Four focus areas card for every leader (migration 78, 23 Dec 2026)
+
+**Date:** 23 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `supabase/migrations/20261223090000_focus_cards_for_every_leader.sql`, its checks, `FocusSummary.tsx`, `src/data/focus.ts`. Paul (23 Dec 2026): "Everyone should see the 4 focus cards", so Team Leads and Deputy Team Leads now read `focus_areas_summary`.
+
+**Checked and sound:** apart from the gate the function is as migration 34 left it; `app.is_dashboard_reader()` refuses switched-off roles and accounts, and data stays within the caller's church; `search_path`, grants and the `anon` revoke are right; the support-view allow list is unchanged; the screen's gates match the database, and the Maturity report link shows only to its narrower readers.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| V01 | Medium | The Deputy check in the tests ran as the wrong user, so it proved nothing. | A throwaway Deputy, made as the system and signed in through `test.login`; Finance alone is checked the same way. | Fixed | `10_access_and_rules.sql` |
+| V02 | Medium | Whole-church baptism counts are exact, so a leader who knows their own team could infer that someone in another team was baptised, and any past quarter could be asked for. | Team Leads and Deputies may read only this quarter and last, the two the card shows. Exact counts are kept, since Paul asked for the same cards for everyone; no names or teams are given. Told to Paul with the option of hiding small counts. | Fixed in part; exact counts are Paul's to change | `focus_areas_summary` |
+| V03 | Low | Deputies are refused one-to-one figures for their team, but now see the church's totals (how many held, steps done, areas chosen). | Follows from Paul's decision; church totals only. | Accepted | `focus_areas_summary` |
+| V04 | Info | "Check-ins open" here counts members who have left; the dashboard's tile doesn't. | Not new and not changed here. | Open | `focus_areas_summary` |
+
+`npm run check` (500 tests) and `npm run db:test` (2388 of 2388 checks) pass after the fixes. The generated types are unchanged.
