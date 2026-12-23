@@ -7,7 +7,7 @@ import type { KeyboardEvent } from 'react';
 export interface TabItem<T extends string> {
   id: T;
   label: string;
-  count?: number;
+  count?: number | string;
 }
 
 export function Tabs<T extends string>({

@@ -59,23 +59,25 @@ export function NewsletterTeam({ canKeep }: { canKeep: boolean }) {
       {remove.isError && <Notice tone="danger">{friendlyError(remove.error)}</Notice>}
 
       {canKeep && (
-        <div className="tec-fields">
-          <TextField
-            id="nt-helps"
-            label="Helps with (optional)"
-            hint="What they help with only, e.g. photos or proof-reading"
-            maxLength={60}
-            value={contribution}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setContribution(e.target.value)}
-          />
-          <TextField
-            id="nt-search"
-            label="Add a member"
-            hint="Type at least 2 letters of a first name or surname"
-            maxLength={60}
-            value={term}
-            onChange={(e: ChangeEvent<HTMLInputElement>) => setTerm(e.target.value)}
-          />
+        <div className="app-form">
+          <div className="tec-fields">
+            <TextField
+              id="nt-helps"
+              label="Helps with (optional)"
+              hint="What they help with only, e.g. photos or proof-reading"
+              maxLength={60}
+              value={contribution}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setContribution(e.target.value)}
+            />
+            <TextField
+              id="nt-search"
+              label="Add a member"
+              hint="Type at least 2 letters of a first name or surname"
+              maxLength={60}
+              value={term}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setTerm(e.target.value)}
+            />
+          </div>
           {term.trim().length >= 2 && (
             <div>
               {search.isPending && <LoadingState />}

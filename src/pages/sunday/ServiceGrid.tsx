@@ -531,7 +531,7 @@ function FromTemplate({ grid, onDone }: { grid: Grid; onDone: () => void }) {
   });
   if (!templates.data?.length) return null;
   return (
-    <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+    <div className="tec-row" style={{ padding: 0 }}>
       <SelectField
         id="from-template"
         label="Start from a template"
@@ -574,7 +574,7 @@ function SaveAsTemplate({ grid }: { grid: Grid }) {
       </div>
     );
   return (
-    <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+    <div className="tec-row" style={{ padding: 0 }}>
       <TextField id="tpl-name" label="Template name" hint="e.g. Regular Sunday" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
       <Button size="sm" variant="secondary" disabled={!name.trim() || save.isPending} onClick={() => save.mutate()}>
         Save template
@@ -620,7 +620,7 @@ function CopyFromSunday({ grid, onDone }: { grid: Grid; onDone: () => void }) {
   });
   if (others.length === 0) return null;
   return (
-    <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end' }}>
+    <div className="tec-row" style={{ padding: 0 }}>
       <SelectField
         id="copy-from"
         label="Start from another Sunday's order"
@@ -729,7 +729,7 @@ function UnitsNeeded({ grid, canEdit }: { grid: Grid; canEdit: boolean }) {
       )}
       {bNeed.foot}
       {canAdd && (
-        <div className="tec-fields" style={{ padding: 0, alignItems: 'end' }}>
+        <div className="tec-fields" style={{ padding: 0 }}>
           <SelectField
             id="need-unit"
             label="Unit"

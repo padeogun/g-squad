@@ -410,7 +410,7 @@ function SupportsEditor({ g, churchGoals, linked, editable }: { g: Goal; churchG
         Serves: {linked.map((id) => churchGoals.find((c) => c.id === id)?.statement ?? 'a church goal').join('; ') || 'no church goal yet (needed to submit)'}
       </p>
       {editable && (
-        <div className="tec-row" style={{ padding: 0, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <div className="tec-row" style={{ padding: 0 }}>
           <SelectField
             id={`g-sup-${g.id}`}
             label="Serves the church goal"
