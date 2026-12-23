@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Migration 74: Church public profile details (G-Squad Coordinator setup) and
+-- Migration 79: Church public profile details (G-Squad Coordinator setup) and
 -- The Greatness Brief Picture Gallery (Paul, 23 Dec 2026).
 --
 -- 1. Church profile details on church_settings (edited only by gsquad_coordinator):
@@ -172,6 +172,9 @@ declare
   v_status public.issue_status;
   v_started timestamptz;
 begin
+  if tg_op = 'DELETE' and app.is_system() and current_setting('gsquad.data_reset', true) = 'on' then
+    return old;
+  end if;
   select i.status, i.send_started_at into v_status, v_started
   from public.newsletter_issues i where i.id = v_issue;
 

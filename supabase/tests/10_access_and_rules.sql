@@ -4436,13 +4436,52 @@ select test.ok((select growth_area from public.one_to_ones where person_id = tes
                'R33: those who read the one-to-one read the step');
 reset role;
 
--- The quarter at a glance: counts only, for the roles that read the monthly report.
+-- The quarter at a glance: counts only, for everyone on the Church Dashboard (migration 78).
 select test.login('ul_a'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R33: a Team Lead does not read the church summary');
+select test.lives('select public.focus_areas_summary()', 'R78: a Team Lead reads the church summary');
 reset role;
 select test.login('editor'); set role authenticated;
-select test.throws('select public.focus_areas_summary()', 'R33: nor does an editor');
+select test.throws('select public.focus_areas_summary()', 'R33: an editor does not');
 reset role;
+select test.login('teci'); set role authenticated;
+select test.throws('select public.focus_areas_summary()', 'R78: nor does the TECi Coordinator');
+reset role;
+-- A Deputy and nothing else: a throwaway leader, made as the system (nobody signed in) and
+-- removed straight after. Linked to a member record, as every leader must be.
+select test.login('');
+insert into test.ids values ('dep78', '00000000-0000-0000-0000-0000000078d1'), ('dep78p', '00000000-0000-0000-0000-0000000078d2');
+insert into auth.users (id, email) values (test.id('dep78'), 'deputy78@example.org');
+insert into public.people (id, church_id, first_name, surname) values (test.id('dep78p'), test.id('churchA'), 'Deputy', 'Seventyeight');
+insert into public.app_users (id, church_id, display_name, person_id)
+values (test.id('dep78'), test.id('churchA'), 'Deputy 78', test.id('dep78p'));
+insert into public.role_assignments (church_id, user_id, role, unit_id)
+values (test.id('churchA'), test.id('dep78'), 'deputy_unit_lead', test.id('A1'));
+select test.login('dep78'); set role authenticated;
+select test.ok(jsonb_array_length(public.focus_areas_summary() -> 'areas') = 4, 'R78: a Deputy Team Lead reads the four areas');
+select test.lives($q$select public.focus_areas_summary(((now() at time zone 'Europe/London')::date - interval '3 months')::date)$q$,
+                  'R78: ... and last quarter');
+-- SECURITY REVIEW 99 (V02): not older or future quarters, which the card never asks for.
+select test.throws($q$select public.focus_areas_summary('2020-01-01')$q$, 'R78: ... but no older quarter');
+select test.throws($q$select public.focus_areas_summary(((now() at time zone 'Europe/London')::date + interval '3 months')::date)$q$,
+                   'R78: ... nor a future one');
+select test.throws('select public.maturity_report()', 'R78: ... nor the Maturity report');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives($q$select public.focus_areas_summary('2020-01-01')$q$, 'R78: the monthly report''s readers may still look back');
+reset role;
+select test.login('');
+delete from public.role_assignments where user_id = test.id('dep78');
+-- The same leader with Finance and nothing else (the finance fixture leads a team by now).
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('dep78'), 'finance');
+select test.login('dep78'); set role authenticated;
+select test.throws('select public.focus_areas_summary()', 'R78: Finance alone does not read the summary');
+reset role;
+select test.login('');
+delete from public.role_assignments where user_id = test.id('dep78');
+delete from public.app_users where id = test.id('dep78');
+delete from auth.users where id = test.id('dep78');
+delete from public.people where id = test.id('dep78p');
+delete from test.ids where name in ('dep78', 'dep78p');
 select test.login('coord'); set role authenticated;
 select test.ok(jsonb_array_length(public.focus_areas_summary() -> 'areas') = 4, 'R33: the summary covers the four areas');
 select test.ok((public.focus_areas_summary() -> 'outcomes' ->> 'first_time_guests')::int >= 12
@@ -8519,7 +8558,7 @@ declare t record; n bigint; total bigint := 0;
 begin
   for t in select c.relname from pg_class c join pg_namespace s on s.oid = c.relnamespace
            where s.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
-             and c.relname not in ('networks','churches','network_users','network_role_assignments','network_audit_log')
+             and c.relname not in ('networks','churches','network_users','network_role_assignments','network_audit_log','network_settings')
   loop
     begin
       execute format('select count(*) from public.%I', t.relname) into n;
@@ -9059,9 +9098,18 @@ select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.
                  like '%appointed by the host%', 'P01: a Network Admin cannot appoint a Network Pastor');
 select test.ok(test.err(format('select public.grant_network_role(%L, %L)', test.id('someone'), 'network_admin'))
                  like '%appointed by the host%', 'P01: ... nor another Network Admin');
+-- Migration 77 (Paul chose "Network Admin sets it"): the Network Admin may now end the Network
+-- Pastor role (tested in the M77 block); another Network Admin's role still stays with the host.
+reset role;
+insert into public.network_role_assignments (network_id, user_id, role)
+values (test.id('netA'), test.id('net_none'), 'network_admin');
+set role authenticated;
 select test.ok(test.err(format('select public.end_network_role((select id from public.network_role_assignments where user_id = %L and role = %L and is_active))',
-                               test.id('net_pastor'), 'network_pastor')) like '%changed by the host%',
-               'P01: a Network Admin cannot remove the Network Pastor''s role');
+                               test.id('net_none'), 'network_admin')) like '%changed by the host%',
+               'P01: a Network Admin cannot remove another Network Admin''s role');
+reset role;
+delete from public.network_role_assignments where user_id = test.id('net_none') and role = 'network_admin';
+set role authenticated;
 select test.ok(test.err(format('select public.deactivate_network_user(%L)', test.id('net_pastor'))) like '%switched off by the host%',
                'P01: ... nor switch off the Network Pastor''s sign-in');
 reset role;
@@ -9606,7 +9654,7 @@ select test.ok(test.err('select * from public.support_view_targets()') = 'Finish
 select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
 select test.ok((select count(*) from public.support_view_targets()) = :a_leaders,
                'M73: the Super-Admin chooses from their own church''s active leaders');
-select test.ok(test.err(format('select * from public.support_view_start(%L)', test.id('b_ops'))) = 'Choose an active leader of your church',
+select test.ok(test.err(format('select * from public.support_view_start(%L)', test.id('b_ops'))) = 'Choose an active leader of a church you look after',
                'M73: ... never another church''s');
 select session_id as sv_session from public.support_view_start(test.id('ul_a')) \gset
 reset role;
@@ -9699,13 +9747,380 @@ select set_config('request.jwt.claims', '', false); select test.login('');
 select test.ok((select count(*) = 33 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
                'M73: the restricted tables are hidden in a view');
 
--- ---------- M74: Church setup details (Coordinator only) & Greatness Brief picture gallery ----------
+-- ---------- Migration 74: network figures packs, leaders list, network status ------------
+-- The Resident Pastor previews and sends last month's pack; the database works it out.
+select test.login('rp'); set role authenticated;
+select test.ok((select (public.figures_pack_preview((app.london_today() - interval '1 month')::date)->'figures') ?& array['members_total','members_active','courses_completed','one_to_ones','decisions_for_christ']),
+               'M74: the Resident Pastor previews last month''s figures, all four focus areas included');
+select test.ok((select (public.figures_pack_preview((app.london_today() - interval '1 month')::date)->>'active_window_months')::int = 3),
+               'M74: "active" is counted over 3 months by default');
+select test.lives(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '1 month')::date), 'M74: the Resident Pastor sends last month''s pack');
+select test.lives(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '1 month')::date), 'M74: ... and can send it again');
+select test.ok((select max(version) = 2 and count(*) = 2 from public.figures_packs where period = date_trunc('month', app.london_today() - interval '1 month')::date),
+               'M74: sending again makes version 2; version 1 is kept');
+select test.ok(test.err(format('select public.submit_figures_pack(%L)', app.london_today())) like 'Choose a month that has finished%',
+               'M74: the current month cannot be sent');
+select test.ok(test.err(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '30 months')::date)) like 'Choose a month in the last two years%',
+               'M74: nor one more than two years back');
+select test.throws(format('update public.figures_packs set figures = %L', '{}'), 'M74: a pack cannot be changed');
+select test.throws('delete from public.figures_packs', 'M74: ... nor deleted');
+reset role; select test.login('');
+select test.ok((select bool_and(checksum = md5(concat_ws('|', church_id, network_id, period, version, figures::text, active_window_months, small_number_threshold, submitted_by))) from public.figures_packs),
+               'M74: each pack carries a checksum of what was sent');
+
+-- Review 94: the guard trigger itself refuses changes, even with table rights.
+-- (Signed in as a person but with the owner's table rights, so only the trigger stands in the way.)
+select test.login('rp');
+select test.throws(format('update public.figures_packs set figures = %L', '{}'), 'R94: the guard refuses a change even with table rights');
+select test.throws('delete from public.figures_packs', 'R94: ... and a delete by anyone but the system (the go-live reset)');
+select test.login('');
+set role authenticated;
+select test.throws(format('insert into public.figures_packs (church_id, network_id, period, version, figures, active_window_months, checksum, submitted_by) values (%L, %L, %L, 9, %L, 3, %L, %L)',
+                          test.id('churchA'), test.id('netA'), date_trunc('month', app.london_today() - interval '5 months')::date, '{}', 'x', test.id('rp')),
+                   'R94: nobody writes a pack directly');
+select test.throws(format('insert into public.network_settings (network_id) values (%L)', test.id('netA')), 'R94: ... nor the network settings');
+reset role; select test.login('');
+select test.login('b_ops'); set role authenticated;
+select test.ok((select count(*) = 0 from public.figures_packs), 'R94: another church''s senior leader reads none of the packs');
+reset role; select test.login('');
+
+-- Who else: the Coordinator reads but does not send; a Team Lead neither.
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '1 month')::date)) like 'Only the Resident Pastor%',
+               'M74: the Coordinator does not send the pack');
+select test.ok((select count(*) = 2 from public.figures_packs), 'M74: ... but reads the church''s packs');
+reset role; select test.login('');
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.figures_packs), 'M74: a Team Lead does not read the packs');
+select test.ok(test.err(format('select public.figures_pack_preview(%L)', (app.london_today() - interval '1 month')::date)) like 'Only the Resident Pastor%',
+               'M74: ... nor preview them');
+reset role; select test.login('');
+
+-- The interim sends while there is no Resident Pastor.
+update public.app_users set is_active = false where id = test.id('rp');
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.submit_figures_pack(%L)', (app.london_today() - interval '2 months')::date), 'M74: the interim sends the pack while there is no Resident Pastor');
+reset role; select test.login('');
+update public.app_users set is_active = true where id = test.id('rp');
+
+-- A pack with small numbers, to check what the network sees (set up as the system).
+insert into public.figures_packs (church_id, network_id, period, version, figures, active_window_months, checksum, submitted_by)
+select test.id('churchA'), network_id, date_trunc('month', app.london_today() - interval '3 months')::date, 1,
+       '{"members_total": 12, "checkins_raised": 2, "courses_completed": 0, "members_joined": 0, "members_left": 2}'::jsonb, 3, 'test', test.id('rp')
+from public.churches where id = test.id('churchA');
+
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) = 1 from public.network_figures((app.london_today() - interval '1 month')::date, (app.london_today() - interval '1 month')::date)
+                where church_id = test.id('churchA') and version = 2),
+               'M74: the network sees the latest version of the month only');
+select test.ok((select figures->'checkins_raised' = 'null'::jsonb and figures->'members_total' = '12'::jsonb and figures->'courses_completed' = '0'::jsonb
+                       and small_number_threshold = 5
+                from public.network_figures((app.london_today() - interval '3 months')::date, (app.london_today() - interval '3 months')::date)
+                where church_id = test.id('churchA')),
+               'M74: counts from 1 to 4 are hidden from the network; 0 and larger counts show');
+select test.ok((select figures->'members_joined' = 'null'::jsonb and figures->'members_left' = 'null'::jsonb and not church_is_live
+                from public.network_figures((app.london_today() - interval '3 months')::date, (app.london_today() - interval '3 months')::date)
+                where church_id = test.id('churchA')),
+               'R94: joined and left are hidden together when either is small; a sample-data church is marked');
+select test.ok((select count(*) > 0 and bool_and(role is not null and display_name is not null) from public.network_church_leaders() where church_id = test.id('churchA')),
+               'M74: the network sees the church''s leaders, names and roles');
+select test.ok((select count(*) = 0 from public.figures_packs), 'M74: the network never reads raw packs');
+select test.ok(test.err('select public.set_network_settings(4, 5)') = '', 'M74: the Network Pastor changes the definitions');
+select test.ok(test.err('select public.set_network_settings(13, 5)') like 'The active window%', 'M74: ... within limits');
+select test.ok(test.err('select public.set_network_settings(3, 2)') like 'The small-number threshold%'
+               and test.err('select public.set_network_settings(3, 11)') like 'The small-number threshold%', 'R94: the threshold stays 3 to 10');
+-- Lowering the threshold never reveals counts in packs already sent at 5.
+select public.set_network_settings(4, 3);
+select test.ok((select figures->'checkins_raised' = 'null'::jsonb and small_number_threshold = 5
+                from public.network_figures((app.london_today() - interval '3 months')::date, (app.london_today() - interval '3 months')::date)
+                where church_id = test.id('churchA')),
+               'R94: a lower threshold later does not reveal small numbers already sent');
+select public.set_network_settings(4, 5);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok((select active_window_months = 4 from public.network_settings where network_id = test.id('netA')), 'M74: the new window is saved');
+select test.ok((select count(*) = 3 from public.network_audit_log where action = 'network_settings'), 'M74: ... and every change is logged');
+
+-- (net_port's portfolio was ended in an earlier check; give a fresh one.)
+insert into public.network_role_assignments (network_id, user_id, role, portfolio)
+values (test.id('netA'), test.id('net_port'), 'network_portfolio', 'Soul winning');
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err('select public.set_network_settings(3, 5)') like 'Only the Network Pastor%', 'M74: a portfolio holder does not change the definitions');
+select test.ok((select count(*) > 0 from public.network_figures((app.london_today() - interval '1 month')::date, (app.london_today() - interval '1 month')::date)),
+               'M74: ... but reads the figures');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) = 0 from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today())),
+               'R94: the Network Admin sees no church figures');
+select test.ok(test.err('select public.set_network_settings(3, 5)') like 'Only the Network Pastor%', 'R94: ... nor changes how they are counted');
+select test.ok((select count(*) > 0 from public.network_church_leaders()), 'R94: ... but sees the leaders list, for setting up churches');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+select test.login('net_pastor'); select set_config('request.jwt.claim.aal', 'aal1', false); set role authenticated;
+select test.ok((select count(*) = 0 from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today())), 'M74: no figures without two-step sign-in');
+select test.ok((select count(*) = 0 from public.network_church_leaders()), 'M74: ... and no leaders list');
+select test.ok((select is_network_user and not has_two_step and 'network_pastor' = any(roles) from public.my_network_status()),
+               'M74: a network sign-in learns it needs the two-step code');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('netb_pastor'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok((select count(*) = 0 from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today()) where church_id = test.id('churchA')),
+               'M74: another network sees none of the church''s figures');
+select test.ok((select count(*) = 0 from public.network_church_leaders() where church_id = test.id('churchA')), 'M74: ... nor its leaders');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.login('ops'); set role authenticated;
+select test.ok((select not is_network_user and has_church_account and roles = '{}' from public.my_network_status()),
+               'M74: a church sign-in is told it is not a network sign-in');
+reset role; select test.login('');
+select test.ok((select prosrc like '%''figures_packs''%' from pg_proc where proname = 'go_live_reset'), 'M74: the go-live reset empties figures packs');
+-- Put the window back for later checks.
+update public.network_settings set active_window_months = 3 where network_id = test.id('netA');
+
+-- ---------- Migration 75: a network-wide Super-Admin (Paul, 22 Dec 2026) -------------------
+do $$
+declare v uuid := gen_random_uuid(); l uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, email) values (v, 'netsupport@example.org');
+  insert into test.ids values ('nsa', v);
+  insert into public.support_admins (user_id, church_id, display_name, scope) values (v, test.id('churchA'), 'Net Support', 'network');
+  -- A leader of another church in the same network, to view across churches.
+  insert into auth.users (id, email) values (l, 'leedslead@example.org');
+  insert into test.ids values ('leeds_lead', l);
+  insert into public.app_users (id, church_id, display_name) values (l, test.id('leeds'), 'Leeds Lead');
+end $$;
+-- Migration 76 (Paul): the network Super-Admin is also the Network Admin, on the same sign-in.
+select app.add_network_user(test.id('nsa'), test.id('netA'), 'Net Support');
+insert into public.network_role_assignments (network_id, user_id, role) values (test.id('netA'), test.id('nsa'), 'network_admin');
+select test.login('nsa'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(app.has_network_role('network_admin'), 'M76: signed in normally, the Super-Admin works as the Network Admin');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+-- Whom each kind of Super-Admin may choose.
+select test.login('nsa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('nsa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select test.ok((select scope = 'network' and network_name is not null from public.my_support_admin()), 'M75: the start page knows the Super-Admin covers the network');
+select test.ok(exists (select 1 from public.support_view_targets() where user_id = test.id('leeds_lead') and kind = 'church')
+               and exists (select 1 from public.support_view_targets() where user_id = test.id('net_pastor') and kind = 'network')
+               and not exists (select 1 from public.support_view_targets() where user_id = test.id('netb_pastor')),
+               'M75: a network Super-Admin chooses leaders of every church in the network, and its network leaders, not another network''s');
+select test.ok(not exists (select 1 from public.support_view_targets() where user_id = test.id('nsa')), 'M76: ... never themself');
+select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('nsa'), 'network')) = 'Choose someone other than yourself',
+               'M76: ... and cannot start a view as themself');
+select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('netb_pastor'), 'network')) = 'Choose an active network leader of your network',
+               'M75: ... never another network''s leader');
+select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('net_pastor'), 'church')) = 'Choose an active leader of a church you look after',
+               'M75: a network leader is viewed as a network leader only');
+select session_id as nsv_church from public.support_view_start(test.id('leeds_lead'), 'church') \gset
+select session_id as nsv_net from public.support_view_start(test.id('net_pastor'), 'network') \gset
+reset role; select set_config('request.jwt.claims', '', false); select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'support_view_started' and church_id = test.id('leeds') and record_id = test.id('leeds_lead')),
+               'M75: a view of another church''s leader is recorded in that church''s audit log');
+select test.ok(exists (select 1 from public.network_audit_log where action = 'support_view_started' and network_id = test.id('netA') and record_id = test.id('net_pastor')),
+               'M75: a view of a network leader is recorded in the network''s log');
+select test.ok((select ended_at is not null from public.support_sessions where id = :'nsv_church'), 'M75: starting a new view ends the last one');
+
+-- The church-scope Super-Admin still sees only their own church, and no network leaders.
+select test.login('sa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select test.ok(not exists (select 1 from public.support_view_targets() where kind = 'network' or user_id = test.id('leeds_lead')),
+               'M75: a church Super-Admin is unchanged: own church only, no network leaders');
+select test.ok(test.err(format('select * from public.support_view_start(%L, %L)', test.id('net_pastor'), 'network')) = 'Choose an active network leader of your network',
+               'M75: ... and cannot view a network leader');
+reset role; select set_config('request.jwt.claims', '', false); select test.login('');
+
+-- A request in the network view: as the Network Pastor, read-only, restricted content hidden.
+begin;
+select test.login('nsa');
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('nsa'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select set_config('request.headers', json_build_object('x-support-session', :'nsv_net')::text, true);
+select set_config('request.path', '/rpc/network_figures', true);
+select public.gsquad_pre_request();
+select auth.uid() = test.id('net_pastor') as nsv_is_np,
+       coalesce(app.session_aal(), '') as nsv_aal,
+       (select count(*) from public.network_figures((app.london_today() - interval '24 months')::date, app.london_today())) as nsv_figures,
+       (select count(*) from public.network_users) as nsv_net_users,
+       (select count(*) from public.network_audit_log) as nsv_net_log,
+       (select count(*) from public.first_pastor_requests) as nsv_fpr,
+       (select count(*) from public.audit_log) as nsv_audit,
+       app.has_network_role('network_admin') as nsv_admin_role,
+       test.err(format('select public.set_network_settings(%s, %s)', 3, 5)) as nsv_write \gset
+commit;
+select test.ok(:'nsv_is_np' and :'nsv_aal' = 'aal2', 'M75: in a network view the database answers as the network leader, with network rights on');
+select test.ok(:nsv_figures > 0 and :nsv_net_users > 0, 'M75: ... seeing the figures and the network team as they do');
+select test.ok(:nsv_net_log = 0 and :nsv_fpr = 0 and :nsv_audit = 0, 'M75: ... but not the logs or first Resident Pastor requests (email addresses)');
+select test.ok(:'nsv_write' like '%read-only transaction%', 'M75: nothing can be changed in a network view');
+select test.ok(not :'nsv_admin_role', 'M76: in a view, the Super-Admin''s own Network Admin rights are off');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/grant_network_role') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/end_network_role') = 'Hidden in support view: restricted content',
+               'R96: Network Admin functions are refused in a view');
+reset role;
+select test.ok(not has_function_privilege('authenticated', 'app.support_view_start_checked(uuid,text)', 'execute'),
+               'R96: only the checked wrapper starts a view');
+select test.login('nsa'); set role authenticated;
+select test.ok(public.my_support_view_open(), 'R96: the Edge Function can tell a support view is open, and refuses');
+reset role; select test.login('');
+select test.login('rp'); set role authenticated;
+select test.ok(not public.my_support_view_open(), 'R96: ... and answers only about the caller');
+select test.ok(test.err(format('select * from public.support_view_start(%L)', test.id('rp'))) = 'Only a Super-Admin can do this',
+               'R96: someone else gets the right refusal');
+reset role; select test.login('');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/network_decide') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/get_person_faith') = 'Hidden in support view: restricted content',
+               'M75: deciding and faith fields are refused in a network view');
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/network_church_leaders') = ''
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/my_network_status') = '',
+               'M75: the network screens'' read-only functions run in a network view');
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'nsv_net', '/units') = 'This support view has ended',
+               'M75: another Super-Admin cannot use the view');
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/units') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/church_dashboard') = 'Hidden in support view: restricted content',
+               'R95: a network view reaches no church tables or church functions');
+reset role;
+-- Network scope is checked on every request: taken away, the open network view stops.
+update public.support_admins set scope = 'church' where user_id = test.id('nsa');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'nsv_net', '/rpc/my_network_status') = 'This support view has ended',
+               'M75: without network scope, an open network view ends at once');
+reset role;
+update public.support_admins set scope = 'network' where user_id = test.id('nsa');
+
+-- In a church view, network functions and network leaders stay hidden (as migration 73).
+select test.login('sa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select session_id as csv from public.support_view_start(test.id('ul_a')) \gset
+reset role; select set_config('request.jwt.claims', '', false); select test.login('');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('sa')::text, 'aal2', :'csv', '/rpc/network_figures') = 'Hidden in support view: restricted content',
+               'M75: a church view still refuses the network functions');
+reset role;
+begin;
+select test.login('sa');
+set local role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('sa'), 'role', 'authenticated', 'aal', 'aal2')::text, true);
+select set_config('request.headers', json_build_object('x-support-session', :'csv')::text, true);
+select set_config('request.path', '/network_users', true);
+select public.gsquad_pre_request();
+select (select count(*) from public.network_users) as csv_net_users \gset
+commit;
+select test.ok(:csv_net_users = 0, 'M75: ... and hides the network leaders');
+
+-- R95 F1: a network leader who also has a church sign-in shows nothing of the church in a network view.
+reset role;
+select test.ok(exists (select 1 from public.network_users where id = test.id('coord') and is_active), 'R95: (the Coordinator is also a network sign-in)');
+select test.login('nsa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('nsa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select session_id as dsv from public.support_view_start(test.id('coord'), 'network') \gset
+reset role; select set_config('request.jwt.claims', '', false); select test.login('');
+set role authenticated;
+select test.ok(pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'dsv', '/people') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'dsv', '/rpc/unit_dashboard') = 'Hidden in support view: restricted content'
+               and pg_temp.sv_try(test.id('nsa')::text, 'aal2', :'dsv', '/network_users') = '',
+               'R95: viewing a network leader who also leads in a church shows network screens only');
+reset role;
+
+-- Ending a network view is logged in the network log.
+select test.login('nsa'); set role authenticated;
+select set_config('request.jwt.claims', json_build_object('sub', test.id('nsa'), 'role', 'authenticated', 'aal', 'aal2')::text, false);
+select public.support_view_end(:'dsv');
+reset role; select set_config('request.jwt.claims', '', false); select test.login('');
+select test.ok(exists (select 1 from public.network_audit_log where action = 'support_view_ended' and record_id = test.id('coord')),
+               'M75: the end of a network view is recorded too');
+select test.ok((select count(*) = 33 from pg_policy where polname = 'support_view_hidden' and not polpermissive),
+               'M75: the restricted tables still carry the support-view policy');
+
+-- ---------- Migration 77: one pastor as Resident Pastor and Network Pastor (Paul, 22 Dec 2026) ----
+select test.ok(app.is_resident_pastor_only(test.id('rp')) and not app.is_resident_pastor_only(test.id('coord'))
+               and not app.is_resident_pastor_only(test.id('net_pastor')),
+               'M77: a Resident Pastor with no other church role is recognised (not the Coordinator, not a network-only sign-in)');
+select id as np_assignment from public.network_role_assignments where user_id = test.id('net_pastor') and role = 'network_pastor' and is_active \gset
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('rp'))) like 'The network already has a Network Pastor%',
+               'M77: one Network Pastor per network');
+select test.lives(format('select public.end_network_role(%L)', :'np_assignment'), 'M77: the Network Admin ends the Network Pastor role');
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('ul_a'))) like 'Choose an active Resident Pastor%',
+               'M77: only a Resident Pastor can be made Network Pastor');
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('net_admin'))) = 'You cannot appoint yourself',
+               'M77: never themself');
+select test.lives(format('select public.appoint_network_pastor(%L)', test.id('rp')), 'M77: the Network Admin makes the Resident Pastor the Network Pastor');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok(exists (select 1 from public.network_audit_log where action = 'appoint_network_pastor' and detail->>'user_id' = test.id('rp')::text)
+               and exists (select 1 from public.audit_log where action = 'network_pastor_appointed' and record_id = test.id('rp') and church_id = test.id('churchA')),
+               'M77: recorded in the network log and in the pastor''s church log');
+select test.login('net_port'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('rp'))) = 'Only a Network Admin can do this',
+               'M77: nobody else appoints the Network Pastor');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+
+-- The one sign-in: church side as Resident Pastor, network side as Network Pastor.
+-- (Leeds has its first Resident Pastor from the P03 checks; switch it off here to have a church
+-- with none, and back on afterwards.)
+update public.role_assignments set is_active = false where church_id = test.id('leeds') and role = 'resident_pastor' and is_active;
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(app.has_role('resident_pastor') and app.has_network_role('network_pastor')
+               and (select is_network_user and has_church_account from public.my_network_status()),
+               'M77: one sign-in holds both roles');
+select test.ok((select can_decide_for_churches from public.my_network_status()), 'M77: ... and the app is told it may decide');
+select set_config('gsquad.network_acting', test.id('leeds')::text, false);
+select test.ok(app.network_acting_church() = test.id('leeds') and app.current_church_id() = test.id('leeds'),
+               'M77: ... and may decide for a church with no Resident Pastor');
+select set_config('gsquad.network_acting', test.id('churchA')::text, false);
+select test.ok(app.network_acting_church() is null, 'M77: ... never for their own church');
+select set_config('gsquad.network_acting', '', false);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+-- With any other church role as well, still no deciding (review 81 Q01/Q02 holds).
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('rp'), 'finance');
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select set_config('gsquad.network_acting', test.id('leeds')::text, false);
+select test.ok(app.network_acting_church() is null, 'M77: a pastor with another church role as well does not decide for other churches');
+select test.ok(not (select can_decide_for_churches from public.my_network_status()), 'M77: ... and the app is told so');
+select set_config('gsquad.network_acting', '', false);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+delete from public.role_assignments where user_id = test.id('rp') and role = 'finance';
+-- Security review U03: nor while covering another leader's time off (their roles would carry).
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role)
+values (test.id('churchA'), test.id('coord'), app.london_today(), app.london_today() + 1, test.id('rp'), 'approved', 'none');
+select test.ok(not app.is_resident_pastor_only(test.id('rp')), 'U03: a Resident Pastor covering time off is not "Resident Pastor only"');
+select test.login('rp'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select set_config('gsquad.network_acting', test.id('leeds')::text, false);
+select test.ok(app.network_acting_church() is null, 'U03: ... and does not decide for other churches meanwhile');
+select set_config('gsquad.network_acting', '', false);
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+delete from public.absences where user_id = test.id('coord') and proxy_user_id = test.id('rp') and starts_on = app.london_today();
+select test.ok(app.is_resident_pastor_only(test.id('rp')), 'U03: ... and is again once the cover ends');
+update public.role_assignments set is_active = true where church_id = test.id('leeds') and role = 'resident_pastor' and user_id = test.id('grace');
+-- Security review U04: never someone holding the Network Admin role (host only), nor a sign-in
+-- the host switched off with roles still on.
+update public.network_role_assignments set is_active = false where user_id = test.id('rp') and role = 'network_pastor' and is_active;
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ul_b'), 'resident_pastor');
+insert into public.network_users (id, network_id, display_name) values (test.id('ul_b'), test.id('netA'), 'UL B')
+  on conflict (id) do update set is_active = true;
+insert into public.network_role_assignments (network_id, user_id, role) values (test.id('netA'), test.id('ul_b'), 'network_admin');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('ul_b'))) like '%changed by the host%',
+               'U04: a Network Admin is not also made Network Pastor in the app');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+update public.network_role_assignments set role = 'network_portfolio', portfolio = 'Maturity' where user_id = test.id('ul_b') and role = 'network_admin';
+update public.network_users set is_active = false where id = test.id('ul_b');
+select test.login('net_admin'); select set_config('request.jwt.claim.aal', 'aal2', false); set role authenticated;
+select test.ok(test.err(format('select public.appoint_network_pastor(%L)', test.id('ul_b'))) like '%changed by the host%',
+               'U04: a switched-off sign-in with roles still on is not switched back on');
+reset role; select set_config('request.jwt.claim.aal', '', false); select test.login('');
+select test.ok(not exists (select 1 from public.network_users where id = test.id('ul_b') and is_active),
+               'U04: ... and stays off');
+delete from public.network_role_assignments where user_id = test.id('ul_b');
+delete from public.network_users where id = test.id('ul_b');
+delete from public.role_assignments where user_id = test.id('ul_b') and role = 'resident_pastor';
+update public.network_role_assignments set is_active = true where user_id = test.id('rp') and role = 'network_pastor';
+
+-- ---------- Migration 79: Church setup details (Coordinator only) & Greatness Brief picture gallery ----------
 select test.login('ops'); set role authenticated;
 select test.ok(test.err($$update public.church_settings set church_website = 'https://tecmanchester.org' where church_id = app.current_church_id()$$) like '%Only the G-Squad Coordinator%',
-               'M74: Operations Lead cannot change church setup details');
+               'M79: Operations Lead cannot change church setup details');
 reset role; select test.login('gc'); set role authenticated;
 select test.ok(test.err($$update public.church_settings set church_website = 'http://insecure.example' where church_id = app.current_church_id()$$) <> '',
-               'M74: church website must be https');
+               'M79: church website must be https');
 update public.church_settings
    set church_display_name = 'TEC Manchester',
        service_times = 'Sundays 10:30am',
@@ -9716,12 +10131,12 @@ update public.church_settings
        social_instagram = 'https://instagram.com/tecmanchester'
  where church_id = app.current_church_id();
 select test.ok(exists (select 1 from public.church_settings where church_website = 'https://tecmanchester.org'),
-               'M74: G-Squad Coordinator saves church setup details');
+               'M79: G-Squad Coordinator saves church setup details');
 reset role; select test.login('');
 
 -- Newsletter photos: RLS, layout accepts gallery, R18 blocks submission when consent unticked.
 select test.ok(app.newsletter_layout_ok(array['one_ask','gallery','poll']),
-               'M74: newsletter layout accepts the gallery card');
+               'M79: newsletter layout accepts the gallery card');
 do $$
 declare v_issue uuid; v_church uuid; v_path text;
 begin
@@ -9731,14 +10146,14 @@ begin
     perform test.login('ul_a');
     set local role authenticated;
     perform test.ok(test.err(format('insert into public.newsletter_photos (issue_id, storage_path, alt_text) values (%L, %L, ''Sunday worship'')', v_issue, v_path)) <> '',
-                    'M74: Team Lead cannot upload newsletter photos');
+                    'M79: Team Lead cannot upload newsletter photos');
     reset role;
     perform test.login('ops');
     set local role authenticated;
     insert into public.newsletter_photos (issue_id, storage_path, alt_text, caption, identifies_people, agreement_ticked)
     values (v_issue, v_path, 'Worship team leading Sunday service', 'Sunday worship', true, false);
     perform test.ok(test.err(format('update public.newsletter_issues set status = ''awaiting_coordinator'' where id = %L', v_issue)) like '%agreement (R18)%',
-                    'M74: photo identifying people without R18 consent blocks submission');
+                    'M79: photo identifying people without R18 consent blocks submission');
     update public.newsletter_photos set agreement_ticked = true where storage_path = v_path;
     delete from public.newsletter_photos where storage_path = v_path;
     reset role;

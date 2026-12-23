@@ -2,8 +2,8 @@
 // The four focus areas, this quarter or last, on the Church Dashboard (migration 33). Counts
 // only, from public.focus_areas_summary: for each area, the events that aimed at it and how far
 // they achieved it, members growing in it (one-to-ones), teams that talked it through, and what
-// the app already knows about the G-Squad in that area. No names. Read by the roles that read
-// the monthly report (it carries baptism counts, as that report does); the database checks.
+// the app already knows about the G-Squad in that area. No names. Read by everyone who sees the
+// Church Dashboard (migration 78); the database checks.
 //
 // Design (1 Dec 2026, TEC Design System): one card per area, each with an icon tile, the
 // headline "events aiming at it" with a worded rating chip, two shared counts, the area's own
@@ -25,6 +25,7 @@ import {
   useFocusSummary,
   type FocusArea,
 } from '../../data/focus';
+import { MATURITY_READERS } from '../../data/maturity';
 import { buildFocusCards, type FocusCardModel } from '../../data/focusCard';
 import { LoadingState } from '../../components/LoadingState';
 
@@ -43,8 +44,14 @@ export function FocusSummaryCard() {
   return (
     <Card title="Four focus areas">
       <p className="type-caption" style={{ margin: 0 }}>
-        Events are assessed on the four areas; people never are. Counts only. Growth in discipleship and leadership is in the{' '}
-        <Link to="/maturity">quarterly Maturity report</Link>.
+        Events are assessed on the four areas; people never are. Counts only.
+        {/* The Maturity report has fewer readers than this card, so only they get the link. */}
+        {hasRole(me.data, ...MATURITY_READERS) && (
+          <>
+            {' '}
+            Growth in discipleship and leadership is in the <Link to="/maturity">quarterly Maturity report</Link>.
+          </>
+        )}
       </p>
       <Segmented label="Quarter" options={labels} value={q === thisQ ? labels[0] : labels[1]} onChange={(x) => setQ(x === labels[0] ? thisQ : lastQ)} />
       {summary.error && <Notice tone="danger">{friendlyError(summary.error)}</Notice>}

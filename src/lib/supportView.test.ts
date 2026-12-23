@@ -4,11 +4,17 @@ import { parseSupportView, withSupportHeader, type SupportView } from './support
 
 const id = '0c8a72f6-5f77-4309-9a3e-8cfae5e734eb';
 const later = new Date(Date.now() + 30 * 60_000).toISOString();
-const view: SupportView = { sessionId: id, targetId: id, targetName: 'Ada', expiresAt: later };
+const view: SupportView = { sessionId: id, targetId: id, targetName: 'Ada', expiresAt: later, kind: 'church' };
 
 describe('parseSupportView', () => {
   it('reads a well-formed, unexpired record', () => {
     expect(parseSupportView(JSON.stringify(view))).toEqual(view);
+  });
+  it('keeps a network view, and treats an older record without a kind as a church view', () => {
+    expect(parseSupportView(JSON.stringify({ ...view, kind: 'network' }))?.kind).toBe('network');
+    const { kind: _drop, ...old } = view;
+    expect(parseSupportView(JSON.stringify(old))?.kind).toBe('church');
+    expect(parseSupportView(JSON.stringify({ ...view, kind: 'admin' }))?.kind).toBe('church');
   });
   it('drops anything else: nothing, junk, bad ids, expired', () => {
     expect(parseSupportView(null)).toBeNull();

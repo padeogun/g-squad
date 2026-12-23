@@ -55,6 +55,14 @@ export const NAV: NavGroup[] = [
         built: true,
         roles: ['gsquad_coordinator', 'resident_pastor', 'purpose_head', 'operations_lead', 'pastoral_lead', 'unit_lead', 'deputy_unit_lead'],
       },
+      // Migration 74: the monthly counts sent to the network (sent by the RP or the interim).
+      {
+        label: 'Network figures',
+        path: '/network-figures',
+        slice: 7,
+        built: true,
+        roles: ['resident_pastor', 'operations_lead', 'gsquad_coordinator'],
+      },
     ],
   },
   {

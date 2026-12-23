@@ -17,6 +17,8 @@ export interface SupportView {
   targetId: string;
   targetName: string;
   expiresAt: string; // ISO time; the database also ends it then
+  // Migration 75: a church leader (the church app) or a network leader (the network screens).
+  kind: 'church' | 'network';
 }
 
 const KEY = 'gsquad-support-view';
@@ -33,7 +35,9 @@ export function parseSupportView(raw: string | null, now = Date.now()): SupportV
     if (typeof v.targetName !== 'string' || typeof v.expiresAt !== 'string') return null;
     const ends = Date.parse(v.expiresAt);
     if (!Number.isFinite(ends) || ends <= now) return null;
-    return { sessionId: v.sessionId, targetId: v.targetId, targetName: v.targetName.slice(0, 200), expiresAt: v.expiresAt };
+    // Older records (before migration 75) have no kind: they were church views.
+    const kind = v.kind === 'network' ? 'network' : 'church';
+    return { sessionId: v.sessionId, targetId: v.targetId, targetName: v.targetName.slice(0, 200), expiresAt: v.expiresAt, kind };
   } catch {
     return null;
   }
