@@ -10352,6 +10352,51 @@ select test.ok(test.err(format('select public.end_team_place(%L)', m.id)) like '
 from public.unit_memberships m join public.units u on u.id = m.unit_id where u.is_leadership and m.status = 'active' limit 1;
 reset role; select test.login('');
 
+-- ---------- migration 83: the bulk attendance upload --------------------------------------
+-- Migration 45's import had no check, so nobody saw that it could never run. Dates in 2021 are
+-- used by no other check.
+select test.login('ops'); set role authenticated;
+select test.ok((select public.import_service_attendance('[
+  {"service_date":"2021-03-07","section":"service_experience","males":30,"females":40,"infants":2,"cars":10},
+  {"service_date":"2021-03-07","section":"communications","youtube_viewers":null,"instagram_viewers":25}]'::jsonb)) = 2,
+  'M83: the Operations Lead uploads past figures');
+-- The same date and section again: corrected, not duplicated.
+select test.ok((select public.import_service_attendance('[
+  {"service_date":"2021-03-07","section":"service_experience","males":31,"females":40,"infants":2,"cars":10}]'::jsonb)) = 1,
+  'M83: ... and uploads a correction');
+-- SECURITY REVIEW 103 F2: the same figures again change nothing and log nothing.
+select test.ok((select public.import_service_attendance('[
+  {"service_date":"2021-03-07","section":"service_experience","males":31,"females":40,"infants":2,"cars":10}]'::jsonb)) = 1,
+  'M83: the same file can be uploaded again');
+select test.throws($q$select public.import_service_attendance('[
+  {"service_date":"2021-03-14","section":"new_believers","males":1,"females":1},
+  {"service_date":"2999-01-01","section":"new_believers","males":1,"females":1}]'::jsonb)$q$,
+  'M83: a future date is refused');
+select test.throws($q$select public.import_service_attendance('{}'::jsonb)$q$, 'M83: only a list is accepted');
+reset role; select test.login('');
+select test.ok((select count(*) = 2 and count(*) filter (where males = 31) = 1 and bool_and(entered_by = test.id('ops'))
+                from public.service_attendance where church_id = test.id('churchA') and service_date = '2021-03-07'),
+               'M83: one row per date and section, with the correction, entered by the uploader');
+select test.ok((select count(*) = 1 and bool_and(detail->'before'->>'males' = '30') from public.audit_log
+                where action = 'service_attendance_corrected' and detail->>'service_date' = '2021-03-07'),
+               'M83: the correction is logged once, with the figures before it');
+select test.ok(not exists (select 1 from public.service_attendance where service_date = '2021-03-14'),
+               'M83: one bad row and nothing is uploaded');
+select test.login('coord'); set role authenticated;
+select test.lives($q$select public.import_service_attendance('[{"service_date":"2021-03-21","section":"assimilation","males":1,"females":2}]'::jsonb)$q$,
+                  'M83: the Coordinator uploads too');
+reset role; select test.login('ul_a'); set role authenticated;
+select test.throws($q$select public.import_service_attendance('[]'::jsonb)$q$, 'M83: a Team Lead cannot upload');
+reset role; select test.login('b_ops'); set role authenticated;
+select test.lives($q$select public.import_service_attendance('[{"service_date":"2021-03-07","section":"service_experience","males":1,"females":1,"infants":1,"cars":1}]'::jsonb)$q$,
+                  'M83: another church uploads its own figures');
+reset role; select test.login('');
+select test.ok((select males from public.service_attendance where church_id = test.id('churchA') and service_date = '2021-03-07' and section = 'service_experience') = 31,
+               'M83: ... without touching this church''s');
+select test.login(''); set role anon;
+select test.throws($q$select public.import_service_attendance('[]'::jsonb)$q$, 'M83: the public key cannot upload');
+reset role;
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

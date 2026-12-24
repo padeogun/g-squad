@@ -3051,3 +3051,20 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | N7 | Info | Anonymising a member while one of their places is being ended could deadlock; Postgres stops one safely. Not new. | None needed. | Accepted | membership triggers |
 
 `npm run check` (520 tests) and `npm run db:test` (2427 of 2427 checks) pass after the fixes.
+
+## Security review 103 — The bulk attendance upload works again (migration 83, 24 Dec 2026)
+
+**Date:** 24 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 83 and its checks. `import_service_attendance` (migration 45) called a function Postgres does not have, so every upload failed. The reviewer read the code before the F2 fix below; that fix is covered by the checks, not by a further review.
+
+**Checked and sound:** only the Operations Lead and G-Squad Coordinator can upload, on an active account and into their own church (a church in the file is ignored); row-level security and the guard trigger run on every row; future dates, wrong-section, negative or decimal figures and more than 5,000 rows are refused; one bad row and nothing is uploaded; overwritten figures are logged; it is not open to the support view or the public key.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| F1 | Medium | One Operations Lead or Coordinator can overwrite many old figures in one upload with no approval or notice. Not new: they can already change any row directly. The figures before are logged. | Not changed here. Suggested: tell the Resident Pastor about bulk changes to figures over a week old. | Open | `import_service_attendance` |
+| F2 | Low | Uploading the same file again rewrote every row and logged corrections that changed nothing. | Unchanged rows are skipped. | Fixed | migration 83 |
+| F3 | Low | New rows leave no audit entry, only who entered them and when. | Not changed here. | Open | `import_service_attendance` |
+| F4 | Info | Two rows for the same date and section sent straight to the API: the last wins. The screen refuses them. | None needed. | Accepted | `import_service_attendance` |
+
+`npm run check` and `npm run db:test` (2440 of 2440 checks) pass after the fix. The generated types are unchanged.
