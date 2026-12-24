@@ -10173,6 +10173,88 @@ begin
 end $$;
 select test.login('');
 
+-- ---------- Adding an existing member to one more team (screen added 24 Dec 2026) ----------
+-- Who may add, the limit, and migration 81's guards, which the member page's "Add to another team" relies on.
+-- Entered in a statement of its own: migration 81 treats someone entered in the same
+-- transaction as a new member, not an existing one.
+insert into public.people (church_id, first_name, surname)
+select church_id, 'Twoteams', 'Example' from public.units where id = test.id('A1');
+insert into test.ids select 'two', id from public.people where first_name = 'Twoteams';
+do $$
+declare v_church uuid; v_person uuid; v_limit int; v_unit uuid; t uuid[]; i int; v_place public.unit_memberships; e text;
+begin
+  select church_id into v_church from public.units where id = test.id('A1');
+  select units_before_approval into v_limit from public.church_settings where church_id = v_church;
+  v_person := test.id('two');
+  -- Teams of their own, so other checks' members and Team Leads do not matter. One more than
+  -- the limit, plus one for the Operations Lead's try.
+  for i in 1 .. v_limit + 2 loop
+    insert into public.units (church_id, purpose_id, name)
+    select v_church, purpose_id, 'Extra team ' || i from public.units where id = test.id('A1') returning id into v_unit;
+    t[i] := v_unit;
+  end loop;
+  insert into public.unit_memberships (church_id, person_id, unit_id) values (v_church, v_person, t[1]);
+
+  -- The Coordinator adds places up to the limit, each with no word on status.
+  perform test.login('coord'); set local role authenticated;
+  for i in 2 .. v_limit loop
+    insert into public.unit_memberships (person_id, unit_id) values (v_person, t[i]);
+  end loop;
+  perform test.ok((select count(*) from public.unit_memberships where person_id = v_person and status = 'active') = v_limit,
+                  'Extra team: the Coordinator adds an existing member to another team, and the first place stays');
+  e := test.err(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', v_person, t[1]));
+  perform test.ok(e like '%unit_memberships_live%', 'Extra team: a second live place in the same team is refused');
+  reset role;
+
+  -- Over the limit: the Operations Lead's addition waits; asking for "active" changes nothing.
+  perform test.login('ops'); set local role authenticated;
+  insert into public.unit_memberships (person_id, unit_id, status) values (v_person, t[v_limit + 1], 'active') returning * into v_place;
+  perform test.ok(v_place.status = 'pending_approval' and v_place.approved_by is null,
+                  'Extra team: over the limit, the Operations Lead''s addition waits for the Coordinator');
+  reset role;
+  -- ... and the Coordinator's is approved at once, in their name.
+  perform test.login('coord'); set local role authenticated;
+  insert into public.unit_memberships (person_id, unit_id) values (v_person, t[v_limit + 2]) returning * into v_place;
+  perform test.ok(v_place.status = 'active' and v_place.approved_by = test.id('coord'),
+                  'Extra team: over the limit, the Coordinator''s addition is approved in their name');
+  reset role;
+
+  -- Migration 81: who added each place is in the audit log, with ids only.
+  perform test.ok((select count(*) from public.audit_log where action = 'team_place_added' and record_id = v_place.id
+                     and actor_id = test.id('coord')
+                     and detail = jsonb_build_object('person_id', v_person, 'unit_id', t[v_limit + 2], 'status', 'active')) = 1,
+                  'M81: adding an existing member to a team is audited, ids only');
+  perform test.ok(not exists (select 1 from public.audit_log where action = 'team_place_added' and record_id in
+                    (select id from public.unit_memberships where person_id = v_person and unit_id = t[1])),
+                  'M81: ... but not a place the system gave');
+
+  -- Nobody else, even for a team they lead (F05) or as the Resident Pastor.
+  perform test.login('ul_a'); set local role authenticated;
+  perform test.ok(test.err(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', v_person, test.id('A1'))) like '%row-level security%',
+                  'Extra team: a Team Lead cannot add an existing member to their own team');
+  reset role;
+  perform test.login('rp'); set local role authenticated;
+  perform test.ok(test.err(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', v_person, test.id('A1'))) like '%row-level security%',
+                  'Extra team: nor can the Resident Pastor');
+  reset role;
+end $$;
+select test.login('');
+
+-- Migration 81: not into a team that is switched off, nor for someone who has left. In new
+-- statements, because a person entered in the same transaction counts as a new member.
+insert into public.units (church_id, purpose_id, name, is_active)
+select church_id, purpose_id, 'Switched-off team', false from public.units where id = test.id('A1');
+insert into test.ids select 'off_team', id from public.units where name = 'Switched-off team';
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', test.id('two'), test.id('off_team')))
+               like '%switched off%', 'M81: nobody joins a team that is switched off');
+reset role; select test.login('');
+update public.people set status = 'left', date_left = current_date where id = test.id('two');
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', test.id('two'), test.id('A1')))
+               like '%has left G-Squad%', 'M81: someone who has left is not added to a team');
+reset role; select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

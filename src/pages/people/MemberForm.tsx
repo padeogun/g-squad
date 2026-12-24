@@ -34,6 +34,7 @@ import {
 import { FAITH_READERS, hasRole, LEADERSHIP_GIVERS, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
 import { membershipRoleChoices } from '../../data/teamRoles';
 import { NotFound } from '../NotFound';
+import { AddToTeam } from './AddToTeam';
 import { MemberGrowth } from './MemberGrowth';
 import { MemberMaturity } from './MemberMaturity';
 import { LoadingState } from '../../components/LoadingState';
@@ -241,6 +242,9 @@ function MemberFormInner({ person }: { person?: Person }) {
   const canSetTeci = person ? hasRole(me.data, 'teci_coordinator') : hasRole(me.data, 'teci_coordinator', 'operations_lead');
   const ro = !canEditRecord;
 
+  // One more team for an existing member: the two roles memberships_write lets add anyone.
+  const canAddToTeam = !!person && person.status !== 'left' && (isOps || isCoordinator);
+
   // Unit for a NEW member: a Unit Lead picks one of their units; the Operations Lead any unit.
   // The Operations Lead and G-Squad Coordinator add to any unit (migration 23); a Team Lead to theirs.
   const unitChoices = (units.data ?? []).filter((u) => isServingUnit(u) && (isOps || isCoordinator || myUnits.includes(u.id)));
@@ -398,6 +402,9 @@ function MemberFormInner({ person }: { person?: Person }) {
         />
       )}
       {bUnits.foot}
+      {/* 24 Dec 2026: one more team for this member. Not for someone who has left G-Squad; and
+          only once their places are loaded, so a team they are in is never offered. */}
+      {canAddToTeam && memberships.data && <AddToTeam person={person} memberships={memberships.data} />}
       <p className="type-caption" style={{ margin: 0 }}>Team roles are changed by the Team Lead on My Unit.</p>
     </Card>
   );

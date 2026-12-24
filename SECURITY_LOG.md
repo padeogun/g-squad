@@ -3012,3 +3012,22 @@ Score 84/100; U02 accepted by Paul. `npm run check` (497 tests) and `npm run db:
 Also fixed here: two of migration 79's checks signed in as a test user that doesn't exist (`gc`; the Coordinator is `coord`), which had left the database checks failing on `main`. The generated types gain a `newsletter_photos` link that migration 79 left out.
 
 `npm run check` (510 tests) and `npm run db:test` (2397 of 2397 checks) pass.
+
+## Security review 101 — Add an existing member to another team (migration 81, 24 Dec 2026)
+
+**Date:** 24 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `AddToTeam.tsx` and its test, `MemberForm.tsx`, `src/data/people.ts`, `src/data/errors.ts` and the new database checks. The G-Squad Coordinator and Operations Lead can give an existing member a place in one more team from the member's page. The database already allowed this (migration 23); no screen did it. The review covered the change before migration 81, which was written to fix L2 and L3 and is covered by its own checks, not by a second review.
+
+**Checked and sound:** only those two roles can add an existing member; person, team and role are tied to the caller's church; the team limit is locked per person and the database sets the status and approver; the Leadership team, another team's roles and a second Team Lead or Deputy are refused; the support view stays read-only; a double press cannot add a place twice.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M1 | Medium | The confirm message said only that the team's leaders would "see the record". They also see faith details, and the Team Lead can change the record. | The message says so, and names the Purpose Head. | Fixed | `AddToTeam.tsx` |
+| L1 | Low | While a place waits for approval, the new team's leaders can already read and change the record (faith details wait). Not new. | The "Waiting for approval" notice says they can already see it. Holding access back until approval would change the access rules. | Open; Paul to decide | `AddToTeam.tsx`, `app.can_read_person` |
+| L2 | Low | The database accepted a member who has left, and a team that is switched off; only the screen kept them out. Not new, but easier to reach. | `app.membership_extra_place_guard` refuses both. | Fixed | migration 81 |
+| L3 | Low | An addition under the limit left no record of who made it. Not new, but easier to reach. | `app.audit_extra_place` logs `team_place_added` with ids only. Ending a place is still not logged; no screen does it. | Fixed for additions | migration 81 |
+| I1 | Info | Trigger messages are raised before row-level security refuses, so a leader holding a member's id could learn, for example, that they are a Deputy. Not new. | Not changed here. | Open | membership triggers |
+| I2 | Info | The checks did not cover members who have left or switched-off teams. | Added. | Fixed | `10_access_and_rules.sql` |
+
+`npm run check` (514 tests) and `npm run db:test` (2407 of 2407 checks) pass after the fixes. The generated types are unchanged.
