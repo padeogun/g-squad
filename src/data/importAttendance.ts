@@ -148,7 +148,9 @@ function parseNonNegInt(v: Cell, label: string, msgs: string[]): number | null {
   return n;
 }
 
-export function buildAttendanceImport(rows: Cell[][]): {
+// `sections` is the church's own list of section names. A file may use those or the names in
+// SECTION_MAP, so a file made before a section was renamed still imports.
+export function buildAttendanceImport(rows: Cell[][], sections: { section: string; name: string }[] = []): {
   rows: AttendanceImportRow[];
   problems: AttendanceProblem[];
   headingProblem: string | null;
@@ -177,6 +179,12 @@ export function buildAttendanceImport(rows: Cell[][]): {
       headingProblem: `The file has ${dataRows.length} rows; upload at most ${MAX_ATTENDANCE_ROWS} at a time.`,
     };
 
+  // The church's names, compared without case or punctuation ("Junior Church – Seeds" matches).
+  const ownNames = new Map(sections.map((s) => [norm(s.name), s.section]));
+  const validNames = sections.length
+    ? sections.map((s) => s.name).join(', ')
+    : 'Service Experience, Junior Church, Teenz Nation, Communications, Assimilation, New Believers';
+
   // Check for duplicate (date, section) pairs within the spreadsheet.
   const seen = new Set<string>();
 
@@ -201,9 +209,10 @@ export function buildAttendanceImport(rows: Cell[][]): {
 
     // Section.
     const rawSection = cellText(get('section')).toLowerCase();
-    const section = SECTION_MAP[rawSection] ?? '';
+    // SECURITY REVIEW 104 G3: own keys only, so a cell saying "constructor" is just a wrong name.
+    const section = (Object.hasOwn(SECTION_MAP, rawSection) ? SECTION_MAP[rawSection] : undefined) ?? ownNames.get(norm(rawSection)) ?? '';
     if (!rawSection) msgs.push('Section is missing');
-    else if (!section) msgs.push(`"${cellText(get('section'))}" is not a valid section (use: Service Experience, Junior Church, Teenz Nation, Communications, Assimilation, New Believers)`);
+    else if (!section) msgs.push(`"${cellText(get('section'))}" is not a valid section (use: ${validNames})`);
     else if (!VALID_SECTIONS.has(section)) msgs.push(`Unknown section "${section}"`);
 
     // Duplicate check.
