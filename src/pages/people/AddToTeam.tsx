@@ -42,8 +42,7 @@ export function AddToTeam({ person, memberships }: { person: Person; memberships
 
   async function onAdd() {
     if (!team) return;
-    // Asked first because it shares the member's details with another leader, and no screen
-    // takes a place away again.
+    // Asked first because it shares the member's details with another team's leaders.
     const ok = await confirm({
       title: `Add ${fullName(person)} to ${team.name}?`,
       // Review 101 M1: say plainly what is shared (app.can_see_faith, app.can_edit_person).

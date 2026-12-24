@@ -10255,6 +10255,103 @@ select test.ok(test.err(format('insert into public.unit_memberships (person_id, 
                like '%has left G-Squad%', 'M81: someone who has left is not added to a team');
 reset role; select test.login('');
 
+-- ---------- Migration 82: taking a member out of a team ----------
+insert into public.people (church_id, first_name, surname)
+select church_id, 'Leaving', 'Example' from public.units where id = test.id('A1');
+insert into test.ids select 'lv', id from public.people where first_name = 'Leaving' and surname = 'Example';
+insert into public.unit_memberships (church_id, person_id, unit_id)
+select church_id, test.id('lv'), id from public.units where id in (test.id('A1'), test.id('A2'));
+insert into test.ids select 'lv1', id from public.unit_memberships where person_id = test.id('lv') and unit_id = test.id('A1');
+insert into test.ids select 'lv2', id from public.unit_memberships where person_id = test.id('lv') and unit_id = test.id('A2');
+
+select test.login('ul_a'); set role authenticated;
+select test.ok(test.err(format('select public.end_team_place(%L)', test.id('lv2'))) like '%Only the G-Squad Coordinator%',
+               'M82: a Team Lead cannot take a member out of another team');
+select test.ok(test.err(format('select public.end_team_place(%L)', gen_random_uuid())) like '%Only the G-Squad Coordinator%',
+               'M82: ... and a made-up place gives the same answer');
+reset role; select test.login('rp'); set role authenticated;
+select test.ok(test.err(format('select public.end_team_place(%L)', test.id('lv1'))) like '%Only the G-Squad Coordinator%',
+               'M82: the Resident Pastor is refused by the function');
+reset role; select test.login(''); set role anon;
+select test.throws(format('select public.end_team_place(%L)', test.id('lv1')), 'M82: signed-out visitors cannot call it');
+reset role;
+select test.ok((select count(*) from public.unit_memberships where person_id = test.id('lv') and status = 'active') = 2,
+               'M82: ... and none of those tries ended a place');
+
+select test.login('coord'); set role authenticated;
+select test.lives(format('select public.end_team_place(%L)', test.id('lv1')), 'M82: the Coordinator takes a member out of a team');
+select test.ok(test.err(format('select public.end_team_place(%L)', test.id('lv1'))) like '%no longer in that team%',
+               'M82: ... once');
+-- The Coordinator gains only this: other changes to a place are still not theirs.
+update public.unit_memberships set joined_on = '2020-01-01' where id = test.id('lv2');
+reset role; select test.login('');
+select test.ok((select joined_on from public.unit_memberships where id = test.id('lv2')) <> '2020-01-01',
+               'M82: the Coordinator still cannot change a place directly');
+select test.ok((select status = 'ended' and ended_on = current_date from public.unit_memberships where id = test.id('lv1'))
+               and (select status = 'active' from public.unit_memberships where id = test.id('lv2')),
+               'M82: the place is ended, kept as history, and their other team stays');
+select test.ok((select count(*) from public.audit_log where action = 'team_place_ended' and record_id = test.id('lv1')
+                  and actor_id = test.id('coord')
+                  and detail = jsonb_build_object('person_id', test.id('lv'), 'unit_id', test.id('A1'))) = 1,
+               'M82: ending a place is audited, ids only');
+
+-- They can be put back, as a new place; and the team's own lead can end it.
+select test.login('coord'); set role authenticated;
+select test.lives(format('insert into public.unit_memberships (person_id, unit_id) values (%L, %L)', test.id('lv'), test.id('A1')),
+                  'M82: ... and they can be added to the same team again');
+reset role; select test.login('');
+insert into test.ids select 'lv3', id from public.unit_memberships where person_id = test.id('lv') and unit_id = test.id('A1') and status = 'active';
+select test.login('ul_a'); set role authenticated;
+select test.lives(format('select public.end_team_place(%L)', test.id('lv3')), 'M82: a Team Lead takes a member out of their own team');
+reset role;
+-- A waiting place: the Coordinator declines it with the approvals; the Operations Lead withdraws it.
+select test.login('');
+insert into public.unit_memberships (church_id, person_id, unit_id, status)
+select church_id, test.id('lv'), id, 'pending_approval' from public.units where id = test.id('A1');
+insert into test.ids select 'lv4', id from public.unit_memberships where person_id = test.id('lv') and status = 'pending_approval';
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format('select public.end_team_place(%L)', test.id('lv4'))) like '%waiting for your approval%',
+               'M82: the Coordinator declines a waiting place with the approvals, not here');
+-- N4: they leave while it waits, so it can no longer be approved.
+reset role; select test.login('');
+update public.people set status = 'left', date_left = current_date where id = test.id('lv');
+select test.login('coord'); set role authenticated;
+select test.ok(test.err(format('select public.decide_serving_approval(''team'', %L, true)', test.id('lv4'))) like '%has left G-Squad%',
+               'M81: a waiting place is not approved for someone who has left');
+reset role; select test.login('');
+update public.people set status = 'active', date_left = null where id = test.id('lv');
+select test.login('ops'); set role authenticated;
+select test.lives(format('select public.end_team_place(%L)', test.id('lv4')), 'M82: the Operations Lead withdraws a waiting place');
+-- N3: opening an ended place again directly is logged like adding them.
+update public.unit_memberships set status = 'active' where id = test.id('lv1');
+reset role; select test.login('');
+select test.ok((select count(*) from public.audit_log where record_id = test.id('lv4') and action = 'team_place_ended') = 0
+               and (select count(*) from public.audit_log where record_id = test.id('lv4') and detail ->> 'decision' = 'withdrawn') = 1,
+               'M82: a withdrawn place is logged once, as withdrawn');
+select test.ok((select count(*) from public.audit_log where record_id = test.id('lv1') and action = 'team_place_added' and actor_id = test.id('ops')) = 1,
+               'M81: opening an ended place again is audited');
+-- N2: nobody signed in can change when a member was entered.
+select test.login('coord'); set role authenticated;
+update public.people set created_at = '2999-01-01' where id = test.id('lv');
+reset role; select test.login('');
+select test.ok((select created_at < now() from public.people where id = test.id('lv')), 'M81: when a member was entered cannot be changed');
+-- N1: what is left is reported: a booking tomorrow, not yesterday's, and a sign-in that leads.
+insert into public.projects (church_id, owner_user_id, name, description, level, status, starts_at, ends_at)
+select church_id, test.id('ops'), 'M82 event', 'For the check below', 'church', 'draft', now() - interval '3 days', now() + interval '3 days'
+from public.units where id = test.id('A1');
+insert into public.assignments (church_id, project_id, person_id, unit_id, serve_date)
+select p.church_id, p.id, test.id('lv'), test.id('A1'), (now() at time zone 'Europe/London')::date + d
+from public.projects p, (values (1), (-1)) v(d) where p.name = 'M82 event';
+select test.login('coord'); set role authenticated;
+select test.ok((select public.end_team_place(test.id('lv1')))
+               = jsonb_build_object('upcoming', jsonb_build_array((now() at time zone 'Europe/London')::date + 1), 'still_leads', false),
+               'M82: the dates still booked with that team are reported');
+-- Leadership places follow roles, so they are refused; a switched-off sign-in is too.
+select test.ok(test.err(format('select public.end_team_place(%L)', m.id)) like '%Leadership team follows%',
+               'M82: a Leadership team place cannot be ended here')
+from public.unit_memberships m join public.units u on u.id = m.unit_id where u.is_leadership and m.status = 'active' limit 1;
+reset role; select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

@@ -132,6 +132,26 @@ export const useAddToTeam = () => {
   });
 };
 
+// Take a member out of one team (migration 82). The database ends the place and answers with
+// what is left to tidy: the dates they are still booked, and whether their sign-in still leads the team.
+export const useEndTeamPlace = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (placeId: string) => {
+      const { data, error } = await supabase.rpc('end_team_place', { p_place: placeId });
+      if (error) throw error;
+      const r = data as { upcoming: string[]; still_leads: boolean };
+      return { upcoming: r.upcoming, stillLeads: r.still_leads };
+    },
+    onSuccess: () => {
+      // Review 102 N5: a Team Lead may no longer read this member. Marked stale without
+      // refetching now, so the result stays on screen; the next page asks the database again.
+      void qc.invalidateQueries({ queryKey: ['people'], refetchType: 'none' });
+      for (const key of ['memberships', 'dashboard', 'serving_approvals']) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+};
+
 // "Ada Obi" style display name.
 export const fullName = (p: Pick<Person, 'first_name' | 'surname'>) => `${p.first_name} ${p.surname}`;
 

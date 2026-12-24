@@ -8,8 +8,23 @@
 --       only the screen kept them out, so a page left open could still add them.
 --   L3  an addition under the team limit left no trace, although it opens the member's record
 --       and faith fields to another team's leaders.
+-- Both tell a new member from an existing one by people.created_at, so that is now fixed by the
+-- database (review 102 N2): before, a leader who may edit a member could set it through the API.
 -- No table, policy or grant changes.
 -- -------------------------------------------------------------------------------------
+
+create or replace function app.people_created_at_fixed() returns trigger
+language plpgsql security definer set search_path = ''
+as $$
+begin
+  if app.is_system() then return new; end if;
+  new.created_at := case when tg_op = 'INSERT' then now() else old.created_at end;
+  return new;
+end $$;
+revoke all on function app.people_created_at_fixed() from public, anon, authenticated;
+grant execute on function app.people_created_at_fixed() to service_role;
+create trigger people_created_at_fixed before insert or update of created_at on public.people
+  for each row execute function app.people_created_at_fixed();
 
 create or replace function app.membership_extra_place_guard() returns trigger
 language plpgsql security definer set search_path = ''
@@ -17,8 +32,9 @@ as $$
 begin
   -- The app's own work, and the Leadership team, which follows leaders' roles (migration 58).
   if app.is_system() or (app.in_leadership_sync() and app.is_leadership_unit(new.unit_id)) then return new; end if;
-  -- Joining only: a new live place, or an ended one opened again.
-  if new.status = 'ended' or (tg_op = 'UPDATE' and old.status <> 'ended') then return new; end if;
+  -- Joining only: a new live place, an ended one opened again, or (review 102 N4) a waiting
+  -- one approved, since the member may have left while it waited.
+  if new.status = 'ended' or (tg_op = 'UPDATE' and old.status = new.status) then return new; end if;
 
   if exists (select 1 from public.units u where u.id = new.unit_id and not u.is_active) then
     raise exception 'This team is switched off, so nobody can join it' using errcode = '23514';
@@ -45,6 +61,9 @@ language plpgsql security definer set search_path = ''
 as $$
 begin
   if app.is_system() or (app.in_leadership_sync() and app.is_leadership_unit(new.unit_id)) then return null; end if;
+  -- Review 102 N3: opening an ended place again is adding them again. Other changes of status
+  -- (an approval) are logged as decisions already.
+  if tg_op = 'UPDATE' and not (old.status = 'ended' and new.status <> 'ended') then return null; end if;
   if exists (select 1 from public.people p where p.id = new.person_id and p.created_at < now()) then
     perform app.audit('team_place_added', 'unit_memberships', new.id,
                       jsonb_build_object('person_id', new.person_id, 'unit_id', new.unit_id, 'status', new.status));
@@ -53,5 +72,5 @@ begin
 end $$;
 revoke all on function app.audit_extra_place() from public, anon, authenticated;
 grant execute on function app.audit_extra_place() to service_role;
-create trigger unit_memberships_audit_extra_place after insert on public.unit_memberships
+create trigger unit_memberships_audit_extra_place after insert or update of status on public.unit_memberships
   for each row execute function app.audit_extra_place();

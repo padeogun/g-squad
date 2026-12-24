@@ -15,10 +15,9 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
-import { DataTable } from '../../components/DataTable';
 import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
-import { byId, useChurchRoles, useCommunities, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
+import { useChurchRoles, useCommunities, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
 import {
   changedColumns,
   cleanFaith,
@@ -34,16 +33,15 @@ import {
 import { FAITH_READERS, hasRole, LEADERSHIP_GIVERS, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
 import { membershipRoleChoices } from '../../data/teamRoles';
 import { NotFound } from '../NotFound';
-import { AddToTeam } from './AddToTeam';
 import { MemberGrowth } from './MemberGrowth';
 import { MemberMaturity } from './MemberMaturity';
+import { UnitsCard } from './UnitsCard';
 import { LoadingState } from '../../components/LoadingState';
 import { AskToDelete } from '../admin/DeletionRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
-import { useBoundedRows } from '../../components/useBoundedRows';
 import { PageHeader } from '../../components/PageHeader';
 
-const { Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel, Chip } = TEC;
+const { Card, Button, TextField, SelectField, Checkbox, Notice, RestrictedPanel } = TEC;
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthOptions = [{ value: '', label: 'Month' }, ...MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))];
@@ -242,9 +240,6 @@ function MemberFormInner({ person }: { person?: Person }) {
   const canSetTeci = person ? hasRole(me.data, 'teci_coordinator') : hasRole(me.data, 'teci_coordinator', 'operations_lead');
   const ro = !canEditRecord;
 
-  // One more team for an existing member: the two roles memberships_write lets add anyone.
-  const canAddToTeam = !!person && person.status !== 'left' && (isOps || isCoordinator);
-
   // Unit for a NEW member: a Unit Lead picks one of their units; the Operations Lead any unit.
   // The Operations Lead and G-Squad Coordinator add to any unit (migration 23); a Team Lead to theirs.
   const unitChoices = (units.data ?? []).filter((u) => isServingUnit(u) && (isOps || isCoordinator || myUnits.includes(u.id)));
@@ -365,49 +360,10 @@ function MemberFormInner({ person }: { person?: Person }) {
   }
 
   const hint = (k: string, fallback?: string) => (errors[k] ? `– ${errors[k]}` : fallback);
-  const unitMap = byId(units.data);
-  const roleMap = byId(roles.data);
-  const theirMemberships = (memberships.data ?? []).filter((m) => m.person_id === person?.id);
-  // Four rows, then 'Show all' (cards across the app, 4 Dec 2026).
-  const bUnits = useBoundedRows(theirMemberships);
 
   // 17 Dec 2026 (Paul): "Unsaved changes" beside the save bar, so a leader who scrolled into
   // the side cards knows the record still needs saving. Display only.
   const dirty = faithTouched || JSON.stringify(v) !== JSON.stringify(person ? fromPerson(person) : EMPTY);
-
-  // The Units card: shown in the side column of an existing record (read-only; team roles are
-  // changed on My Unit), so it sits outside the form.
-  const unitsCard = person && (
-    <Card title="Units">
-      {theirMemberships.length === 0 ? (
-        <p>Not in a unit you can see.</p>
-      ) : (
-        <DataTable
-          columns={[
-            { key: 'unit', label: 'Unit' },
-            { key: 'role', label: 'Team role' },
-            { key: 'status', label: 'Status' },
-          ]}
-          rows={bUnits.shown.map((m) => ({
-            id: m.id,
-            unit: unitMap.get(m.unit_id)?.name ?? 'Unit',
-            role: m.church_role_id ? roleMap.get(m.church_role_id)?.name ?? '' : '',
-            // SECURITY REVIEW FIX M04: an ended membership was shown as "Awaiting approval",
-            // suggesting the person was still joining a unit they had left.
-            status:
-              m.status === 'active' ? <Chip tone="ok">Active</Chip>
-              : m.status === 'ended' ? <Chip tone="neutral">Ended</Chip>
-              : <Chip tone="warn">Awaiting approval</Chip>,
-          }))}
-        />
-      )}
-      {bUnits.foot}
-      {/* 24 Dec 2026: one more team for this member. Not for someone who has left G-Squad; and
-          only once their places are loaded, so a team they are in is never offered. */}
-      {canAddToTeam && memberships.data && <AddToTeam person={person} memberships={memberships.data} />}
-      <p className="type-caption" style={{ margin: 0 }}>Team roles are changed by the Team Lead on My Unit.</p>
-    </Card>
-  );
 
   return (
     <>
@@ -611,7 +567,8 @@ function MemberFormInner({ person }: { person?: Person }) {
       {/* The separately saved cards: each has its own button, so they sit apart from the record. */}
       {person && (
         <aside className="app-member-side" aria-label="Units, growth and maturity">
-          {unitsCard}
+          {/* Their teams, with add and remove (24 Dec 2026). */}
+          <UnitsCard person={person} />
           {/* Migration 34: settling in, courses completed and mentoring (saved separately). */}
           <MemberGrowth
             person={person}

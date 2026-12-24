@@ -3010,6 +3010,9 @@ isOneToOne: false
 "end_network_role":
 { Args: { "p_assignment": string }; Returns: undefined
                            },
+"end_team_place":
+{ Args: { "p_place": string }; Returns: Json
+                           },
 "event_attendance_candidates":
 { Args: { "p_on": string,"p_project": string }; Returns: {
               "attended": boolean,"display_name": string,"person_id": string,"rsvp": boolean
