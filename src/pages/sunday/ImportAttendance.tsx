@@ -23,6 +23,7 @@ import {
   type AttendanceImportRow,
   type AttendanceProblem,
 } from '../../data/importAttendance';
+import { sectionName, useReportSections } from '../../data/serviceAttendance';
 import { LoadingState } from '../../components/LoadingState';
 import type { Json } from '../../lib/database.types';
 
@@ -33,6 +34,8 @@ type Built = ReturnType<typeof buildAttendanceImport>;
 export function ImportAttendance() {
   const me = useMe();
   const qc = useQueryClient();
+  // The church's own section names, so the page and the check use the words on the report.
+  const sections = useReportSections();
 
   const [fileName, setFileName] = useState('');
   const [readError, setReadError] = useState<string | null>(null);
@@ -55,7 +58,9 @@ export function ImportAttendance() {
     },
     onSuccess: () => {
       // Invalidate all attendance queries so the report page refreshes.
-      qc.invalidateQueries({ queryKey: ['attendance'] });
+      // SECURITY REVIEW 104 G4: these are the keys the report reads (the old one matched nothing).
+      qc.invalidateQueries({ queryKey: ['service_attendance'] });
+      qc.invalidateQueries({ queryKey: ['service_attendance_date'] });
     },
   });
 
@@ -71,7 +76,7 @@ export function ImportAttendance() {
     setReading(true);
     try {
       const cells = await readSpreadsheet(file);
-      setBuilt(buildAttendanceImport(cells));
+      setBuilt(buildAttendanceImport(cells, sections.data));
     } catch (err) {
       setReadError(err instanceof Error ? err.message : 'The file could not be read.');
     } finally {
@@ -88,7 +93,7 @@ export function ImportAttendance() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
-  if (me.isPending) return <LoadingState />;
+  if (me.isPending || sections.isPending) return <LoadingState />;
 
   if (!isSenior) {
     return (
@@ -126,14 +131,16 @@ export function ImportAttendance() {
       <Card title="1. Prepare the file">
         <p style={{ margin: 0 }}>
           Download the template and fill it in, one row per service date and section. Leave unused
-          columns empty — the app ignores them. For Communications, leave YouTube/Instagram empty
+          columns empty — the app ignores them. For {sectionName(sections.data, 'communications')}, leave YouTube/Instagram empty
           if the channel was not live that week.
         </p>
         <ul className="app-points">
           <li>
             Sections:{' '}
             <span className="type-caption">
-              Service Experience · Junior Church · Teenz Nation · Communications · Assimilation · New Believers
+              {(['service_experience', 'junior_church', 'teenz_nation', 'communications', 'assimilation', 'new_believers'] as const)
+                .map((k) => sectionName(sections.data, k))
+                .join(' · ')}
             </span>
           </li>
           <li>Dates are day first (30/11/2026 or 2026-11-30).</li>
@@ -162,7 +169,7 @@ export function ImportAttendance() {
             className="tec-input app-file-input"
             type="file"
             accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            disabled={reading || save.isPending}
+            disabled={reading || save.isPending || sections.isError}
             onChange={onFile}
           />
         </label>
@@ -173,6 +180,12 @@ export function ImportAttendance() {
             ? `Read ${fileName}: ${built.rows.length} row${built.rows.length === 1 ? '' : 's'} ready, ${problems.length} to fix.`
             : ''}
         </p>
+        {/* SECURITY REVIEW 104 G2: without the names, a correct file would be refused with no reason. */}
+        {sections.isError && (
+          <Notice tone="danger" title="Couldn't load the section names">
+            Check your connection and reload the page before choosing a file.
+          </Notice>
+        )}
         {readError && (
           <Notice tone="danger" title="Couldn't read the file">
             {readError}

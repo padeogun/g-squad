@@ -3068,3 +3068,21 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | F4 | Info | Two rows for the same date and section sent straight to the API: the last wins. The screen refuses them. | None needed. | Accepted | `import_service_attendance` |
 
 `npm run check` and `npm run db:test` (2440 of 2440 checks) pass after the fix. The generated types are unchanged.
+
+## Security review 104 — Attendance sections use the app's team names (migration 84, 24 Dec 2026)
+
+**Date:** 24 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 84, the attendance importer and its test, and the names on the attendance report. Paul (24 Dec 2026): "Match the wordings to what exists in the app". The reviewer read the code before the fixes below; the fixes are covered by the checks, not by a further review.
+
+**Checked and sound:** one church only; the guard still stops people renaming a section; figures are untouched; the built-in names win over the church's, so a row cannot reach the wrong section; the database still checks every row; names are shown as escaped text.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| G1 | Low | The rename does nothing, silently, if a section is not linked to the named team when it runs. | The three links were checked on the live database on 24 Dec 2026; the names are to be checked after the merge. | Accepted | migration 84 |
+| G2 | Low | If the section names failed to load, a correct file was refused with no reason. | The page says so and the file box is off. | Fixed | `ImportAttendance.tsx` |
+| G3 | Low | A section cell saying "constructor" stopped the whole file with an obscure error. Not new. | Only the listed names are looked up. | Fixed | `importAttendance.ts` |
+| G4 | Low | After an import the report could show old figures. Not new. | The report's own queries are refreshed. | Fixed | `ImportAttendance.tsx` |
+| G5 | Info | Two sections with the same name would map to the last. Only a migration can rename a section. | None needed. | Accepted | `importAttendance.ts` |
+
+`npm run check` (525 tests) and `npm run db:test` (2440 of 2440 checks) pass after the fixes. The generated types are unchanged.

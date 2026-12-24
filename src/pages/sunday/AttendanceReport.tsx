@@ -28,6 +28,7 @@ import { parseFigure } from '../../data/programmes';
 import {
   SECTION_FIGURES,
   canFill,
+  sectionName,
   daysSince,
   lastSunday,
   londonToday,
@@ -100,6 +101,9 @@ export function AttendanceReport() {
 
   const all = sections.data ?? [];
   const active = all.filter((s) => s.is_active);
+  // The church's own names for the two children's sections, for the charts and the table.
+  const juniorName = sectionName(all, 'junior_church');
+  const teensName = sectionName(all, 'teenz_nation');
   const activeKeys = active.map((s) => s.section);
   const rows = figures.data ?? [];
   const day = rows.filter((r) => r.service_date === date);
@@ -372,11 +376,13 @@ export function AttendanceReport() {
       {tab === 'insights' && (
         <div className="sa-insights-stack" role="tabpanel" id="sa-view-panel-insights" aria-labelledby="sa-view-tab-insights">
           {/* Chart 1: 12-Week Attendance Trend */}
-          <AttendanceTrendChart weeks={weeklySummaries} selectedDate={date} onSelectDate={pickDate} />
+          <AttendanceTrendChart juniorName={juniorName} teensName={teensName} weeks={weeklySummaries} selectedDate={date} onSelectDate={pickDate} />
 
           {/* Chart 2 & Chart 3 side-by-side on wide screens */}
           <div className="sa-two-col">
             <HallMixChart
+              juniorName={juniorName}
+              teensName={teensName}
               date={date}
               lastWeekDate={lastWeekDate}
               lastYearDate={lastYearDate}
@@ -449,8 +455,8 @@ export function AttendanceReport() {
                   { key: 'service', label: 'Service' },
                   { key: 'adults', label: 'Adults', align: 'right' },
                   { key: 'infants', label: 'Infants', align: 'right' },
-                  { key: 'junior', label: 'Junior Church', align: 'right' },
-                  { key: 'teenz', label: 'Teenz Nation', align: 'right' },
+                  { key: 'junior', label: juniorName, align: 'right' },
+                  { key: 'teenz', label: teensName, align: 'right' },
                   { key: 'inPerson', label: 'In person', align: 'right' },
                   { key: 'online', label: 'Online', align: 'right' },
                   { key: 'guests', label: 'Guests', align: 'right' },
@@ -527,10 +533,14 @@ function SignalCard({
 
 // ---------- Chart 1: Interactive 12-Week Attendance Trend (SVG Stacked Bar + Average Line) ----------
 function AttendanceTrendChart({
+  juniorName,
+  teensName,
   weeks,
   selectedDate,
   onSelectDate,
 }: {
+  juniorName: string;
+  teensName: string;
   weeks: { date: string; rows: AttendanceRow[]; totals: ServiceTotals }[];
   selectedDate: string;
   onSelectDate: (iso: string) => void;
@@ -726,8 +736,8 @@ function AttendanceTrendChart({
       <div className="sa-legend-row">
         <ul className="app-mix-legend" aria-label="Chart key">
           <li><span className="app-mix-swatch" style={{ background: 'var(--data-1)' }} /> Adults</li>
-          <li><span className="app-mix-swatch" style={{ background: 'var(--data-3)' }} /> Junior Church</li>
-          <li><span className="app-mix-swatch" style={{ background: 'var(--data-2)' }} /> Teenz Nation</li>
+          <li><span className="app-mix-swatch" style={{ background: 'var(--data-3)' }} /> {juniorName}</li>
+          <li><span className="app-mix-swatch" style={{ background: 'var(--data-2)' }} /> {teensName}</li>
           <li><span className="app-mix-swatch" style={{ background: 'var(--data-4)' }} /> Infants</li>
           {includeOnline && <li><span className="app-mix-swatch" style={{ background: 'var(--value-5)' }} /> Online</li>}
         </ul>
@@ -739,6 +749,8 @@ function AttendanceTrendChart({
 
 // ---------- Chart 2: Hall & Channel Mix (Single Shared Scale: This Week / Last Week / Last Year) ----------
 function HallMixChart({
+  juniorName,
+  teensName,
   date,
   lastWeekDate,
   lastYearDate,
@@ -746,6 +758,8 @@ function HallMixChart({
   tLast,
   tYear,
 }: {
+  juniorName: string;
+  teensName: string;
   date: string;
   lastWeekDate: string;
   lastYearDate: string;
@@ -776,8 +790,8 @@ function HallMixChart({
           const partial = p.t.inPerson === null || p.t.online === null;
           const segs = [
             { label: 'Adults', val: p.t.adults ?? 0, color: 'var(--data-1)' },
-            { label: 'Junior Church', val: p.t.juniorChurch ?? 0, color: 'var(--data-3)' },
-            { label: 'Teenz Nation', val: p.t.teenzNation ?? 0, color: 'var(--data-2)' },
+            { label: juniorName, val: p.t.juniorChurch ?? 0, color: 'var(--data-3)' },
+            { label: teensName, val: p.t.teenzNation ?? 0, color: 'var(--data-2)' },
             { label: 'Infants', val: p.t.infants ?? 0, color: 'var(--data-4)' },
             { label: 'Online', val: p.t.online ?? 0, color: 'var(--value-5)' },
           ];
@@ -907,7 +921,7 @@ function MinistryBreakdownChart({
   const ministryTabs: TabItem<MinistryTab>[] = [
     { id: 'adults', label: 'Adults' },
     { id: 'junior', label: 'Junior' },
-    { id: 'teens', label: 'Teenz' },
+    { id: 'teens', label: 'Teens' },
     { id: 'online', label: 'Online' },
   ];
 

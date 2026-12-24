@@ -44,6 +44,22 @@ export const SECTION_FIGURES: Record<Exclude<Section, 'communications'>, { key: 
   ],
 };
 
+// The report form's own words for each section, used until the church's names have loaded.
+const DEFAULT_SECTION_NAMES: Record<Section, string> = {
+  service_experience: 'Service Experience',
+  junior_church: 'Junior Church',
+  teenz_nation: 'Teenz Nation',
+  communications: 'Communications',
+  assimilation: 'Assimilation',
+  new_believers: 'New Believers',
+};
+
+// What this church calls a section (migration 84: TEC Manchester uses its team names), so every
+// chart and table says the same as the section cards.
+export function sectionName(sections: Pick<SectionRow, 'section' | 'name'>[] | undefined, key: Section): string {
+  return sections?.find((s) => s.section === key)?.name ?? DEFAULT_SECTION_NAMES[key];
+}
+
 const n = (v: number | null | undefined) => v ?? 0;
 
 export interface ServiceTotals {
