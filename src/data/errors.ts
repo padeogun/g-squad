@@ -30,6 +30,10 @@ export function friendlyError(err: unknown): string {
   // Migration 60 (review 68, Y14): one value per team per month.
   if (e.code === '23505' && /unit_month_needs_one_per_month/.test(msg))
     return 'That month already has a value for this team. Reload the page and try again.';
+  // 24 Dec 2026: adding a member to one more team. Someone else may have just added them, or
+  // given the team its Team Lead (the trigger's own sentence, or the index if both raced).
+  if (e.code === '23505' && /unit_memberships_live/.test(msg)) return 'They already have a place in that team.';
+  if (e.code === '23505' && /unit_memberships_one_team_lead|already has a Team Lead/.test(msg)) return 'This team already has a Team Lead.';
   // 23505 = unique violation, e.g. two units with the same name.
   if (e.code === '23505') return 'That name is already in use. Choose a different one.';
   // 23503 = foreign key: something still uses this record.

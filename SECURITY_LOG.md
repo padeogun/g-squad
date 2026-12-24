@@ -3012,3 +3012,42 @@ Score 84/100; U02 accepted by Paul. `npm run check` (497 tests) and `npm run db:
 Also fixed here: two of migration 79's checks signed in as a test user that doesn't exist (`gc`; the Coordinator is `coord`), which had left the database checks failing on `main`. The generated types gain a `newsletter_photos` link that migration 79 left out.
 
 `npm run check` (510 tests) and `npm run db:test` (2397 of 2397 checks) pass.
+
+## Security review 101 — Add an existing member to another team (migration 81, 24 Dec 2026)
+
+**Date:** 24 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `AddToTeam.tsx` and its test, `MemberForm.tsx`, `src/data/people.ts`, `src/data/errors.ts` and the new database checks. The G-Squad Coordinator and Operations Lead can give an existing member a place in one more team from the member's page. The database already allowed this (migration 23); no screen did it. The review covered the change before migration 81, which was written to fix L2 and L3 and is covered by its own checks, not by a second review.
+
+**Checked and sound:** only those two roles can add an existing member; person, team and role are tied to the caller's church; the team limit is locked per person and the database sets the status and approver; the Leadership team, another team's roles and a second Team Lead or Deputy are refused; the support view stays read-only; a double press cannot add a place twice.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M1 | Medium | The confirm message said only that the team's leaders would "see the record". They also see faith details, and the Team Lead can change the record. | The message says so, and names the Purpose Head. | Fixed | `AddToTeam.tsx` |
+| L1 | Low | While a place waits for approval, the new team's leaders can already read and change the record (faith details wait). Not new. | The "Waiting for approval" notice says they can already see it. Paul, 24 Dec 2026, on whether they should wait: "No need to wait for approval". | Accepted (Paul) | `AddToTeam.tsx`, `app.can_read_person` |
+| L2 | Low | The database accepted a member who has left, and a team that is switched off; only the screen kept them out. Not new, but easier to reach. | `app.membership_extra_place_guard` refuses both. | Fixed | migration 81 |
+| L3 | Low | An addition under the limit left no record of who made it. Not new, but easier to reach. | `app.audit_extra_place` logs `team_place_added` with ids only. Ending a place is logged by migration 82. | Fixed | migrations 81, 82 |
+| I1 | Info | Trigger messages are raised before row-level security refuses, so a leader holding a member's id could learn, for example, that they are a Deputy. Not new. | Not changed here. | Open | membership triggers |
+| I2 | Info | The checks did not cover members who have left or switched-off teams. | Added. | Fixed | `10_access_and_rules.sql` |
+
+`npm run check` (514 tests) and `npm run db:test` (2407 of 2407 checks) pass after the fixes. The generated types are unchanged.
+
+## Security review 102 — Take a member out of a team (migration 82, and migration 81, 24 Dec 2026)
+
+**Date:** 24 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 82, `UnitsCard.tsx`, `useEndTeamPlace`, their checks, and migration 81, which review 101 had not seen. Paul (24 Dec 2026): "Yes, build it". The G-Squad Coordinator, the Operations Lead or a team's Team Lead ends a member's place from the member's page. The reviewer read the code before the fixes below; the fixes are covered by the checks, not by a further review.
+
+**Checked and sound:** only those three can call `end_team_place`, on an active account and in their own church; unknown and forbidden places give the same answer; it skips row-level security only, so every membership trigger still applies (Leadership team, Team Lead places); proxies gain nothing; it is not open to the support view; a double press or a simultaneous approval is safe; the audit rows hold ids only.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| N1 | Medium | After removing someone, a leader could be sent to a screen they can't use (the Coordinator to the rota, a Team Lead to Leaders), so bookings and roles might be left behind. | The message depends on the role, and gives the dates still booked. | Fixed | `UnitsCard.tsx`, `end_team_place` |
+| N2 | Low | Migration 81 relies on `people.created_at`, which a leader who may edit a member could change through the API. | The database now fixes it. | Fixed | migration 81 |
+| N3 | Low | Opening an ended place again through the API was not logged. | Logged as `team_place_added`. | Fixed | migration 81 |
+| N4 | Low | A waiting place could be approved after the member left or the team was switched off. | The same guard now covers approval. | Fixed | migration 81 |
+| N5 | Low | A Team Lead's copy of the member's record stayed in the browser after the removal. | Marked out of date, so the next page asks the database again. It stays on the open page until they move on. | Fixed in part | `people.ts` |
+| N6 | Low | Gaps in the checks. | Added for the Leadership team, approval, reopening, what is reported, and a withdrawal logged once. Another church, a switched-off account and a Deputy caller rest on helpers checked elsewhere. | Fixed in part | `10_access_and_rules.sql` |
+| N7 | Info | Anonymising a member while one of their places is being ended could deadlock; Postgres stops one safely. Not new. | None needed. | Accepted | membership triggers |
+
+`npm run check` (520 tests) and `npm run db:test` (2427 of 2427 checks) pass after the fixes.

@@ -6,10 +6,11 @@
 // Faith fields are NOT here: they are read and written only through get_person_faith /
 // set_person_faith (see faith helpers at the bottom), which check access and log every view.
 // -------------------------------------------------------------------------------------
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
 import { selectPeople } from './peopleSource';
+import { isServingUnit } from './reference';
 
 export type Person = Database['public']['Tables']['people']['Row'];
 export type PersonInsert = Database['public']['Tables']['people']['Insert'];
@@ -98,6 +99,58 @@ export const useMemberships = () =>
       return data as Membership[];
     },
   });
+
+// Teams an existing member can still join: active serving teams (never the Leadership team,
+// which follows leaders' roles) they are not already in or waiting to join.
+export function teamsToJoin<U extends { id: string; is_active: boolean; is_leadership: boolean }>(
+  units: U[],
+  theirs: Pick<Membership, 'unit_id' | 'status'>[],
+): U[] {
+  const held = new Set(theirs.filter((m) => m.status !== 'ended').map((m) => m.unit_id));
+  return units.filter((u) => isServingUnit(u) && !held.has(u.id));
+}
+
+// One more team for an existing member (24 Dec 2026). A new row, so their other places and any
+// ended place in the same team (their history) are untouched. The status is read back because
+// the database chooses it: 'pending_approval' when they are at the church's team limit (R3).
+export const useAddToTeam = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { personId: string; unitId: string; roleId: string | null }) => {
+      const { data, error } = await supabase
+        .from('unit_memberships')
+        .insert({ person_id: v.personId, unit_id: v.unitId, church_role_id: v.roleId })
+        .select('id, status')
+        .single();
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      // The places themselves, team figures, and the Coordinator's list of approvals.
+      for (const key of ['memberships', 'dashboard', 'serving_approvals']) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+};
+
+// Take a member out of one team (migration 82). The database ends the place and answers with
+// what is left to tidy: the dates they are still booked, and whether their sign-in still leads the team.
+export const useEndTeamPlace = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (placeId: string) => {
+      const { data, error } = await supabase.rpc('end_team_place', { p_place: placeId });
+      if (error) throw error;
+      const r = data as { upcoming: string[]; still_leads: boolean };
+      return { upcoming: r.upcoming, stillLeads: r.still_leads };
+    },
+    onSuccess: () => {
+      // Review 102 N5: a Team Lead may no longer read this member. Marked stale without
+      // refetching now, so the result stays on screen; the next page asks the database again.
+      void qc.invalidateQueries({ queryKey: ['people'], refetchType: 'none' });
+      for (const key of ['memberships', 'dashboard', 'serving_approvals']) void qc.invalidateQueries({ queryKey: [key] });
+    },
+  });
+};
 
 // "Ada Obi" style display name.
 export const fullName = (p: Pick<Person, 'first_name' | 'surname'>) => `${p.first_name} ${p.surname}`;
