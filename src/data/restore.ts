@@ -7,6 +7,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { lapsedCheck } from '../lib/saveBanner';
 import type { Json } from '../lib/database.types';
 
 export interface RestoreRequest {
@@ -59,6 +60,7 @@ export function useRestoreActions() {
     onSuccess: refresh,
   });
   const decide = useMutation({
+    meta: { banner: { check: lapsedCheck } },
     mutationFn: async (v: { id: string; approve: boolean }) => {
       const { data, error } = await supabase.rpc('decide_attendance_restore', { p_id: v.id, p_approve: v.approve });
       if (error) throw error;

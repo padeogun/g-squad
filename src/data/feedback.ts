@@ -41,6 +41,7 @@ export const useFeedbackList = () =>
 export const useSubmitFeedback = () => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { banner: { saved: 'Feedback sent', notSaved: 'Feedback not sent' } },
     mutationFn: async ({
       category,
       body,

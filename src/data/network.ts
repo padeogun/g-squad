@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Database } from '../lib/database.types';
 import { supabase } from '../lib/supabase';
+import { partlySaved } from '../lib/saveBanner';
 
 export type NetworkRole = Database['public']['Enums']['network_role'];
 
@@ -197,14 +198,17 @@ async function invokeNetworkAdmin(body: Record<string, unknown>): Promise<Record
   const { data, error } = await supabase.functions.invoke('network-admin', { body });
   if (error) {
     let msg = error.message;
+    let partial = false;
     try {
       const ctx = (error as { context?: Response }).context;
       const j = ctx ? await ctx.json() : null;
       if (j?.error) msg = String(j.error);
+      partial = j?.partial === true;
     } catch {
       /* keep the generic message */
     }
-    throw new Error(msg);
+    // `partial`: the function finished some of its steps before this one failed.
+    throw partial ? partlySaved(new Error(msg)) : new Error(msg);
   }
   return (data ?? {}) as Record<string, unknown>;
 }

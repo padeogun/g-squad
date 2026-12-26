@@ -134,7 +134,7 @@ Deno.serve(async (req) => {
     ]);
     if (errOld) { await giveBack(); return json(502, { error: errOld }, cors); }
     const { error: doneErr } = await asCaller.rpc('finish_signin_email_change', { p_id: reqId, p_sent: true });
-    if (doneErr) return json(500, { error: 'Sent, but the request could not be closed' }, cors);
+    if (doneErr) return json(500, { error: 'Sent, but the request could not be closed', partial: true }, cors);
     return json(200, { status: 'leader_asked' }, cors);
   }
 
@@ -156,11 +156,12 @@ Deno.serve(async (req) => {
       return json(409, { error: 'This request is not waiting for you' }, cors);
     }
 
+    // `partial` tells the app that earlier steps did happen, so it doesn't say nothing was saved.
     // Block sign-in first, then end roles and switch the account off.
     const { error: banErr } = await admin.auth.admin.updateUserById(rq.user_id as string, { ban_duration: BLOCK_SIGN_IN });
-    if (banErr) return json(502, { error: 'Approved, but sign-in could not be blocked yet; try again' }, cors);
+    if (banErr) return json(502, { error: 'Approved, but sign-in could not be blocked yet; try again', partial: true }, cors);
     const { error: finErr } = await admin.rpc('finish_leader_deletion', { p_id: reqId });
-    if (finErr) return json(500, { error: 'Approved and sign-in blocked, but roles could not be ended yet; try again' }, cors);
+    if (finErr) return json(500, { error: 'Approved and sign-in blocked, but roles could not be ended yet; try again', partial: true }, cors);
     return json(200, { status: 'applied' }, cors);
   }
 

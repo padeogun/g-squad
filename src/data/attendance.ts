@@ -91,7 +91,9 @@ export function useMarkAttendance(projectId: string, day: string) {
           .delete()
           .eq('project_id', projectId)
           .eq('person_id', a.personId)
-          .eq('attended_on', day);
+          .eq('attended_on', day)
+          .select('person_id')
+          .single();
         if (error) throw error;
       }
     },
@@ -162,7 +164,7 @@ export function useRemoveCommitteeMember(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('project_committee_members').delete().eq('id', id).eq('project_id', projectId);
+      const { error } = await supabase.from('project_committee_members').delete().eq('id', id).eq('project_id', projectId).select('id').single();
       if (error) throw error;
     },
     onSuccess: () => {

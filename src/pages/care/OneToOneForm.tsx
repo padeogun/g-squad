@@ -22,6 +22,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
+import { partlySaved } from '../../lib/saveBanner';
 import { friendlyError } from '../../data/errors';
 import { byId, useUnits } from '../../data/reference';
 import { usePersonNames } from '../../data/people';
@@ -202,7 +203,7 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
       // The walk with God only when written or changed this visit (it is read only on request).
       if (walkTouched) {
         const { error: e } = await supabase.rpc('set_one_to_one_walk', { p_one_to_one: otoId!, p_notes: walk });
-        if (e) throw e;
+        if (e) throw partlySaved(e); // the one-to-one itself is already saved
       }
       // Leadership questions: save what was typed; an emptied answer is removed.
       for (const p of asked) {
@@ -216,12 +217,12 @@ function Form({ oto, unitId, personId }: { oto: OneToOne | null; unitId: string;
           : prev
             ? await supabase.from('one_to_one_answers').delete().eq('id', prev.id).select('id').single()
             : { error: null };
-        if (r.error) throw r.error;
+        if (r.error) throw partlySaved(r.error);
       }
       // A pastoral check-in: a flag only (no reasons); an open one already counts.
       if (flag) {
         const { error: e } = await supabase.from('checkin_flags').insert({ person_id: personId, source: 'manual', status: 'open', raised_by: me.data!.id });
-        if (e && e.code !== '23505') throw e;
+        if (e && e.code !== '23505') throw partlySaved(e);
       }
       return otoId!;
     },
@@ -525,6 +526,7 @@ function WalkPanel({ oto, canWrite, value, onChange, onLoaded, className }: { ot
   });
   const [shown, setShown] = useState<boolean>(access === 'edit');
   const read = useMutation({
+    meta: { banner: false }, // opens restricted text: nothing is saved
     mutationFn: async () => {
       const { data, error } = await supabase.rpc('get_one_to_one_walk', { p_one_to_one: oto!.id });
       if (error) throw error;

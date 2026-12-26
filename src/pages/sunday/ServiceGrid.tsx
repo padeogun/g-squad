@@ -781,7 +781,7 @@ function AttachedBlocks({ grid, canEdit, onChange }: { grid: Grid; canEdit: bool
         ? await supabase
             .from('service_grid_blocks')
             .insert({ grid_id: grid.id, block_id: blockId, position: Math.min(50, (attached.data?.length ?? 0) + 1) })
-        : await supabase.from('service_grid_blocks').delete().eq('grid_id', grid.id).eq('block_id', blockId);
+        : await supabase.from('service_grid_blocks').delete().eq('grid_id', grid.id).eq('block_id', blockId).select('block_id').single();
       if (error) throw error;
     },
     onSuccess: onChange,

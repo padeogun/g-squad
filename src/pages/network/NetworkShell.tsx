@@ -20,6 +20,7 @@ import { CollapsibleNav } from '../../app/CollapsibleNav';
 import { isNavCurrent } from '../../app/navigation';
 import { DialogProvider } from '../../components/ConfirmDialog';
 import { LoadingState } from '../../components/LoadingState';
+import { SaveBanner } from '../../components/SaveBanner';
 import { TwoStep } from '../../components/TwoStep';
 import { friendlyError } from '../../data/errors';
 import { supabase } from '../../lib/supabase';
@@ -181,6 +182,7 @@ export function NetworkShell() {
           <CollapsibleNav logo={tecMark} groups={groups} footer={footer} />
         </div>
         <div className="app-main">
+          <SaveBanner />
           <main className="app-content" id="main" tabIndex={-1}>
             {supportView && (
               // Always on screen in a view, so nobody mistakes it for the leader's own session.

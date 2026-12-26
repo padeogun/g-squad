@@ -18,6 +18,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { Tabs, type TabItem } from '../../components/Tabs';
 import { supabase } from '../../lib/supabase';
+import { fileLeftCheck, partlySaved } from '../../lib/saveBanner';
 import { friendlyError } from '../../data/errors';
 import { byId, useUnits } from '../../data/reference';
 import { isoToLondon, useInputs } from '../../data/projects';
@@ -136,6 +137,7 @@ export function Issue() {
     onError: () => refresh(id),
   });
   const test = useMutation({
+    meta: { banner: false }, // a test email, not a save: the note below says how many it reached
     mutationFn: () => callSender({ action: 'test', issue_id: id! }),
     onSuccess: (r) => setNote(`Test sent to ${r.sent ?? 0} address${r.sent === 1 ? '' : 'es'} on the test list.`),
   });
@@ -697,7 +699,7 @@ function CardsEditor({
       const key = itemKey(data.id);
       const next = addCard(layout, key);
       const { error: e2 } = await supabase.from('newsletter_issues').update({ layout: next }).eq('id', issue.id).select('id').single();
-      if (e2) throw e2;
+      if (e2) throw partlySaved(e2); // the card exists, but is not in the layout
       return key;
     },
     onSuccess: (key) => {
@@ -1347,18 +1349,21 @@ function GalleryCard({
   });
 
   const patchPhoto = useMutation({
-    mutationFn: async ({ photoId, patch }: { photoId: string; patch: { caption?: string | null; alt_text?: string; position?: number; agreement_ticked?: boolean } }) => {
+    mutationFn: async ({ photoId, patch, isSecond }: { isSecond?: boolean; photoId: string; patch: { caption?: string | null; alt_text?: string; position?: number; agreement_ticked?: boolean } }) => {
       const { error } = await supabase.from('newsletter_photos').update(patch).eq('id', photoId).select('id').single();
-      if (error) throw error;
+      // The second half of a swap: the first photo has already moved.
+      if (error) throw isSecond ? partlySaved(error) : error;
     },
     onSuccess: onSaved,
   });
 
   const removePhoto = useMutation({
+    meta: { banner: { check: fileLeftCheck } },
     mutationFn: async (photo: Photo) => {
       const { error } = await supabase.from('newsletter_photos').delete().eq('id', photo.id).select('id').single();
       if (error) throw error;
-      await supabase.storage.from(NEWSLETTER_MEDIA_BUCKET).remove([photo.storage_path]);
+      const file = await supabase.storage.from(NEWSLETTER_MEDIA_BUCKET).remove([photo.storage_path]);
+      return { fileLeft: !!file.error || !file.data?.length };
     },
     onSuccess: onSaved,
   });
@@ -1368,7 +1373,7 @@ function GalleryCard({
     const b = photos[idx + dir];
     if (!a || !b) return;
     await patchPhoto.mutateAsync({ photoId: a.id, patch: { position: b.position === a.position ? idx + dir + 1 : b.position } });
-    await patchPhoto.mutateAsync({ photoId: b.id, patch: { position: a.position === b.position ? idx + 1 : a.position } });
+    await patchPhoto.mutateAsync({ isSecond: true, photoId: b.id, patch: { position: a.position === b.position ? idx + 1 : a.position } });
   };
 
   const busy = upload.isPending || patchPhoto.isPending || removePhoto.isPending;

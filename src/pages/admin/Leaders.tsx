@@ -124,6 +124,7 @@ export function Leaders() {
   // Sends a fresh invitation link (invite-leader, resend mode). The function finds the email
   // address itself and refuses anyone who has already accepted.
   const resend = useMutation({
+    meta: { banner: { saved: 'Invitation sent', notSaved: 'Invitation not sent' } },
     mutationFn: async (userId: string) => {
       const { error } = await supabase.functions.invoke('invite-leader', { body: { resend_user_id: userId } });
       if (error) {
@@ -186,7 +187,7 @@ export function Leaders() {
   // Remove one role. The database refuses if this leader may not.
   const removeRole = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('role_assignments').delete().eq('id', id);
+      const { error } = await supabase.from('role_assignments').delete().eq('id', id).select('id').single();
       if (error) throw error;
     },
     onSuccess: () => {

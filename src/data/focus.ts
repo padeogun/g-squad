@@ -10,6 +10,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { partlySaved } from '../lib/saveBanner';
 import type { Database } from '../lib/database.types';
 import type { Me } from '../auth/useMe';
 
@@ -160,19 +161,23 @@ export function useSaveAim(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (a: { area: FocusArea; is_primary: boolean; intended_outcome: string; target_count: number | null }) => {
+      let movedMain = false;
       if (a.is_primary) {
-        const { error: e1 } = await supabase
+        const { data: unmarked, error: e1 } = await supabase
           .from('project_focus')
           .update({ is_primary: false })
           .eq('project_id', projectId)
           .eq('is_primary', true)
-          .neq('area', a.area);
+          .neq('area', a.area)
+          .select('area');
         if (e1) throw e1;
+        movedMain = unmarked.length > 0;
       }
       const { error } = await supabase
         .from('project_focus')
         .upsert({ project_id: projectId, ...a, intended_outcome: a.intended_outcome.trim() }, { onConflict: 'project_id,area' });
-      if (error) throw error;
+      // The old main area has already been unmarked above.
+      if (error) throw movedMain ? partlySaved(error) : error;
     },
     onSuccess: () => refreshEvent(qc, projectId),
   });
@@ -182,7 +187,7 @@ export function useRemoveAim(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (area: FocusArea) => {
-      const { error } = await supabase.from('project_focus').delete().eq('project_id', projectId).eq('area', area);
+      const { error } = await supabase.from('project_focus').delete().eq('project_id', projectId).eq('area', area).select('area').single();
       if (error) throw error;
     },
     onSuccess: () => refreshEvent(qc, projectId),
@@ -262,7 +267,9 @@ export function useSaveReflection(unitId: string) {
           .delete()
           .eq('unit_id', unitId)
           .eq('quarter_start', r.quarter_start)
-          .eq('area', r.area);
+          .eq('area', r.area)
+          .select('area')
+          .single();
         if (error) throw error;
         return;
       }

@@ -6,6 +6,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { mustChange } from './errors';
 import { hasRole, useMe } from '../auth/useMe';
 import { byId, useLeaders, usePurposes, useUnits } from './reference';
 import { noticeText } from './notices';
@@ -68,10 +69,11 @@ export function useAttention() {
   const seen = useMutation({
     mutationFn: async (v: { source: 'appointment' | 'notice'; ids: string[] }) => {
       const now = new Date().toISOString();
-      const { error } = v.source === 'appointment'
-        ? await supabase.from('leadership_notices').update({ seen_at: now }).in('id', v.ids)
-        : await supabase.from('leader_notices').update({ seen_by: me.data?.id ?? null, seen_at: now }).in('id', v.ids);
+      const { data, error } = v.source === 'appointment'
+        ? await supabase.from('leadership_notices').update({ seen_at: now }).in('id', v.ids).select('id')
+        : await supabase.from('leader_notices').update({ seen_by: me.data?.id ?? null, seen_at: now }).in('id', v.ids).select('id');
       if (error) throw error;
+      mustChange(data);
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['leadership-notices'] });
@@ -110,7 +112,8 @@ export function useAttention() {
             : 'This anonymises their member record for good. It cannot be undone.';
           if (!window.confirm(`Approve deleting ${r.subject_name ?? 'them'}? ${what}`)) return null;
         }
-        await deletion.decide.mutateAsync({ request: r, approve: a.do !== 'decline' });
+        const outcome = await deletion.decide.mutateAsync({ request: r, approve: a.do !== 'decline' });
+        if (outcome === 'expired') return 'This request had lapsed, so nothing was changed.';
         return a.do === 'decline' ? 'Declined.' : 'Approved: deletion done.';
       }
       case 'signin':

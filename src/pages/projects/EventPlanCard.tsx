@@ -227,6 +227,7 @@ function SafeguardingPanel({ projectId, canManage, canApprove }: { projectId: st
   const [draft, setDraft] = useState('');
   const mayRead = canManage || canApprove || hasRole(me.data, 'resident_pastor', 'pastoral_lead');
   const read = useMutation({
+    meta: { banner: false }, // opens restricted text: nothing is saved
     mutationFn: async () => {
       const { data, error } = await supabase.rpc('get_event_safeguarding', { p_project: projectId });
       if (error) throw error;
