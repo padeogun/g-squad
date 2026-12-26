@@ -68,6 +68,15 @@ export function NewProject() {
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const save = useMutation({
+    meta: {
+      banner: {
+        // The project can be saved without its planning form (see planError below).
+        check: (d) =>
+          (d as { planError: unknown }).planError
+            ? { title: 'Project saved, but its planning form was not started', detail: 'Start the form from the project page.' }
+            : null,
+      },
+    },
     mutationFn: async () => {
       const starts = londonToIso(v.start_date, v.start_time);
       const ends = londonToIso(v.end_date || v.start_date, v.end_time);

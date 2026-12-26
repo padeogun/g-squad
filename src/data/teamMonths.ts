@@ -14,6 +14,8 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { mustChange } from './errors';
+import { partlySaved } from '../lib/saveBanner';
 
 export interface MonthNeed {
   id: string;
@@ -138,8 +140,10 @@ export function useSaveMonthNeeds() {
         if (error) throw error;
       }
       if (remove.length) {
-        const { error } = await supabase.from('unit_month_needs').delete().in('id', remove);
-        if (error) throw error;
+        const { data, error } = await supabase.from('unit_month_needs').delete().in('id', remove).select('id');
+        if (error) throw upsert.length ? partlySaved(error) : error;
+        // With other months just saved, a month already cleared by someone else is no failure.
+        if (!upsert.length) mustChange(data);
       }
     },
     // Monthly values change spare capacity and the dashboards' targets, so refresh those too.

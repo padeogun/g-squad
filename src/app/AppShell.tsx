@@ -19,6 +19,7 @@ import { getSupportView } from '../lib/supportView';
 import { endSupportView, useMySupportAdmin } from '../data/support';
 import { SupportStart } from '../pages/admin/SupportStart';
 import { LoadingState } from '../components/LoadingState';
+import { SaveBanner } from '../components/SaveBanner';
 import { DialogProvider } from '../components/ConfirmDialog';
 import { CommandPalette, type CommandItem } from '../components/CommandPalette';
 import { useNetworkStatus } from '../data/network';
@@ -383,6 +384,8 @@ export function AppShell() {
               </button>
             </div>
           </div>
+          {/* "Changes saved" / "Changes not saved", just under the island on every page. */}
+          <SaveBanner />
         </header>
 
         {/* Mobile slide-over drawer (hidden on desktop where the Floating Island owns navigation) */}

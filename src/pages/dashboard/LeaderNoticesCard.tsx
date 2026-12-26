@@ -10,7 +10,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
-import { friendlyError } from '../../data/errors';
+import { friendlyError, mustChange } from '../../data/errors';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
 import { leaderNoticeText, type LeaderNotice } from '../../data/leaderNotices';
@@ -41,9 +41,10 @@ export function LeaderNoticesCard({ history = false }: { history?: boolean } = {
   // The database records who ticked it and when, whatever is sent.
   const seen = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { error } = await supabase.from('leader_notices')
-        .update({ seen_by: me.data?.id ?? null, seen_at: new Date().toISOString() }).in('id', ids);
+      const { data, error } = await supabase.from('leader_notices')
+        .update({ seen_by: me.data?.id ?? null, seen_at: new Date().toISOString() }).in('id', ids).select('id');
       if (error) throw error;
+      mustChange(data);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['leader-notices'] }),
   });

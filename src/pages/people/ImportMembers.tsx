@@ -48,6 +48,8 @@ export function ImportMembers() {
   const refsReady = !!(units.data && roles.data && stages.data && teci.data);
 
   const save = useMutation({
+    // Everyone was already on record: nothing was saved, and the page says how many were skipped.
+    meta: { banner: { check: (d) => ((d as { added: number }).added === 0 ? 'none' : null) } },
     mutationFn: async (b: Built) => {
       const { data, error } = await supabase.rpc('import_members', {
         p_rows: b.rows.map(({ display: _display, ...r }) => r) as unknown as Json,

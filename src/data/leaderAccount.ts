@@ -10,20 +10,24 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { lapsedCheck, partlySaved } from '../lib/saveBanner';
 
 // The function returns { error } with a non-2xx status: surface that sentence.
 async function invokeAccount(body: Record<string, unknown>): Promise<string> {
   const { data, error } = await supabase.functions.invoke('leader-account', { body });
   if (error) {
     let msg = error.message;
+    let partial = false;
     try {
       const ctx = (error as { context?: Response }).context;
       const j = ctx ? await ctx.json() : null;
       if (j?.error) msg = String(j.error);
+      partial = j?.partial === true;
     } catch {
       /* keep the generic message */
     }
-    throw new Error(msg);
+    // `partial`: the function finished some of its steps before this one failed.
+    throw partial ? partlySaved(new Error(msg)) : new Error(msg);
   }
   return String((data as { status?: string } | null)?.status ?? 'ok');
 }
@@ -75,6 +79,7 @@ export function useLeaderDetailsChange(userId: string, isSelf: boolean) {
   // when "secure email change" is on). Another leader's (review 57 T01, migration 55): the
   // Coordinator only asks; the Deputy Resident Pastor approves before any link is sent.
   const signin = useMutation({
+    meta: { banner: { saved: 'Request sent', notSaved: 'Request not sent' } }, // nothing changes until it is confirmed
     mutationFn: async (email: string) => {
       if (isSelf) {
         const { error } = await supabase.auth.updateUser({ email: email.trim() });
@@ -139,6 +144,7 @@ export function useDeletionActions() {
   // Approving a leader deletion also blocks sign-in, so it goes through the Edge Function;
   // a member is anonymised by the database directly. Declining is the same for both.
   const decide = useMutation({
+    meta: { banner: { check: lapsedCheck } },
     mutationFn: async (v: { request: DeletionRequest; approve: boolean }) => {
       if (v.approve && v.request.kind === 'leader') return invokeAccount({ action: 'approve_leader_deletion', request_id: v.request.id });
       const { data, error } = await supabase.rpc('decide_deletion', { p_id: v.request.id, p_approve: v.approve });

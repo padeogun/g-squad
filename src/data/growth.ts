@@ -111,7 +111,7 @@ export function useToggleStep(personId: string) {
         const { error } = await supabase.from('assimilation_steps').insert({ person_id: personId, step: a.step, ...(a.doneOn ? { done_on: a.doneOn } : {}) });
         if (error) throw error;
       } else {
-        const { error } = await supabase.from('assimilation_steps').delete().eq('person_id', personId).eq('step', a.step);
+        const { error } = await supabase.from('assimilation_steps').delete().eq('person_id', personId).eq('step', a.step).select('step').single();
         if (error) throw error;
       }
     },
@@ -155,7 +155,7 @@ export function useRemoveCourse(personId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('course_completions').delete().eq('id', id).eq('person_id', personId);
+      const { error } = await supabase.from('course_completions').delete().eq('id', id).eq('person_id', personId).select('id').single();
       if (error) throw error;
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['growth'] }),
@@ -205,7 +205,7 @@ export function useRemovePairing(personId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('member_mentors').delete().eq('id', id).eq('person_id', personId);
+      const { error } = await supabase.from('member_mentors').delete().eq('id', id).eq('person_id', personId).select('id').single();
       if (error) throw error;
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['growth'] }),
@@ -216,7 +216,7 @@ export function useEndPairing(personId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (a: { id: string; endedOn: string }) => {
-      const { error } = await supabase.from('member_mentors').update({ ended_on: a.endedOn }).eq('id', a.id).eq('person_id', personId);
+      const { error } = await supabase.from('member_mentors').update({ ended_on: a.endedOn }).eq('id', a.id).eq('person_id', personId).select('id').single();
       if (error) throw error;
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['growth'] }),
