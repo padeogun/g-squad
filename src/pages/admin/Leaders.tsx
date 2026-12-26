@@ -43,6 +43,7 @@ import { AskToDelete, DeletionRequests } from './DeletionRequests';
 import { SigninRequests } from './SigninRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 import { useConfirm } from '../../components/ConfirmDialog';
+import { HandoverOpsLead } from './HandoverOpsLead';
 
 const { Card, Button, TextField, SelectField, Notice, Chip, Segmented, StatTile } = TEC;
 
@@ -338,6 +339,9 @@ export function Leaders() {
           until then.
         </Notice>
       )}
+
+      {/* Migration 85: while the go-live set-up waits, the Resident Pastor names the next Operations Lead. */}
+      <HandoverOpsLead />
 
       {resend.isSuccess && (
         <Notice tone="ok" title="Invitation sent again">
