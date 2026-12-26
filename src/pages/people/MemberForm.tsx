@@ -16,6 +16,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
+import { partlySaved } from '../../lib/saveBanner';
 import { friendlyError } from '../../data/errors';
 import { useChurchRoles, useCommunities, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
 import {
@@ -340,7 +341,12 @@ function MemberFormInner({ person }: { person?: Person }) {
         const { error } = await supabase.from('people').update(patch).eq('id', person.id).select('id').single();
         if (error) throw error;
       }
-      if (sendFaith) await saveFaith(person.id, f);
+      if (sendFaith) {
+        await saveFaith(person.id, f).catch((e: object) => {
+          // The rest of the record, if any of it changed, is already saved.
+          throw Object.keys(patch).length > 0 ? partlySaved(e) : e;
+        });
+      }
       return person.id;
     },
     onSuccess: (pid) => {

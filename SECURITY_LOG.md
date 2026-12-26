@@ -3112,3 +3112,31 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | H08 | Info | `handover_ops_lead` keeps user ids after it is applied. They go when the account is deleted. | None needed: ids only, one row per church. | Accepted | migration 85 |
 
 `npm run check` (533 tests) and `npm run db:test` (2462 of 2462 checks) pass after the fixes. The generated types are updated.
+
+## Security review 106 — Banners for changes saved and not saved (26 Dec 2026)
+
+**Date:** 26 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `saveBanner.ts`, `queryClient.ts`, `SaveBanner.tsx`, both shells, and the saves that now check that a record was really changed. Paul (26 Dec 2026): a light green banner at the top of the app when changes are saved, a light red one when they are not. No migration. The reviewer read the code before the fixes below; the fixes are covered by new checks, not by a further review.
+
+**Checked and sound:**
+- **No restricted text.** The banner never shows what was typed or read, only fixed words and the same error sentence the screen shows. Opening the walk-with-God or safeguarding notes shows no banner.
+- **No injection.** Titles and details are plain React text.
+- **Not kept.** The message lives in memory only and clears when a shell opens or closes.
+- **Stricter saves.** Several deletes and updates that row-level security refused without an error now fail visibly. The reviewer found no save that worked before and would now be refused.
+- **Offline.** Saves are no longer queued silently and sent later, and nothing is sent twice.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| B1 | Medium | Approving a deletion or restore request that had lapsed did nothing, but showed green, and the Attention list said "deletion done". | Both say nothing was changed. | Fixed | `leaderAccount.ts`, `restore.ts`, `useAttention.ts` |
+| B2 | Medium | If the connection dropped after the database saved, "Changes not saved" would be untrue and could lead to a duplicate. | It says the save could not be confirmed, and to check first. "Not saved" is kept for saves started offline. | Fixed | `queryClient.ts` |
+| B3 | Low | A save still running at sign-out could report to the next person at the same computer. | Each save is tied to its sign-in, and ignored after it ends. | Fixed | `saveBanner.ts`, `AuthProvider.tsx` |
+| B4 | Low | Emptying a team focus note did not check that it was removed. | It does now. | Fixed | `focus.ts` |
+| B5 | Low | A failure to delete a photo's or resource's stored file was ignored. Not new. | The banner says the file may still be stored. | Fixed | `Issue.tsx`, `resources.ts` |
+| B6 | Low | Some steps finished by the server before a failure were shown as "not saved". | The functions say when they part-finished, and the banner says only some changes were saved. | Fixed | `leader-account`, `network-admin`, `Issue.tsx` |
+| B7 | Low | Green for a member upload that added nobody, and for a sign-in email change not yet confirmed. | No banner for the first; "Request sent" for the second. | Fixed | `ImportMembers.tsx`, `leaderAccount.ts` |
+| B8 | Info | An error in the banner's own check could turn a good save red. | It is caught. | Fixed | `queryClient.ts` |
+| B9 | Info | Closing the banner lost the keyboard position, and green could go while being read. | Focus moves to the page; the countdown waits while the banner is hovered or focused. A red message may be read out twice where the screen shows its own. | Fixed; double reading accepted | `SaveBanner.tsx` |
+| B10 | Info | Removing something another leader has just removed shows red. | None needed: the message says it was not found. | Accepted | several |
+
+`npm run check` (544 tests) and `npm run db:test` (2462 of 2462 checks) pass after the fixes. The generated types are unchanged.

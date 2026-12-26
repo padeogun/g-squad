@@ -1308,7 +1308,7 @@ function SectionForm({ section, row, date, onDone }: { section: Section; row: At
       const built = build();
       if (typeof built === 'string') throw new Error(built);
       const { error } = row
-        ? await supabase.from('service_attendance').update(built).eq('id', row.id)
+        ? await supabase.from('service_attendance').update(built).eq('id', row.id).select('id').single()
         : await supabase.from('service_attendance').insert({ ...built, service_date: date, section });
       if (error) throw error;
     },

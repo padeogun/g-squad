@@ -128,6 +128,7 @@ export function useDataAction() {
 export function useSendHeld() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { banner: false }, // sends emails, not a save: the card says how many went
     mutationFn: () => invoke('send_held', ''),
     onSuccess: () => void qc.invalidateQueries(),
   });

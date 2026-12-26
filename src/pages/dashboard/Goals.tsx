@@ -19,6 +19,7 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
+import { partlySaved } from '../../lib/saveBanner';
 import { friendlyError } from '../../data/errors';
 import { FOCUS_AREAS, focusName } from '../../data/focus';
 import { byId, useUnits } from '../../data/reference';
@@ -458,7 +459,7 @@ function NewGoal({ year, unitId, churchGoals }: { year: number; unitId: string |
       // A team goal is linked at once to the church goal chosen (it can't be submitted without one).
       if (unitId && v.serves) {
         const { error: e2 } = await supabase.from('goal_supports').insert({ team_goal_id: data.id, church_goal_id: v.serves });
-        if (e2) throw e2;
+        if (e2) throw partlySaved(e2); // the goal exists, but is not linked yet
       }
     },
     onSuccess: () => {

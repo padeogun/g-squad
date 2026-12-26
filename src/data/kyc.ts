@@ -16,6 +16,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import type { BannerCheck } from '../lib/saveBanner';
 import { selectPeople } from './peopleSource';
 import type { Database } from '../lib/database.types';
 
@@ -176,11 +177,28 @@ async function sendOne(id: string): Promise<SendResult> {
   return { id, status: d.already_sent ? 'sent' : (d.status ?? 'sent') };
 }
 
+// What the banner says when a call worked but some messages did not go. 'held' (test mode) is
+// not a failure: the list on the page explains it.
+export function unsentProblem(results: SendResult[]): BannerCheck {
+  const bad = results.filter((r) => r.status === 'failed' || r.status === 'partial' || r.status === 'refused').length;
+  if (bad === 0) return null;
+  return { title: `Invitations saved, but ${bad} of ${results.length} not fully sent`, detail: 'The list on this page shows which ones.' };
+}
+
+function resendProblem(data: unknown): BannerCheck {
+  const r = data as SendResult;
+  if (r.status === 'sent') return null;
+  if (r.status === 'held') return 'none';
+  return { title: r.status === 'partial' ? 'Invitation only partly sent' : 'Invitation not sent', detail: r.message };
+}
+
 // Save a batch of invitees for a session, then send each one. A failure for one invitee
 // does not stop the others; one at a time keeps within the email and WhatsApp limits.
 export const useSendKycInvites = () => {
   const qc = useQueryClient();
   return useMutation({
+    // The list is saved even when an email or WhatsApp message fails, so say which happened.
+    meta: { banner: { saved: 'Invitations saved', notSaved: 'Invitations not saved', check: (d) => unsentProblem((d as { results: SendResult[] }).results) } },
     mutationFn: async ({ projectId, invitees }: { projectId: string; invitees: InviteeInput[] }) => {
       // Church, author and starting state are set by the database (migrations 47-49).
       const rows = invitees.map((inv) => ({
@@ -205,6 +223,7 @@ export const useSendKycInvites = () => {
 export const useResendKycInvite = (projectId: string | undefined) => {
   const qc = useQueryClient();
   return useMutation({
+    meta: { banner: { saved: 'Invitation sent', notSaved: 'Invitation not sent', check: resendProblem } },
     mutationFn: sendOne,
     onSettled: () => qc.invalidateQueries({ queryKey: ['kyc-invitations', projectId] }),
   });
@@ -239,6 +258,8 @@ export const ATTENDED_OUTCOME: Record<string, string> = {
 export const useRecordAttended = (projectId: string | undefined) => {
   const qc = useQueryClient();
   return useMutation({
+    // 'confirm': nothing is recorded yet; the screen is asking who they are.
+    meta: { banner: { check: (d) => ((d as { outcome: string }).outcome === 'confirm' ? 'none' : null) } },
     mutationFn: async (v: { invitationId: string; firstName?: string; surname?: string; confirmPerson?: string; addNew?: boolean }) => {
       const { data, error } = await supabase.rpc('kyc_record_attended', {
         p_invitation_id: v.invitationId,

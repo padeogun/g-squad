@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
-import { friendlyError } from '../../data/errors';
+import { friendlyError, mustChange } from '../../data/errors';
 import { byId, useLeaders, usePurposes, useUnits } from '../../data/reference';
 import { hasRole, useMe } from '../../auth/useMe';
 import { noticeText } from '../../data/notices';
@@ -42,8 +42,9 @@ export function AppointmentsCard({ history = false }: { history?: boolean } = {}
   // Ticks one notice, or every unseen one, as seen (the database records who and when).
   const seen = useMutation({
     mutationFn: async (ids: string[]) => {
-      const { error } = await supabase.from('leadership_notices').update({ seen_at: new Date().toISOString() }).in('id', ids);
+      const { data, error } = await supabase.from('leadership_notices').update({ seen_at: new Date().toISOString() }).in('id', ids).select('id');
       if (error) throw error;
+      mustChange(data);
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['leadership-notices'] }),
   });

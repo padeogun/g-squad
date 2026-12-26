@@ -10,6 +10,7 @@
 // -------------------------------------------------------------------------------------
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { fileLeftCheck } from '../lib/saveBanner';
 import type { Database } from '../lib/database.types';
 import { hasRole, type Me } from '../auth/useMe';
 
@@ -331,7 +332,7 @@ export const useUpdateResource = () => {
   const done = useInvalidate();
   return useMutation({
     mutationFn: async (v: { id: string; patch: Partial<Omit<ResourceInput, 'kind' | 'shelf'>> & { is_retired?: boolean } }) => {
-      const { error } = await supabase.from('resources').update(v.patch).eq('id', v.id);
+      const { error } = await supabase.from('resources').update(v.patch).eq('id', v.id).select('id').single();
       if (error) throw error;
     },
     onSuccess: done,
@@ -417,11 +418,14 @@ export const useVersionStep = () => {
 export const useDeleteVersion = () => {
   const done = useInvalidate();
   return useMutation({
+    meta: { banner: { check: fileLeftCheck } },
     mutationFn: async (v: { id: string; filePath: string | null }) => {
       const { data, error } = await supabase.from('resource_versions').delete().eq('id', v.id).select('id');
       if (error) throw error;
       if (!data?.length) throw new Error('Only a draft or a version sent back can be deleted.');
-      if (v.filePath) await supabase.storage.from(RESOURCE_BUCKET).remove([v.filePath]);
+      if (!v.filePath) return { fileLeft: false };
+      const file = await supabase.storage.from(RESOURCE_BUCKET).remove([v.filePath]);
+      return { fileLeft: !!file.error || !file.data?.length };
     },
     onSuccess: done,
   });
@@ -445,7 +449,7 @@ export const useSaveCategory = () => {
     mutationFn: async (v: { id?: string; church_id: string; name: string; position: number; is_active: boolean }) => {
       const row = { name: v.name.trim(), position: v.position, is_active: v.is_active };
       const { error } = v.id
-        ? await supabase.from('resource_categories').update(row).eq('id', v.id)
+        ? await supabase.from('resource_categories').update(row).eq('id', v.id).select('id').single()
         : await supabase.from('resource_categories').insert({ ...row, church_id: v.church_id });
       if (error) throw error;
     },

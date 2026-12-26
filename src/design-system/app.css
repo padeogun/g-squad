@@ -2742,3 +2742,33 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
   padding: var(--space-3);
   font-size: 13px;
 }
+
+/* ---------- Save banner (26 Dec 2026): light green saved, light red not saved ----------
+   The slot takes no height, so the page never moves when a message appears. In the church
+   shell it sits inside the sticky top island; in the network shell it sticks by itself. */
+.app-save-banner-slot { position: sticky; top: 0; height: 0; z-index: 39; }
+.app-save-banner {
+  max-width: var(--content-max);
+  box-sizing: border-box;
+  margin: var(--space-2) auto 0;
+  align-items: center;
+  border: 1px solid currentColor;
+  box-shadow: var(--shadow-float);
+}
+.app-save-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.app-save-banner-close {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--control-height); height: var(--control-height);
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
+  border: 0; border-radius: var(--radius-pill);
+  background: transparent; color: inherit; cursor: pointer;
+}
+.app-save-banner-close:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.app-save-banner-close:focus-visible { outline: 2px solid currentColor; outline-offset: -4px; }
+/* Network shell: line the banner up with the page's own gutters. */
+.app-main > .app-save-banner-slot { padding: 0 var(--space-6); }
+@media (max-width: 860px) {
+  /* Below the network shell's 56px phone bar. */
+  .app-main > .app-save-banner-slot { top: 56px; padding: 0 var(--space-4); }
+}

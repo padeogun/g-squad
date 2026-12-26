@@ -7,6 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import type { Session } from '@supabase/supabase-js';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
+import { endBannerSession } from '../lib/saveBanner';
 import { getSupportView, setSupportView } from '../lib/supportView';
 
 interface AuthState {
@@ -37,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // leader's names, roles or lists, even for a moment. Some lists are not keyed by user.
       if (event === 'SIGNED_OUT') {
         queryClient.clear();
+        endBannerSession(); // no save message reaches the next person either
         setSupportView(null); // migration 73: a support view never outlives its sign-in
       }
       setSession(next);

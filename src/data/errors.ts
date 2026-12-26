@@ -10,6 +10,16 @@ interface ErrorLike {
   status?: number;
 }
 
+// For a change to several rows by id: row-level security skips rows it refuses without an error,
+// so "nothing came back" must be turned into one, or the banner would say it was saved.
+export function mustChange(rows: unknown[] | null): void {
+  if (!rows?.length) throw Object.assign(new Error('no rows changed'), { code: 'PGRST116' });
+}
+
+// The request or its answer was lost on the way (each browser words it differently).
+export const isConnectionError = (err: unknown) =>
+  /Failed to fetch|NetworkError|Load failed|Failed to send a request to the Edge Function/i.test(((err ?? {}) as ErrorLike).message ?? '');
+
 export function friendlyError(err: unknown): string {
   const e = (err ?? {}) as ErrorLike;
   const msg = e.message ?? '';
@@ -34,12 +44,15 @@ export function friendlyError(err: unknown): string {
   // given the team its Team Lead (the trigger's own sentence, or the index if both raced).
   if (e.code === '23505' && /unit_memberships_live/.test(msg)) return 'They already have a place in that team.';
   if (e.code === '23505' && /unit_memberships_one_team_lead|already has a Team Lead/.test(msg)) return 'This team already has a Team Lead.';
+  // PGRST116 = one row was expected and none came back: it was removed meanwhile, or row-level
+  // security left it out. Either way nothing was changed.
+  if (e.code === 'PGRST116') return "This record wasn't found, or you don't have permission to change it. Reload the page and try again.";
   // 23505 = unique violation, e.g. two units with the same name.
   if (e.code === '23505') return 'That name is already in use. Choose a different one.';
   // 23503 = foreign key: something still uses this record.
   if (e.code === '23503') return "This is still in use elsewhere, so it can't be removed. Switch it off instead.";
   // 23514 = check constraint or a business rule raised by a trigger.
   if (e.code === '23514' || e.code === 'P0001') return msg || 'That value is not allowed.';
-  if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return 'No connection. Check your internet and try again.';
+  if (isConnectionError(err)) return 'No connection. Check your internet and try again.';
   return msg || 'Something went wrong. Please try again.';
 }

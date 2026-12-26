@@ -139,7 +139,8 @@ Deno.serve(async (req) => {
       // sign-in row goes with it), so no role-less network account with a live invitation
       // is left behind. An existing login is left as it was found, apart from network access.
       if (created) await admin.auth.admin.deleteUser(userId);
-      return json(409, { error: safeDbMessage(roleError, 'The sign-in was added but the role could not be given') }, cors);
+      // `partial`: an existing login has kept its network sign-in row; a created one was undone.
+      return json(409, { error: safeDbMessage(roleError, 'The sign-in was added but the role could not be given'), partial: !created }, cors);
     }
     return json(200, { user_id: userId, invited: created }, cors);
   }
