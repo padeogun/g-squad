@@ -2746,7 +2746,7 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
 /* ---------- Save banner (26 Dec 2026): light green saved, light red not saved ----------
    The slot takes no height, so the page never moves when a message appears. In the church
    shell it sits inside the sticky top island; in the network shell it sticks by itself. */
-.app-save-banner-slot { position: sticky; top: 0; height: 0; z-index: 39; }
+.app-save-banner-slot { display: flow-root; position: sticky; top: 0; height: 0; z-index: 39; }
 .app-save-banner {
   max-width: var(--content-max);
   box-sizing: border-box;
