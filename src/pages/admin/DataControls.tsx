@@ -31,6 +31,8 @@ import {
   type HandOverResult,
 } from '../../data/dataControls';
 
+import { HandoverOpsLead } from './HandoverOpsLead';
+
 const { SectionHeading, Card, Notice, Button, StatTile, TextField } = TEC;
 
 // One confirm box per action: the person types the phrase, then the button wakes up.
@@ -266,6 +268,8 @@ function GoLiveSetup({ wentLiveAt }: { wentLiveAt: string }) {
               Every held invitation is emailed now. Each link works for one hour, so tell the leaders to expect it. After
               this, invitations go out as soon as a leader is added, as usual.
             </Notice>
+            {/* Migration 85: what happens to the Operations Lead (named by the Resident Pastor on Leaders). */}
+            <HandoverOpsLead compact />
             <Confirm
               action="hand_over"
               label="Hand over"

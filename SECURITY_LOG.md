@@ -3086,3 +3086,29 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | G5 | Info | Two sections with the same name would map to the last. Only a migration can rename a section. | None needed. | Accepted | `importAttendance.ts` |
 
 `npm run check` (525 tests) and `npm run db:test` (2440 of 2440 checks) pass after the fixes. The generated types are unchanged.
+
+## Security review 105 — Operations Lead passes at the go-live hand-over (migration 85, 26 Dec 2026)
+
+**Date:** 26 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 85 (`handover_ops_lead`, `set_handover_ops_lead`, `handover_ops_lead_state`, the new `run_handover`, the support-view allow-list), `handoverOpsLead.ts`, `HandoverOpsLead.tsx` and where it is shown. Paul (26 Dec 2026): at hand-over the Operations Lead and Deputy Pastor default to Babatunde Adegbite; he chose "Pastor Tosin names him now" (the Resident Pastor names the next Operations Lead during set-up; the hand-over carries it out). The reviewer read the code before the fixes below; the fixes are covered by new checks, not by a further review.
+
+**Checked and sound:**
+- **Who can name.** Only a real Resident Pastor can name the next Operations Lead. `app.has_role` reads only the caller's own active roles, so absence proxies, the interim Operations Lead (migration 68) and network acting (migration 69) are refused. In a Super-Admin view the call is not on the allow-list and the request is read-only.
+- **One church only.** Both functions work on the caller's church, and the foreign key keeps the named leader in that church.
+- **No race with hand-over.** Naming and hand-over take the same lock, and naming re-checks the window once it holds the lock.
+- **Never two or zero Operations Leads.** The old role ends before the new one starts. The one-holder index and the migration 42 checks still apply to system changes.
+- **Locked down.** Definer functions have an empty search path. Grants are right: the table is not reachable through the API, and `anon` can execute nothing new. The allow-list is unchanged apart from the one new path. The audit log records ids only.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| H01 | Medium | In set-up the Coordinator makes every account and types its address. They could make a second account with the same name and an address they control, and move the Deputy label onto it. The Resident Pastor, choosing by name only, would hand them the Operations Lead role, which approves the Coordinator's own requests (the T01 pattern). | The Resident Pastor sees the sign-in address of the leader they choose, and leaders who share a name are marked. The address is recorded when the choice is saved, and the hand-over stops if it has changed. | Fixed | migration 85; `HandoverOpsLead.tsx` |
+| H02 | Low | A system grant gets round "every leader is a member". A leader whose member record had left could be named and made Operations Lead. | Naming and hand-over both need an active, not anonymised member record. | Fixed | migration 85 (`app.can_be_next_ops_lead`) |
+| H03 | Low | A choice that no longer fitted was skipped with only an audit row, so nobody learned of it. | The hand-over now stops with the reason (`app.next_ops_lead_problem`), and the hand-over card warns in advance. | Fixed | migration 85; `HandoverOpsLead.tsx` |
+| H04 | Info | A choice outlived the Resident Pastor who made it. | The hand-over stops if they are no longer in post. | Fixed | migration 85 |
+| H05 | Info | A role given to the named leader at the same moment could abort the hand-over with an unclear error. | The account row is locked before the re-check. | Fixed | migration 85 |
+| H06 | Info | The suggestion could be the Coordinator, and Save would then fail. | The suggestion uses the same eligibility test, so a Coordinator or Resident Pastor is never suggested. | Fixed | migration 85 |
+| H07 | Info | Save showed in a Super-Admin view, although the database refuses it. | `can_name` is false in a support view. | Fixed | migration 85 |
+| H08 | Info | `handover_ops_lead` keeps user ids after it is applied. They go when the account is deleted. | None needed: ids only, one row per church. | Accepted | migration 85 |
+
+`npm run check` (533 tests) and `npm run db:test` (2462 of 2462 checks) pass after the fixes. The generated types are updated.

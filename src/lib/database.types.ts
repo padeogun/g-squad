@@ -834,6 +834,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"handover_ops_lead": {
+                  Row: {
+                    "applied_at": string | null,"church_id": string,"named_at": string,"named_by": string,"named_email": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "applied_at"?: string | null,"church_id": string,"named_at"?: string,"named_by": string,"named_email": string,"user_id": string
+                  }
+                  Update: {
+                    "applied_at"?: string | null,"church_id"?: string,"named_at"?: string,"named_by"?: string,"named_email"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "handover_ops_lead_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: true
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "handover_ops_lead_church_id_user_id_fkey"
+      columns: ["church_id","user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["church_id","id"]
+    }
+                  ]
                 },"holidays": {
                   Row: {
                     "church_id": string,"created_at": string,"ends_on": string,"id": string,"person_id": string,"starts_on": string
@@ -3107,6 +3133,11 @@ isOneToOne: false
 "gsquad_pre_request":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },
+"handover_ops_lead_state":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "applied_at": string,"can_name": boolean,"current_names": (string)[],"duplicate_names": (string)[],"in_setup": boolean,"named_at": string,"named_by_name": string,"named_email": string,"named_name": string,"named_user_id": string,"problem": string,"suggested_email": string,"suggested_name": string,"suggested_user_id": string
+            }[]
+                           },
 "import_members":
 { Args: { "p_rows": Json,"p_skip_existing"?: boolean }; Returns: Json
                            },
@@ -3348,6 +3379,9 @@ isOneToOne: false
                            },
 "set_event_safeguarding":
 { Args: { "p_notes": string,"p_project": string }; Returns: undefined
+                           },
+"set_handover_ops_lead":
+{ Args: { "p_user": string }; Returns: undefined
                            },
 "set_leader_contact":
 { Args: { "p_email": string,"p_phones": (string)[],"p_user": string }; Returns: undefined

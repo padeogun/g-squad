@@ -9598,6 +9598,82 @@ reset role; select test.login('');
 select test.ok((select not invite_held from public.app_users where id = test.id('a_new71')),
                'M72: outside the set-up window nothing is held, even if the browser asks');
 
+-- ---------- Migration 85: the Resident Pastor names the Operations Lead for hand-over (Paul, 26 Dec 2026)
+-- Church B gets a Resident Pastor; b_held (still held) holds the "Deputy Resident Pastor" label.
+do $$
+declare b uuid := test.id('churchB'); v uuid; r uuid; pr uuid;
+begin
+  insert into auth.users (id, email) values (gen_random_uuid(), 'b_rp@example.org') returning id into v;
+  insert into public.app_users (id, church_id, display_name) values (v, b, 'B Rp');
+  insert into test.ids values ('b_rp', v);
+  insert into public.role_assignments (church_id, user_id, role) values (b, v, 'resident_pastor');
+  insert into public.church_roles (church_id, name, role_kind) values (b, 'Deputy Resident Pastor', 'leadership') returning id into r;
+  insert into public.people (church_id, first_name, surname, date_joined) values (b, 'Bheld', 'Deputy', current_date - 100) returning id into pr;
+  update public.app_users set person_id = pr where id = test.id('b_held');
+  insert into public.unit_memberships (church_id, person_id, unit_id, church_role_id) values (b, pr, test.id('B1'), r);
+  -- A leader whose member record has left (review 105 H02).
+  insert into auth.users (id, email) values (gen_random_uuid(), 'b_plain@example.org') returning id into v;
+  insert into public.app_users (id, church_id, display_name) values (v, b, 'B Plain');
+  insert into test.ids values ('b_plain', v);
+  update public.people set status = 'left', date_left = current_date where id = (select person_id from public.app_users where id = v);
+end $$;
+select test.ok(not has_table_privilege('authenticated', 'public.handover_ops_lead', 'select')
+               and not has_table_privilege('authenticated', 'public.handover_ops_lead', 'insert')
+               and not has_table_privilege('anon', 'public.handover_ops_lead', 'select'),
+               'M85: nobody reads or writes the hand-over choice directly');
+select test.login('b_ops'); set role authenticated;
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_held'))) like 'Only the Resident Pastor names%',
+               'M85: the Operations Lead cannot name their own successor');
+select test.ok((select not can_name and current_names = array['B_Ops'] from public.handover_ops_lead_state()),
+               'M85: ... but sees the plan for their role');
+reset role; select test.login('b_coord'); set role authenticated;
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_held'))) like 'Only the Resident Pastor names%',
+               'M85: the Coordinator cannot name the Operations Lead (U01)');
+reset role; select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) = 0 from public.handover_ops_lead_state()), 'M85: a Team Lead sees nothing of it');
+reset role; select test.login('b_rp'); set role authenticated;
+select test.ok((select in_setup and can_name and named_user_id is null and suggested_user_id = test.id('b_held') and suggested_name = 'B Held'
+                from public.handover_ops_lead_state()),
+               'M85: the Resident Pastor is offered the Deputy Resident Pastor label holder first');
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_rp'))) = 'The Resident Pastor cannot also be the Operations Lead',
+               'M85: the Resident Pastor cannot name themselves');
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_coord'))) like 'The G-Squad Coordinator cannot also be%',
+               'M85: ... nor the Coordinator (two senior roles)');
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('rp'))) = 'Choose an active leader of this church',
+               'M85: ... nor a leader of another church');
+select test.lives(format('select public.set_handover_ops_lead(%L)', test.id('b_held')), 'M85: the Resident Pastor names a leader');
+select test.ok((select named_user_id = test.id('b_held') and named_by_name = 'B Rp' and applied_at is null from public.handover_ops_lead_state()),
+               'M85: ... which the screens show');
+select test.ok((select named_email = 'b_held@example.org' and suggested_email = 'b_held@example.org' and problem is null
+                from public.handover_ops_lead_state()),
+               'R105 H01: the Resident Pastor sees the sign-in address of the leader they choose');
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_plain'))) = 'Link this leader to an active member record first',
+               'R105 H02: a leader whose member record has left cannot be named');
+select public.set_handover_ops_lead(null);
+select test.ok((select named_user_id is null from public.handover_ops_lead_state()), 'M85: the Resident Pastor can clear the choice');
+select public.set_handover_ops_lead(test.id('b_held'));
+reset role; select test.login('');
+select test.ok((select count(*) = 3 from public.audit_log where church_id = test.id('churchB')
+                  and action in ('handover_ops_lead_named', 'handover_ops_lead_cleared') and actor_id = test.id('b_rp')),
+               'M85: every choice is in the audit log');
+select test.login('rp'); set role authenticated;
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('ops'))) like 'This is only for the go-live hand-over%',
+               'M85: a church not waiting to hand over cannot use it');
+reset role; select test.login('');
+select test.login('b_ops'); set role authenticated;
+select test.ok((select named_email is null and suggested_email is null from public.handover_ops_lead_state()),
+               'R105 H01: only the Resident Pastor sees sign-in addresses');
+reset role; select test.login('');
+-- Review 105 H01/H03: a changed sign-in address stops the hand-over with the reason.
+update auth.users set email = 'someone-else@example.org' where id = test.id('b_held');
+set role service_role;
+select test.ok(test.err(format($q$ select * from public.run_handover(%L, 'HAND OVER') $q$, test.id('b_coord'))) like 'The sign-in address of the leader named for Operations Lead has changed%',
+               'R105 H01: the hand-over refuses if the named leader''s sign-in address changed');
+reset role; select test.login('');
+select test.ok((select handed_over_at is null from public.church_settings where church_id = test.id('churchB')),
+               'R105 H03: ... and nothing is handed over');
+update auth.users set email = 'b_held@example.org' where id = test.id('b_held');
+
 -- Hand-over: service key only, the Coordinator only, the phrase, go-live first, once.
 select test.ok(not has_function_privilege('authenticated', 'public.run_handover(uuid, text, integer)', 'execute')
                and not has_function_privilege('authenticated', 'public.mark_held_invite_sent(uuid, uuid)', 'execute')
@@ -9620,6 +9696,18 @@ select test.ok((select bool_and(user_id is null) and min(held_total) = 1 from pu
 reset role; select test.login('');
 select test.ok((select handed_over_at is not null from public.church_settings where church_id = test.id('churchB')),
                'M72: ... and marks the set-up handed over');
+select test.ok((select count(*) = 1 from public.role_assignments where church_id = test.id('churchB') and role = 'operations_lead' and is_active
+                  and user_id = test.id('b_held'))
+               and not exists (select 1 from public.role_assignments where user_id = test.id('b_ops') and role = 'operations_lead' and is_active),
+               'M85: at hand-over the named leader becomes Operations Lead and the old role ends');
+select test.ok((select applied_at is not null from public.handover_ops_lead where church_id = test.id('churchB'))
+               and exists (select 1 from public.audit_log where action = 'handover_ops_lead_applied' and record_id = test.id('churchB')
+                             and detail -> 'from' = jsonb_build_array(test.id('b_ops'))),
+               'M85: ... recorded, with who held it before');
+select test.login('b_rp'); set role authenticated;
+select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_ops'))) like 'This is only for the go-live hand-over%',
+               'M85: after hand-over the Operations Lead is given as usual');
+reset role; select test.login('');
 select test.ok((select count(*) = 2 from public.leader_notices where church_id = test.id('churchB') and kind = 'setup_handed_over'
                   and subject_user = test.id('b_coord')),
                'M72: the Resident Pastor and Operations Lead are told');
@@ -9636,6 +9724,9 @@ select test.throws($q$ update public.church_settings set handed_over_at = now() 
 select test.login('b_coord'); set role authenticated;
 select test.ok(public.leader_invite_mode() = 'send', 'M72: after hand-over invitations are emailed at once again');
 reset role; select test.login('');
+-- M85 clean-up: church B goes back to b_ops as Operations Lead and no Resident Pastor (later checks use it).
+update public.role_assignments set is_active = false where user_id in (test.id('b_held'), test.id('b_rp')) and is_active;
+update public.role_assignments set is_active = true where user_id = test.id('b_ops') and role = 'operations_lead';
 
 -- ---------- Migration 73: Super-Admin "view as a leader", read-only (Paul, 18 Dec 2026) ----
 do $$
