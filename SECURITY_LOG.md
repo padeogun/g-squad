@@ -3112,3 +3112,26 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | H08 | Info | `handover_ops_lead` keeps user ids after it is applied. They go when the account is deleted. | None needed: ids only, one row per church. | Accepted | migration 85 |
 
 `npm run check` (533 tests) and `npm run db:test` (2462 of 2462 checks) pass after the fixes. The generated types are updated.
+
+## Security review 106 — How many senior roles one leader can hold (migration 86, 26 Dec 2026)
+
+**Date:** 26 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 86 (`senior_roles_max`, the recreated `church_settings_guard`, `senior_roles_not_combined` and `combined_senior_roles`), the Leaders page card, and the invitation check. Paul (26 Dec 2026): "Let the G-Squad coordinator be able to set the maximum number of senior roles a leader can hold concurrently." The reviewer read the code before the fixes below; the fixes are covered by the checks, not by a further review.
+
+**Checked and sound:** only the Coordinator changes the limit, in their own church, and no other route writes it; at any limit the Coordinator can't gain a second role without the Resident Pastor; grants and search paths are right; the invitation function falls back to 1 if it can't read the limit; the hand-over is unchanged.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| J01 | Medium | A Coordinator who holds two senior roles from before migration 42 could raise the limit and lift the go-live check on themselves. | Whoever switches on sending to members holds only the Coordinator senior role, whatever the limit. | Fixed | migration 86 |
+| J02 | Medium | With two roles, one leader could give both approvals on an attendance restore, the Greatness Brief or a Sunday run of show. | Restore: the second approval must be someone else's. Brief and run of show: the card warns, and who approved is recorded. This is what raising the limit allows. | Restore fixed; the rest accepted while the limit is raised | migration 86; `SeniorRolesLimit.tsx` |
+| J03 | Low | Resident Pastor with Operations Lead could approve an event's budget and its project. | The card warns. | Accepted | `SeniorRolesLimit.tsx` |
+| J04 | Low | Coordinator with Operations Lead: nobody can approve that person's own deletion or sign-in email requests. | The card warns. The refusal is the safe outcome. | Accepted | `decide_deletion`, `claim_signin_email_change` |
+| J05 | Low | The warning named only the Brief, and only the Coordinator saw it. | It names the pairs and effects, and everyone who gives roles sees it. | Fixed | `SeniorRolesLimit.tsx` |
+| J06 | Low | The log did not hold the old and new limit, and no notice is sent. | Both numbers are logged. No notice: the Resident Pastor sees the limit on Leaders and must act before roles are combined. | Fixed in part | migration 86 |
+| J07 | Low | A Coordinator also made Resident Pastor could end the other Resident Pastor's role, and then nobody could remove theirs. Needs a Resident Pastor to have given them the role. | Not changed here. | Open | `role_assignment_guard` |
+| J08 | Info | The go-live reset does not put the limit back to 1. | None: the reset has already run for TEC Manchester. | Accepted | `go_live_reset` |
+| J09 | Info | An Operations Lead who is also Coordinator does not stand in for a missing Resident Pastor. | None needed: the safe outcome. | Accepted | `is_interim_resident_pastor` |
+| J10 | Info | One check could pass for the wrong reason, and J01 and J02 had none. | Checks tightened and added. | Fixed | `10_access_and_rules.sql` |
+
+`npm run check` (537 tests) and `npm run db:test` (2486 of 2486 checks) pass after the fixes. The generated types are updated.

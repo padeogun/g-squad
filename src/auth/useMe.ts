@@ -94,11 +94,15 @@ export function viewedUnitIds(me: Me | null | undefined): string[] {
 export const NEEDS_SENIOR_HOLDER: AppRole[] = ['gsquad_coordinator', 'operations_lead'];
 export const SENIOR_HOLDERS: AppRole[] = ['purpose_head', 'resident_pastor'];
 
-// Migration 42 (Paul, 2 Dec 2026): nobody holds two of these three, because they check one
-// another. The database refuses it; the screens just don't offer it.
+// Migration 42 (Paul, 2 Dec 2026): these three check one another, so one leader holds only so
+// many of them at once. Migration 86 (26 Dec 2026): the G-Squad Coordinator sets how many
+// (church_settings.senior_roles_max, 1 unless raised). The database refuses more; the screens
+// just don't offer it.
 export const NOT_COMBINED: AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'operations_lead'];
-export function clashesWithHeld(held: AppRole[], role: AppRole): boolean {
-  return NOT_COMBINED.includes(role) && held.some((h) => h !== role && NOT_COMBINED.includes(h));
+export function clashesWithHeld(held: AppRole[], role: AppRole, max = 1): boolean {
+  if (!NOT_COMBINED.includes(role)) return false;
+  const others = new Set(held.filter((h) => h !== role && NOT_COMBINED.includes(h)));
+  return others.size + 1 > max;
 }
 
 // Migration 56 (Paul, 4 Dec 2026): one G-Squad Coordinator and one Operations Lead per church

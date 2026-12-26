@@ -44,6 +44,8 @@ import { SigninRequests } from './SigninRequests';
 import { useDeletionActions } from '../../data/leaderAccount';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { HandoverOpsLead } from './HandoverOpsLead';
+import { SeniorRolesLimit } from './SeniorRolesLimit';
+import { useSettings } from '../../data/newsletter';
 
 const { Card, Button, TextField, SelectField, Notice, Chip, Segmented, StatTile } = TEC;
 
@@ -133,8 +135,10 @@ export function Leaders() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['pending_invitations'] }),
   });
 
-  // Migration 42: accounts still holding two of the three senior roles (held over from before
-  // the rule, e.g. for testing). Go-live is refused until none is left, so they are flagged.
+  // Migration 86: how many senior roles one leader may hold (the strictest until it loads).
+  const seniorMax = useSettings().data?.senior_roles_max ?? 1;
+  // Migrations 42 and 86: accounts holding more senior roles than the limit (from before the
+  // rule, or since it was lowered). Go-live is refused until none is left, so they are flagged.
   const combined = useQuery({
     queryKey: ['combined_senior_roles'],
     enabled: canInvite,
@@ -308,7 +312,7 @@ export function Leaders() {
               tone={unlinkedCount ? 'brand' : 'default'}
             />
             <StatTile
-              label="Combined senior"
+              label="Over senior limit"
               value={combinedCount}
               note="must split before go-live"
               tone={combinedCount ? 'danger' : 'default'}
@@ -322,7 +326,7 @@ export function Leaders() {
             <Card title="Governance check">
               <p className="type-caption" style={{ margin: 0 }}>
                 {unlinkedCount === 0 && combinedCount === 0
-                  ? 'Every active leader is linked to a member record and holds a valid single senior role.'
+                  ? 'Every active leader is linked to a member record and is within the senior role limit.'
                   : 'Resolve the flagged accounts below before go-live so newsletter sending can be enabled.'}
               </p>
             </Card>
@@ -333,12 +337,15 @@ export function Leaders() {
       {canInvite && inviteOpen && <InviteForm offer={offer} ledTeams={ledTeams} />}
 
       {(combined.data?.size ?? 0) > 0 && (
-        <Notice tone="warn" title="Two senior roles on one account">
-          Nobody may hold two of Resident Pastor, G-Squad Coordinator and Operations Lead. The accounts marked below
-          still do. End one of the roles before go-live: sending the Greatness Brief to members can't be switched on
+        <Notice tone="warn" title="Too many senior roles on one account">
+          Nobody may hold {seniorMax === 1 ? 'two' : `more than ${seniorMax}`} of Resident Pastor, G-Squad Coordinator
+          and Operations Lead. The accounts marked below still do. End one of the roles before go-live: sending the Greatness Brief to members can't be switched on
           until then.
         </Notice>
       )}
+
+      {/* Migration 86: the G-Squad Coordinator sets how many senior roles one leader can hold. */}
+      {canInvite && <SeniorRolesLimit canEdit={isCoordinator} />}
 
       {/* Migration 85: while the go-live set-up waits, the Resident Pastor names the next Operations Lead. */}
       <HandoverOpsLead />
@@ -423,10 +430,10 @@ export function Leaders() {
                 // go-live, so it is marked as well. One chip per account, never two.
                 const status = !l.is_active
                   ? combined.data?.has(l.id)
-                    ? { tone: 'warn' as const, label: 'Switched off, two senior roles' }
+                    ? { tone: 'warn' as const, label: 'Switched off, too many senior roles' }
                     : { tone: 'neutral' as const, label: 'Switched off' }
                   : combined.data?.has(l.id)
-                    ? { tone: 'warn' as const, label: 'Two senior roles' }
+                    ? { tone: 'warn' as const, label: 'Too many senior roles' }
                     : held.data?.has(l.id)
                       ? // Migration 72: added during the go-live set-up; emailed at hand-over.
                         { tone: 'neutral' as const, label: 'Invite held until hand-over' }
@@ -552,10 +559,11 @@ export function Leaders() {
                               offer={offer.filter(
                                 (r) =>
                                   (!NEEDS_SENIOR_HOLDER.includes(r) || theirRoles.some((t) => SENIOR_HOLDERS.includes(t.role))) &&
-                                  // Migration 42: never a second of Resident Pastor, Coordinator, Operations Lead.
+                                  // Migrations 42 and 86: never more senior roles than the church's limit.
                                   !clashesWithHeld(
                                     theirRoles.map((t) => t.role),
                                     r,
+                                    seniorMax,
                                   ) &&
                                   // Migration 56: never a second Coordinator or Operations Lead.
                                   !heldBySomeoneElse(roles.data ?? [], l.id, r),

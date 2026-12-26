@@ -10488,6 +10488,100 @@ select test.login(''); set role anon;
 select test.throws($q$select public.import_service_attendance('[]'::jsonb)$q$, 'M83: the public key cannot upload');
 reset role;
 
+-- ---------- migration 86: how many senior roles one leader can hold ----------------------
+-- (coord = Coordinator, ops = Operations Lead, rp = Resident Pastor, all in church A.)
+select test.ok((select bool_and(senior_roles_max = 1) from public.church_settings), 'M86: every church starts at one senior role each');
+select test.login('ops'); set role authenticated;
+select test.ok(test.err(format('update public.church_settings set senior_roles_max = 2 where church_id = %L', test.id('churchA')))
+               like 'Only the G-Squad Coordinator sets%', 'M86: the Operations Lead cannot change the limit');
+reset role; select test.login('rp'); set role authenticated;
+select test.ok(test.err(format('update public.church_settings set senior_roles_max = 2 where church_id = %L', test.id('churchA')))
+               like 'Only the G-Squad Coordinator sets%', 'M86: nor can the Resident Pastor');
+reset role; select test.login('ul_a'); set role authenticated;
+update public.church_settings set senior_roles_max = 2 where church_id = test.id('churchA');
+reset role; select test.login('coord'); set role authenticated;
+update public.church_settings set senior_roles_max = 2 where church_id = test.id('churchB');
+reset role; select test.login('');
+select test.ok((select bool_and(senior_roles_max = 1) from public.church_settings),
+               'M86: a Team Lead changes nothing, and the Coordinator changes only their own church');
+select test.login('coord'); set role authenticated;
+select test.throws(format('update public.church_settings set senior_roles_max = 0 where church_id = %L', test.id('churchA')), 'M86: 0 is refused');
+select test.throws(format('update public.church_settings set senior_roles_max = 4 where church_id = %L', test.id('churchA')), 'M86: 4 is refused');
+select test.lives(format('update public.church_settings set senior_roles_max = 2 where church_id = %L', test.id('churchA')),
+                  'M86: the Coordinator allows two');
+-- Raising the limit gives the Coordinator no new power over roles.
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'operations_lead')$q$,
+                               test.id('churchA'), test.id('coord'))) like 'You cannot change your own%',
+               'M86: ... but still cannot give themselves a second role');
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'operations_lead')$q$,
+                               test.id('churchA'), test.id('ul_a'))) like any (array['Only the Resident Pastor appoints%', 'There is already an Operations Lead%']),
+               'M86: ... nor appoint an Operations Lead');
+reset role; select test.login('');
+select test.ok((select count(*) = 1 from public.audit_log where action = 'senior_roles_limit_changed' and church_id = test.id('churchA')
+                and actor_id = test.id('coord') and detail = '{"from": 1, "to": 2}'), 'J06: the change is logged with both numbers');
+-- Every leader is a member (migration 53), so the Operations Lead is linked to a record first.
+select test.login('');
+insert into test.ids values ('m86_person', gen_random_uuid());
+insert into public.people (id, church_id, first_name, surname) values (test.id('m86_person'), test.id('churchA'), 'Ola', 'Limit');
+update public.app_users set person_id = test.id('m86_person') where id = test.id('ops');
+-- With two allowed: the Resident Pastor makes the Operations Lead a Resident Pastor too.
+select test.login('rp'); set role authenticated;
+select test.lives(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'resident_pastor')$q$,
+                         test.id('churchA'), test.id('ops')), 'M86: a second senior role can then be given');
+select test.ok((select count(*) from public.combined_senior_roles()) = 0, 'M86: ... and is within the limit, so nobody is marked');
+reset role; select test.login('');
+-- A third is over the limit, even for a system change (the Coordinator's own role is paused:
+-- one Coordinator at a time, migration 56).
+insert into test.ids select 'm86_coord_role', id from public.role_assignments
+  where user_id = test.id('coord') and role = 'gsquad_coordinator' and is_active;
+update public.role_assignments set is_active = false where id = test.id('m86_coord_role');
+select test.ok(test.err(format($q$insert into public.role_assignments (church_id, user_id, role) values (%L, %L, 'gsquad_coordinator')$q$,
+                               test.id('churchA'), test.id('ops'))) like 'Nobody holds more than 2 of%',
+               'M86: a third is refused while the limit is two');
+update public.role_assignments set is_active = true where id = test.id('m86_coord_role');
+-- J02: one leader holding both approving roles gives only one approval on a restore.
+insert into public.attendance_restore_requests (id, church_id, requested_by, rows, row_count)
+  values (test.id('m86_person'), test.id('churchA'), test.id('coord'), '[]', 1);
+select test.login('ops'); set role authenticated;
+select test.ok(public.decide_attendance_restore(test.id('m86_person'), true) = 'approved', 'J02: they give the first approval on a restore');
+select test.ok(test.err(format('select public.decide_attendance_restore(%L, true)', test.id('m86_person'))) like 'You have already approved%',
+               'J02: ... and someone else gives the second');
+reset role; select test.login('');
+delete from public.attendance_restore_requests where id = test.id('m86_person');
+select test.login('coord'); set role authenticated;
+-- (Other test leaders have no member record, which the next trigger refuses. Reaching that
+-- message shows the senior role check, which runs first, let it through.)
+select test.ok(test.err('update public.church_settings set newsletter_live = true') like 'Every leader must be linked%',
+               'M86: two within the limit does not hold up sending to members');
+-- Lowering it again ends nothing, but marks them and holds up go-live.
+select test.lives(format('update public.church_settings set senior_roles_max = 1 where church_id = %L', test.id('churchA')),
+                  'M86: the limit can be lowered while someone is above it');
+select test.ok((select array_agg(user_id) from public.combined_senior_roles()) = array[test.id('ops')], 'M86: ... they are then marked');
+select test.ok(test.err('update public.church_settings set newsletter_live = true') like 'Someone still holds two%',
+               'M86: ... and sending to members waits');
+reset role; select test.login('');
+select test.ok((select count(*) from public.role_assignments where user_id = test.id('ops') and is_active and role in ('operations_lead', 'resident_pastor')) = 2,
+               'M86: ... and they keep both roles until one is ended');
+-- J01: raising the limit does not lift the go-live check on the Coordinator themselves.
+update public.role_assignments set is_active = false where id = test.id('m86_coord_role');
+alter table public.role_assignments disable trigger b_senior_roles_not_combined;
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchA'), test.id('ops'), 'gsquad_coordinator');
+alter table public.role_assignments enable trigger b_senior_roles_not_combined;
+select test.login('ops'); set role authenticated;
+select test.ok(test.err(format('update public.church_settings set senior_roles_max = 3, newsletter_live = true where church_id = %L', test.id('churchA')))
+               like 'You also hold%', 'J01: a Coordinator holding two cannot go live by raising the limit in the same step');
+select test.lives(format('update public.church_settings set senior_roles_max = 3 where church_id = %L', test.id('churchA')),
+                  'J01: ... they can raise the limit');
+select test.ok(test.err(format('update public.church_settings set newsletter_live = true where church_id = %L', test.id('churchA')))
+               like 'You also hold%', 'J01: ... but still cannot go live until they hold one');
+update public.church_settings set senior_roles_max = 1 where church_id = test.id('churchA');
+reset role; select test.login('');
+delete from public.role_assignments where user_id = test.id('ops') and is_active and role in ('resident_pastor', 'gsquad_coordinator');
+update public.role_assignments set is_active = true where id = test.id('m86_coord_role');
+select test.ok(not has_function_privilege('authenticated', 'app.senior_roles_max(uuid)', 'execute')
+               and not has_function_privilege('anon', 'public.combined_senior_roles()', 'execute'),
+               'M86: the helper is not callable by people');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

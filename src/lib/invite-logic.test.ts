@@ -215,6 +215,12 @@ describe('senior roles are never combined in one invitation', () => {
     expect(checkGrants(['resident_pastor'], [{ role: 'resident_pastor' }, { role: 'operations_lead' }])).toMatch(/Nobody holds two/);
     expect(checkGrants(['resident_pastor'], [{ role: 'resident_pastor' }, { role: 'finance' }])).toBeNull();
   });
+  // Migration 86: the G-Squad Coordinator may raise the limit.
+  it("follows the church's limit", () => {
+    const two = [{ role: 'resident_pastor' as const }, { role: 'operations_lead' as const }];
+    expect(checkGrants(['resident_pastor'], two, 2)).toBeNull();
+    expect(checkGrants(['resident_pastor'], [...two, { role: 'gsquad_coordinator' }], 2)).toMatch(/more than 2/);
+  });
 });
 
 // Migration 72: held invitations in the go-live set-up window.
