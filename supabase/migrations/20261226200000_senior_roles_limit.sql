@@ -11,7 +11,7 @@
 --     own roles, only the Resident Pastor gives Resident Pastor or Operations Lead, and there
 --     is one Coordinator and one Operations Lead. So the Coordinator cannot use the limit to
 --     combine roles alone; the Resident Pastor always has to act.
---   * SECURITY REVIEW 106 J01: whatever the limit, the Coordinator who starts sending to members
+--   * SECURITY REVIEW 107 J01: whatever the limit, the Coordinator who starts sending to members
 --     holds only that senior role (Paul, 2 Dec 2026). Otherwise a Coordinator holding two from
 --     before migration 42 could raise the limit and lift the go-live check on themselves.
 --   * J02: whoever holds both approving roles still gives only one of the two approvals on an
@@ -118,7 +118,7 @@ begin
   if new.senior_roles_max is distinct from old.senior_roles_max and not app.has_role('gsquad_coordinator') then
     raise exception 'Only the G-Squad Coordinator sets how many senior roles a leader can hold' using errcode = '42501';
   end if;
-  -- Review 106 J06: the general audit row names the column only, so log the numbers too.
+  -- Review 107 J06: the general audit row names the column only, so log the numbers too.
   if new.senior_roles_max is distinct from old.senior_roles_max then
     insert into public.audit_log (church_id, actor_id, action, table_name, record_id, detail)
     values (new.church_id, (select auth.uid()), 'senior_roles_limit_changed', 'church_settings', new.church_id,
@@ -143,7 +143,7 @@ begin
       case new.senior_roles_max when 1 then 'two' else 'more than ' || new.senior_roles_max end
       using errcode = '23514';
   end if;
-  -- Review 106 J01: the Coordinator can't lift this check on themselves by raising the limit.
+  -- Review 107 J01: the Coordinator can't lift this check on themselves by raising the limit.
   if new.newsletter_live and not old.newsletter_live
      and exists (select 1 from public.role_assignments ra
                  where ra.user_id = (select auth.uid()) and ra.is_active
@@ -207,7 +207,7 @@ begin
       from unnest(array['resident_pastor','operations_lead']::public.app_role[]) a;
     return 'declined';
   end if;
-  -- Migration 86 (review 106 J02): two approvals means two people, also when one leader holds
+  -- Migration 86 (review 107 J02): two approvals means two people, also when one leader holds
   -- both Resident Pastor and Operations Lead.
   if v_me in (rq.rp_approved_by, rq.ops_approved_by) then
     raise exception 'You have already approved this request. Someone else gives the second approval' using errcode = '22023';

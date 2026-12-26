@@ -3113,7 +3113,7 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 
 `npm run check` (533 tests) and `npm run db:test` (2462 of 2462 checks) pass after the fixes. The generated types are updated.
 
-## Security review 106 — How many senior roles one leader can hold (migration 86, 26 Dec 2026)
+## Security review 107 — How many senior roles one leader can hold (migration 86, 26 Dec 2026)
 
 **Date:** 26 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 86 (`senior_roles_max`, the recreated `church_settings_guard`, `senior_roles_not_combined` and `combined_senior_roles`), the Leaders page card, and the invitation check. Paul (26 Dec 2026): "Let the G-Squad coordinator be able to set the maximum number of senior roles a leader can hold concurrently." The reviewer read the code before the fixes below; the fixes are covered by the checks, not by a further review.
 

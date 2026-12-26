@@ -49,7 +49,7 @@ export function SeniorRolesLimit({ canEdit }: { canEdit: boolean }) {
         Operations Lead (Deputy Resident Pastor).
         {!canEdit && ' The G-Squad Coordinator sets this.'}
       </p>
-      {/* Security review 106 J05: shown to everyone who gives roles, not only the Coordinator. */}
+      {/* Security review 107 J05: shown to everyone who gives roles, not only the Coordinator. */}
       {value > 1 && (
         <Notice tone="warn" title="These roles check one another">
           One leader could then give both approvals: on the Greatness Brief as Resident Pastor and G-Squad Coordinator, or
