@@ -50,7 +50,7 @@ export const SENIOR_ROLES: readonly AppRole[] = [
 
 // Who may use the invite function at all (decision of 23 Oct 2026).
 export const INVITER_ROLES: readonly AppRole[] = ['operations_lead', 'gsquad_coordinator', 'resident_pastor'];
-// Migration 42: never two of these on one person.
+// Migrations 42 and 86: one person holds at most the church's limit of these (1 unless raised).
 export const NOT_COMBINED: readonly AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'operations_lead'];
 
 export interface RoleRequest {
@@ -129,15 +129,17 @@ export function validateInvite(body: unknown): { ok: true; value: InviteRequest 
 
 // May a caller holding `callerRoles` give every role in `requested`? Mirrors the database rules
 // so a refusal happens before any account or email exists.
-export function checkGrants(callerRoles: AppRole[], requested: RoleRequest[]): string | null {
+export function checkGrants(callerRoles: AppRole[], requested: RoleRequest[], seniorMax = 1): string | null {
   const has = (r: AppRole) => callerRoles.includes(r);
   if (!INVITER_ROLES.some(has)) return 'Only the Operations Lead, the G-Squad Coordinator or the Resident Pastor can invite leaders';
   // Migration 18 (decision of 23 Oct 2026): the G-Squad Coordinator gives senior roles too,
   // except the Resident Pastor role, which stays with the Resident Pastor.
-  // Migration 42 (Paul, 2 Dec 2026): nobody holds two of Resident Pastor, G-Squad Coordinator
-  // and Operations Lead (the database refuses it too; this stops it before any email is sent).
+  // Migrations 42 and 86: at most the church's limit of Resident Pastor, G-Squad Coordinator and
+  // Operations Lead (the database refuses more too; this stops it before any email is sent).
   const senior = new Set(requested.map((r) => r.role).filter((r) => NOT_COMBINED.includes(r)));
-  if (senior.size > 1) return 'Nobody holds two of Resident Pastor, G-Squad Coordinator and Operations Lead';
+  if (senior.size > seniorMax) {
+    return `Nobody holds ${seniorMax === 1 ? 'two' : `more than ${seniorMax}`} of Resident Pastor, G-Squad Coordinator and Operations Lead at once`;
+  }
   for (const r of requested) {
     if (r.role === 'resident_pastor' && !has('resident_pastor')) {
       return 'Only the Resident Pastor can give the Resident Pastor role';

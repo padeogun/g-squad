@@ -104,7 +104,10 @@ Deno.serve(async (req) => {
     .eq('user_id', callerId)
     .eq('is_active', true);
   if (rolesError) return json(500, { error: 'Could not check your roles' }, cors);
-  const refusal = checkGrants((myRoles ?? []).map((r) => r.role as AppRole), invite.roles);
+  // Migration 86: the church's limit on senior roles. If it can't be read, the strictest (1)
+  // applies; the database checks again when the roles are saved.
+  const { data: limits } = await asCaller.from('church_settings').select('senior_roles_max').maybeSingle();
+  const refusal = checkGrants((myRoles ?? []).map((r) => r.role as AppRole), invite.roles, limits?.senior_roles_max ?? 1);
   if (refusal) return json(403, { error: refusal }, cors);
 
   // Migration 72: in the go-live set-up window the account is made now and the invitation is
