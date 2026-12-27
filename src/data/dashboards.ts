@@ -14,6 +14,8 @@ export interface EngagementMix {
   new: number;
   inactive: number;
   paused: number;
+  // Migration 88: no serving recorded, but the rota has not been kept here long enough to say.
+  unmeasured: number;
 }
 
 export interface ChurchDashboard {

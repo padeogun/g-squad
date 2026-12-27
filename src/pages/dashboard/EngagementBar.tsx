@@ -1,5 +1,6 @@
 // -------------------------------------------------------------------------------------
-// Engagement mix as one stacked bar with a legend: Active, Occasional, New, Inactive, Paused.
+// Engagement mix as one stacked bar with a legend: Active, Occasional, New, Inactive, Paused,
+// and (migration 88, only when there are any) members with no rota record to judge by yet.
 // Colours are the design system's data tokens (data-1..5), in a fixed order so a colour
 // always means the same thing. Counts are printed in the legend, so the bar is never the only
 // carrier of the numbers (accessibility), and the bar itself is hidden from screen readers.
@@ -12,6 +13,7 @@ const ORDER: { key: keyof EngagementMix; label: string; token: string }[] = [
   { key: 'new', label: 'New', token: 'var(--data-3)' },
   { key: 'inactive', label: 'Inactive', token: 'var(--data-4)' },
   { key: 'paused', label: 'Paused', token: 'var(--data-5)' },
+  { key: 'unmeasured', label: 'Too early to say', token: 'var(--line)' },
 ];
 
 export function EngagementBar({ mix }: { mix: EngagementMix }) {
@@ -25,7 +27,7 @@ export function EngagementBar({ mix }: { mix: EngagementMix }) {
         ))}
       </div>
       <ul className="app-mix-legend">
-        {ORDER.map((o) => (
+        {ORDER.filter((o) => o.key !== 'unmeasured' || mix.unmeasured > 0).map((o) => (
           <li key={o.key}>
             <span className="app-mix-swatch" style={{ background: o.token }} aria-hidden="true" />
             {o.label} <strong>{mix[o.key]}</strong>

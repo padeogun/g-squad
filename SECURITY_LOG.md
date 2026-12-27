@@ -3184,3 +3184,24 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | K08 | Info | The sample-data removal check did not count leftover risks, resources and support. | Counted. | Fixed | `sample-data-remove.sql` |
 
 `npm run check` (554 tests) and `npm run db:test` (2517 of 2517 checks) pass after the fixes. The generated types are updated.
+
+## Security review 109 — Figures before go-live, and Purpose Heads in My Unit (migration 88, 27 Dec 2026)
+
+**Date:** 27 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 88 (`v_engagement`, `church_dashboard`, `unit_dashboard`, `raise_automatic_flags`, and the deletion of check-ins the nightly job raised before the hand-over), My Unit for Purpose Heads, and the Goals page. Paul (27 Dec 2026): a member who is not inactive was shown as inactive, there should be no check-ins before go-live, and "Purpose Heads should be able to view members and teams under them in My Unit tab". The reviewer read the code before the fixes below, and ran experiments on a throwaway database; the fixes are covered by the checks, not by a further review.
+
+**Checked and sound:** the recreated functions and view keep everything they had, grants included; the deletion touches only open, automatic check-ins of a church between its go-live reset and its hand-over; a Purpose Head reads only their own purpose's teams, is refused as soon as the role ends or the team moves, changes nothing, and sees no faith, pastoral or safeguarding data. No access rule changed: the database already allowed this reading.
+
+**Findings:** none High or Medium.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| L01 | Low | The Rota button led a Purpose Head to a page that offers them no team. | Hidden unless they also see every rota. | Fixed | `MyUnit.tsx` |
+| L02 | Low | One-to-one labels said "yours" where a Purpose Head who also leads or deputises for the team sees others' too. | Labels follow what is counted. | Fixed | `MyUnit.tsx` |
+| L03 | Low | A failed load of the teams read as "you don't have one". | The error is shown. | Fixed | `MyUnit.tsx` |
+| L04 | Info | The deletion relied on "raised by nobody" alone. | It also leaves out manual check-ins. | Fixed | migration 88 |
+| L05 | Info | For 12 weeks after the hand-over, the monthly report's active, occasional and inactive figures don't add up to the membership. | None: nobody should be counted as inactive on an empty record. | Accepted | `monthly_report_figures` |
+| L06 | Info | "No rota record yet" could be untrue for someone with older serving. | The label is "Too early to say". | Fixed | `EngagementBar.tsx`, `MyUnit.tsx` |
+| L07 | Info | Members who pass 90 days before the hand-over never get that check-in. | Intended; noted in the migration. | Accepted | `raise_automatic_flags` |
+| L08 | Info | If goals failed to load, the page opened the "Add a church goal" form as if there were none. | It opens only once the goals have loaded. | Fixed | `Goals.tsx` |
+
+`npm run check` (556 tests) and `npm run db:test` (2525 of 2525 checks) pass after the fixes.
