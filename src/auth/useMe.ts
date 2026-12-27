@@ -89,6 +89,16 @@ export function viewedUnitIds(me: Me | null | undefined): string[] {
   return [...new Set([...ledUnitIds(me), ...deputy])];
 }
 
+// Teams under the purposes this leader heads (Paul, 27 Dec 2026: Purpose Heads see their teams
+// and members in My Unit). View-only: app.can_view_unit lets a Purpose Head read them already.
+export function purposeUnitIds(
+  me: Me | null | undefined,
+  units: { id: string; purpose_id: string | null; is_active: boolean; is_leadership: boolean }[],
+): string[] {
+  const purposes = new Set((me?.roles ?? []).filter((r) => r.role === 'purpose_head').map((r) => r.purpose_id));
+  return units.filter((u) => u.is_active && !u.is_leadership && u.purpose_id && purposes.has(u.purpose_id)).map((u) => u.id);
+}
+
 // The G-Squad Coordinator and Operations Lead are functions held by a Purpose Head or the
 // Resident Pastor (decision of 23 Oct 2026). The database refuses them otherwise (migration 22).
 export const NEEDS_SENIOR_HOLDER: AppRole[] = ['gsquad_coordinator', 'operations_lead'];

@@ -4,6 +4,8 @@
 // A Deputy Team Lead sees the same page view-only, without one-to-ones (decision of
 // 23 Oct 2026; the database enforces both). Someone with several teams picks one at the top.
 // The "team leader" flag now follows the Team Lead role label (migration 22: no co-leads).
+// A Purpose Head sees every team under their purpose, view-only: a list of the teams, then the
+// team they pick (Paul, 27 Dec 2026).
 // Slice 3 adds the unit dashboard (public.unit_dashboard): headline tiles, the engagement mix,
 // the leadership pipeline and, per member, hours this month (all serving), engagement, holiday and last
 // one-to-one. Those figures are checked in the database to be this unit's lead (or seniors).
@@ -17,7 +19,7 @@ import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, useLeadershipStages, useUnits } from '../../data/reference';
 import { fullName, useMemberships, usePeople, type Membership } from '../../data/people';
-import { hasRole, LEADERSHIP_GIVERS, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
+import { hasRole, LEADERSHIP_GIVERS, ledUnitIds, purposeUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
 import { isSeniorOnlyRole, membershipRoleChoices } from '../../data/teamRoles';
 import { useUnitDashboard } from '../../data/dashboards';
 import { londonToday, needsFor, useMonthNeeds } from '../../data/teamMonths';
@@ -33,7 +35,7 @@ import { useBoundedRows } from '../../components/useBoundedRows';
 import { BentoRing } from '../../components/BentoRing';
 import { Tabs, type TabItem } from '../../components/Tabs';
 
-const { SectionHeading, Card, SelectField, Notice, StatTile, Chip } = TEC;
+const { Button, SectionHeading, Card, SelectField, Notice, StatTile, Chip } = TEC;
 
 type UnitTab = 'team' | 'care' | 'all';
 const UNIT_TABS: readonly TabItem<UnitTab>[] = [
@@ -45,8 +47,10 @@ const UNIT_TABS: readonly TabItem<UnitTab>[] = [
 export function MyUnit() {
   const me = useMe();
   const units = useUnits();
-  // Units they lead come first, then units they deputise for.
-  const myUnits = viewedUnitIds(me.data);
+  // Units they lead come first, then units they deputise for, then the teams of their purpose.
+  const own = viewedUnitIds(me.data);
+  const purposeUnits = purposeUnitIds(me.data, units.data ?? []);
+  const myUnits = [...new Set([...own, ...purposeUnits])];
   const [chosen, setChosen] = useState<string>('');
   const unitId = chosen || myUnits[0] || '';
   const unit = byId(units.data).get(unitId);
@@ -56,13 +60,17 @@ export function MyUnit() {
   // Only the Team Lead changes the team; the Deputy's view is read-only.
   const canEdit = ledUnitIds(me.data).includes(unitId);
 
-  if (me.isPending) return <LoadingState variant="page" />;
+  // The teams are needed to know whether a Purpose Head has any, so wait for both.
+  if (me.isPending || units.isPending) return <LoadingState variant="page" />;
+  // A failed load is not the same as having no team (review 109, L03).
+  if (units.error) return <Notice tone="danger">{friendlyError(units.error)}</Notice>;
   if (myUnits.length === 0)
     return (
       <>
         <SectionHeading eyebrow="Overview" title="My Unit" rule />
-        <Notice tone="info" title="For Team Leads">
-          My Unit shows a Team Lead or Deputy Team Lead their team. You don't lead a team; see{' '}
+        <Notice tone="info" title="For Team Leads and Purpose Heads">
+          My Unit shows a Team Lead or Deputy Team Lead their team, and a Purpose Head the teams under them. You don't have
+          one; see{' '}
           <Link to="/members">G-Squad members</Link> instead.
         </Notice>
       </>
@@ -70,6 +78,7 @@ export function MyUnit() {
 
   return (
     <>
+      {purposeUnits.length > 0 && <PurposeTeams unitIds={purposeUnits} current={unitId} onPick={setChosen} />}
       {unitId && (
         <Team
           key={unitId}
@@ -78,6 +87,8 @@ export function MyUnit() {
           objectives={unit?.objectives ?? null}
           target={target}
           canEdit={canEdit}
+          asPurposeHead={!own.includes(unitId)}
+          headsPurpose={purposeUnits.includes(unitId)}
           isLeadership={!!unit?.is_leadership}
           unitPicker={
             myUnits.length > 1 ? (
@@ -88,7 +99,7 @@ export function MyUnit() {
                 onChange={(e) => setChosen(e.target.value)}
                 options={myUnits.map((id) => ({
                   value: id,
-                  label: `${byId(units.data).get(id)?.name ?? 'Unit'}${ledUnitIds(me.data).includes(id) ? '' : ' (deputy)'}`,
+                  label: `${byId(units.data).get(id)?.name ?? 'Unit'}${ledUnitIds(me.data).includes(id) ? '' : own.includes(id) ? ' (deputy)' : ' (your purpose)'}`,
                 }))}
               />
             ) : null
@@ -99,12 +110,68 @@ export function MyUnit() {
   );
 }
 
+// A Purpose Head's teams at a glance: who leads each and how many members it has. Choosing one
+// opens it below. Row-level security already lets them read these places and members.
+function PurposeTeams({ unitIds, current, onPick }: { unitIds: string[]; current: string; onPick: (id: string) => void }) {
+  const units = useUnits();
+  const people = usePeople();
+  const memberships = useMemberships();
+  const unitMap = byId(units.data);
+  const personMap = byId(people.data);
+  const err = people.error ?? memberships.error;
+  const ready = !!people.data && !!memberships.data;
+  // Only people still on the list (someone who has left keeps no place in the count).
+  const places = (id: string) => (memberships.data ?? []).filter((m) => m.unit_id === id && personMap.has(m.person_id));
+  const bTeams = useBoundedRows(unitIds, { noun: 'teams' });
+  const everyone = new Set(unitIds.flatMap((id) => places(id).map((m) => m.person_id))).size;
+  return (
+    <Card title={`Teams under you (${unitIds.length})`}>
+      {err && <Notice tone="danger">{friendlyError(err)}</Notice>}
+      {!ready && !err && <LoadingState variant="table" />}
+      {ready && (
+        <>
+          <p className="type-caption" style={{ margin: 0 }}>
+            {everyone} {everyone === 1 ? 'member' : 'members'} in all, each counted once. Choose a team to see its members below.
+          </p>
+          <DataTable
+            columns={[
+              { key: 'team', label: 'Team' },
+              { key: 'lead', label: 'Team Lead' },
+              { key: 'members', label: 'Members', align: 'right' },
+            ]}
+            rows={bTeams.shown.map((id) => {
+              const team = places(id);
+              const lead = team.find((m) => m.is_team_leader);
+              const leadPerson = lead && personMap.get(lead.person_id);
+              const name = unitMap.get(id)?.name ?? 'Team';
+              return {
+                id,
+                team: (
+                  <Button variant="quiet" size="sm" aria-pressed={id === current} onClick={() => onPick(id)}>
+                    {name}
+                    {id === current ? ' (shown below)' : ''}
+                  </Button>
+                ),
+                lead: leadPerson ? fullName(leadPerson) : 'None yet',
+                members: team.length,
+              };
+            })}
+          />
+          {bTeams.foot}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function Team({
   unitId,
   unitName,
   objectives,
   target,
   canEdit,
+  asPurposeHead,
+  headsPurpose,
   isLeadership,
   unitPicker,
 }: {
@@ -113,6 +180,8 @@ function Team({
   objectives: string | null;
   target: number | null;
   canEdit: boolean;
+  asPurposeHead: boolean; // sees this team only as its Purpose Head
+  headsPurpose: boolean; // heads its purpose, whether or not they also lead or deputise for it
   isLeadership: boolean;
   unitPicker: ReactNode;
 }) {
@@ -126,7 +195,9 @@ function Team({
   const roles = useChurchRoles();
   const stages = useLeadershipStages();
   // Migration 70: who may give leadership roles (the database decides; this is what is shown).
-  const givesLeadership = hasRole(useMe().data, ...LEADERSHIP_GIVERS);
+  const me = useMe();
+  const givesLeadership = hasRole(me.data, ...LEADERSHIP_GIVERS);
+  const seesEveryRota = hasRole(me.data, 'operations_lead', 'gsquad_coordinator');
   const personMap = byId(people.data);
   const dash = useUnitDashboard(unitId);
   // person_id -> that member's unit figures (absent while loading or if the call failed).
@@ -218,7 +289,8 @@ function Team({
                 + Add a member
               </Link>
             )}
-            {!isLeadership && (
+            {/* The rota page offers a leader their own teams, or every team to these two (review 109, L01). */}
+            {!isLeadership && (!asPurposeHead || seesEveryRota) && (
               <Link to="/rota" className="bento-hero-ghost">
                 Rota
               </Link>
@@ -248,7 +320,7 @@ function Team({
               )}
               {/* Only one-to-ones this leader may read (the ones they wrote; R01). */}
               {dash.data.one_to_ones_visible && (
-                <StatTile label="One-to-ones" value={dash.data.one_to_ones_quarter ?? 0} note={`yours this quarter, of ${dash.data.headcount}`} />
+                <StatTile label="One-to-ones" value={dash.data.one_to_ones_quarter ?? 0} note={`${headsPurpose ? '' : 'yours '}this quarter, of ${dash.data.headcount}`} />
               )}
               <StatTile label="Check-ins raised" value={dash.data.checkins_open} note="open, needing a conversation" />
             </div>
@@ -260,8 +332,10 @@ function Team({
 
       {!canEdit && (
         <Notice tone="info" title="View only">
-          You are the Deputy Team Lead here: you can see the team, but changes are made by the Team Lead. One-to-ones are
-          not shown.
+          {asPurposeHead
+            ? 'You head this team’s purpose: you can see the team, but changes are made by the Team Lead.'
+            : 'You are the Deputy Team Lead here: you can see the team, but changes are made by the Team Lead.'}
+          {!asPurposeHead && !headsPurpose && ' One-to-ones are not shown.'}
         </Notice>
       )}
       {/* Migration 58: the Leadership team's places follow leaders' roles, so they are not edited here. */}
@@ -336,7 +410,7 @@ function Team({
               { key: 'engagement', label: 'Engagement' },
               { key: 'holiday', label: 'Holiday' },
               // The Deputy never sees one-to-ones, so the column is left out for them.
-              ...(canEdit ? [{ key: 'oto', label: 'Your last one-to-one' }] : []),
+              ...(canEdit ? [{ key: 'oto', label: headsPurpose ? 'Last one-to-one' : 'Your last one-to-one' }] : []),
             ]}
             rows={bTeam.shown.map((m) => {
               const p = personMap.get(m.person_id);
@@ -423,4 +497,5 @@ const ENGAGEMENT_LABELS: Record<string, string> = {
   inactive: 'Inactive',
   paused: 'Paused',
   left: 'Left',
+  unmeasured: 'Too early to say',
 };

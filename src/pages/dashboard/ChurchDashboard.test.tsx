@@ -18,7 +18,7 @@ vi.mock('../../data/dashboards', async (original) => ({
     error: null,
     data: {
       as_of: '2026-12-22', volunteers: 0, team_places: 0, multi_unit: 0, units: 0, purposes: 0,
-      engagement: { active: 0, occasional: 0, new: 0, inactive: 0, paused: 0 },
+      engagement: { active: 0, occasional: 0, new: 0, inactive: 0, paused: 0, unmeasured: 0 },
       over_limit: 0, checkins_open: 0, inputs_outstanding: 0, inputs_overdue: 0, units_table: [], next_sunday: null,
     },
   }),

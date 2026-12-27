@@ -10681,6 +10681,40 @@ select test.ok((select count(*) from public.goal_plan_items) = 0, 'M87: another 
 reset role; select test.login('');
 select test.ok(not has_table_privilege('anon', 'public.goal_plan_items', 'select'), 'M87: signed-out visitors have no access');
 
+-- Migration 88: before the hand-over nobody is called inactive, and no check-ins are raised.
+-- (The settings are changed as the system, then put back; churchA has not run its reset.)
+select test.login('');
+create temp table m88 as select went_live_at, handed_over_at from public.church_settings where church_id = test.id('churchA');
+insert into public.people (church_id, first_name, surname, date_joined, status) values
+  (test.id('churchA'), 'Longstanding', 'M88', current_date - 900, 'active'), (test.id('churchA'), 'Resting', 'M88', current_date - 900, 'paused');
+insert into test.ids select 'm88_' || lower(first_name), id from public.people where surname = 'M88';
+select test.ok(app.engagement_of(test.id('m88_longstanding')) = 'inactive', 'M88: with no go-live reset, no serving still means inactive');
+update public.church_settings set went_live_at = now() - interval '300 days' where church_id = test.id('churchA');
+select test.ok(app.engagement_of(test.id('m88_longstanding')) = 'unmeasured', 'M88: before the hand-over a member is not called inactive');
+select test.ok(app.engagement_of(test.id('m88_resting')) = 'paused', 'M88: ... and a paused member is still paused');
+delete from public.checkin_flags where person_id = test.id('m88_longstanding');
+create temp table m88_flags as select count(*) n from public.checkin_flags where church_id = test.id('churchA');
+select app.raise_automatic_flags();
+select test.ok((select count(*) from public.checkin_flags where church_id = test.id('churchA')) = (select n from m88_flags),
+               'M88: the nightly job raises no check-ins before the hand-over');
+select test.login('rp'); set role authenticated;
+select test.ok((public.church_dashboard() -> 'engagement' ->> 'unmeasured')::int >= 1 and (public.church_dashboard() -> 'engagement' ->> 'inactive')::int = 0,
+               'M88: the dashboard counts them apart, and nobody as inactive');
+reset role; select test.login('');
+update public.church_settings set handed_over_at = now() - interval '10 days' where church_id = test.id('churchA');
+select test.ok(app.engagement_of(test.id('m88_longstanding')) = 'unmeasured', 'M88: just after the hand-over there is still too little to go on');
+-- (The hand-over date can't be changed once set, so an earlier one is written with triggers off.)
+set session_replication_role = replica;
+update public.church_settings set handed_over_at = now() - interval '200 days' where church_id = test.id('churchA');
+set session_replication_role = origin;
+select test.ok(app.engagement_of(test.id('m88_longstanding')) = 'inactive', 'M88: after the full period, no serving means inactive again');
+select app.raise_automatic_flags();
+select test.ok(exists (select 1 from public.checkin_flags where person_id = test.id('m88_longstanding') and source = 'inactive'), 'M88: ... and the nightly job raises the check-in');
+
+set session_replication_role = replica;
+update public.church_settings s set went_live_at = m.went_live_at, handed_over_at = m.handed_over_at from m88 m where s.church_id = test.id('churchA');
+set session_replication_role = origin;
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

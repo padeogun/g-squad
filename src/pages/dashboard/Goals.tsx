@@ -196,7 +196,8 @@ export function Goals() {
             </div>
           );
         })}
-        {entersChurch && <GoalForm year={year} unitId={null} churchGoals={[]} />}
+        {/* Open while there are no goals, so what a goal can hold is seen without a click (27 Dec 2026). */}
+        {entersChurch && goals.data && <GoalForm key={`${year}-${church.length === 0}`} year={year} unitId={null} churchGoals={[]} startOpen={church.length === 0} />}
       </Card>
 
       <GoalPlanItems year={year} canKeep={entersChurch} />
@@ -441,7 +442,7 @@ function SupportsEditor({ g, churchGoals, linked, editable }: { g: Goal; churchG
 
 // A goal's words and figures: a new goal (saved as a draft), or a draft being changed. A team's
 // links to church goals are chosen here for a new goal and in SupportsEditor for a draft.
-function GoalForm({ year, unitId, churchGoals, draft }: { year: number; unitId: string | null; churchGoals: Goal[]; draft?: Goal }) {
+function GoalForm({ year, unitId, churchGoals, draft, startOpen }: { year: number; unitId: string | null; churchGoals: Goal[]; draft?: Goal; startOpen?: boolean }) {
   const qc = useQueryClient();
   const leaders = useLeaders();
   const text = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
@@ -517,7 +518,7 @@ function GoalForm({ year, unitId, churchGoals, draft }: { year: number; unitId: 
     <TextField id={id(k)} label={label} hint="(optional)" inputMode="numeric" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
   );
   return (
-    <details className={draft ? 'app-details' : undefined}>
+    <details className={draft ? 'app-details' : undefined} open={startOpen || undefined}>
       <summary>{draft ? 'Edit this draft' : unitId ? 'Draft a team goal' : 'Add a church goal'}</summary>
       <div className="app-form">
         <div className="tec-fields">
@@ -555,6 +556,11 @@ function GoalForm({ year, unitId, churchGoals, draft }: { year: number; unitId: 
           {figure('q3', 'Q3 target')}
           {figure('target', 'Year-end target')}
         </div>
+        {!draft && (
+          <p className="type-caption" style={{ margin: 0 }}>
+            Once saved, the goal has its quarterly scorecard: figure, status, wins, challenges and adjustments.
+          </p>
+        )}
         <LeadFields idPrefix={id('ld')} v={v} onChange={setV} leaders={leaders.data ?? []} />
         {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
         <div>
