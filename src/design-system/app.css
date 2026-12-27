@@ -536,6 +536,10 @@
 /* Goals (migration 38): each goal set apart, with a thin bar for progress towards its target. */
 .app-goal { display: flex; flex-direction: column; gap: var(--space-2); padding-block: var(--space-3); border-top: 1px solid var(--line); }
 .app-goal:first-of-type { border-top: 0; padding-top: 0; }
+/* A quarter's wins, challenges and adjustments (migration 87): typed line breaks are kept. */
+.app-goal-notes { margin: 0; display: grid; gap: var(--space-2); }
+.app-goal-notes dt { font: 600 14px/20px var(--font-sans); color: var(--ink-muted); }
+.app-goal-notes dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .app-bar { height: 8px; border-radius: var(--radius-pill); background: var(--neutral-soft); overflow: hidden; }
 .app-bar > span { display: block; height: 100%; background: var(--navy); }
 
