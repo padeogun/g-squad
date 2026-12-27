@@ -10582,6 +10582,105 @@ select test.ok(not has_function_privilege('authenticated', 'app.senior_roles_max
                and not has_function_privilege('anon', 'public.combined_senior_roles()', 'execute'),
                'M86: the helper is not callable by people');
 
+-- ---------- 87: the goal scorecard (migration 87) ----------------------------------------
+-- Lead, quarter targets and network priority on a goal.
+select test.login('rp'); set role authenticated;
+do $$
+declare v uuid;
+begin
+  insert into public.goals (goal_year, statement, focus_area, measure, baseline, target, q1_target, q2_target, q3_target, network_priority, lead_user_id, lead_role)
+  values (test.y(), 'M87 grow groups', 'discipleship', 'groups', 6, 23, 10, 14, 18, 'greatness_communities', test.id('ul_a'), 'Small Groups Coordinator') returning id into v;
+  perform set_config('test.m87g', v::text, false);
+end $$;
+select test.throws(format($q$insert into public.goals (goal_year, statement, focus_area, q1_target) values (%s, 'No measure', 'discipleship', 5)$q$, test.y()),
+                   'M87: a quarter target is for something counted');
+reset role; select test.login('');
+insert into test.ids values ('m87g', current_setting('test.m87g')::uuid);
+insert into test.ids select 'm87otherchurch', id from public.app_users where church_id <> test.id('churchA') limit 1;
+select test.ok((select count(*) from test.ids where name = 'm87otherchurch') = 1, 'M87: (fixture) a leader of another church exists');
+select test.login('rp'); set role authenticated;
+select test.throws(format($q$update public.goals set lead_user_id = %L where id = %L$q$, test.id('m87otherchurch'), test.id('m87g')),
+                   'M87: the lead is a leader of the same church');
+select test.lives(format($q$update public.goals set q1_target = 9 where id = %L$q$, test.id('m87g')), 'M87: quarter targets change while a draft');
+select test.lives(format($q$update public.goals set status = 'approved' where id = %L$q$, test.id('m87g')), 'M87: the goal is approved');
+select test.throws(format($q$update public.goals set q1_target = 1 where id = %L$q$, test.id('m87g')), 'M87: an approved goal keeps its quarter targets');
+select test.throws(format($q$update public.goals set network_priority = null where id = %L$q$, test.id('m87g')), 'M87: ... and its network priority');
+select test.lives(format($q$update public.goals set lead_user_id = %L where id = %L$q$, test.id('ops'), test.id('m87g')), 'M87: its lead can still change');
+reset role;
+-- Naming a lead gives no rights: the lead of a church goal who does not keep it records nothing.
+select test.login(''); update public.goals set lead_user_id = test.id('ul_a') where id = test.id('m87g');
+select test.login('ul_a'); set role authenticated;
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, status) values (%L, date_trunc('year', now())::date, 'on_track')$q$, test.id('m87g')),
+                   'M87: leading a goal gives no right to record it');
+update public.goals set lead_role = 'Mine' where id = test.id('m87g');
+reset role; select test.login('');
+select test.ok((select lead_role = 'Small Groups Coordinator' from public.goals where id = test.id('m87g')), 'M87: ... nor to change it');
+-- A decider who does not keep a team goal does not name its lead. (A fresh submitted goal of
+-- team A1; whoever leads and decides for A1 at this point in the file is asked, not assumed.)
+insert into public.goals (id, church_id, unit_id, goal_year, statement, focus_area, status)
+values (gen_random_uuid(), test.id('churchA'), test.id('A1'), test.y(), 'M87 team goal', 'discipleship', 'submitted');
+insert into test.ids select 'm87tg', id from public.goals where statement = 'M87 team goal';
+select test.login('rp'); set role authenticated;
+select test.ok((select app.can_decide_goal(test.id('A1')) and not app.can_keep_goal(test.id('A1'))), 'M87: (fixture) the Resident Pastor decides but does not keep it');
+select test.throws(format($q$update public.goals set lead_role = 'Mine' where id = %L$q$, test.id('m87tg')), 'M87: the decider does not name a team goal''s lead');
+reset role; select test.login('');
+delete from public.goals where id = test.id('m87tg');
+-- Removing the lead's account clears the lead, even when the remover does not keep the goal.
+insert into auth.users (id, email) values ('00000000-0000-4000-8000-000000000087', 'm87.lead@example.org');
+insert into public.app_users (id, church_id, display_name) values ('00000000-0000-4000-8000-000000000087', test.id('churchA'), 'M87 Lead');
+update public.goals set lead_user_id = '00000000-0000-4000-8000-000000000087' where id = test.id('m87g');
+select test.login('coord'); set role authenticated;
+select test.lives($q$delete from public.app_users where id = '00000000-0000-4000-8000-000000000087'$q$, 'M87: an account that leads a goal can be removed');
+reset role; select test.login('');
+select test.ok((select lead_user_id is null and lead_role = 'Small Groups Coordinator' from public.goals where id = test.id('m87g')), 'M87: ... which clears the lead and nothing else');
+-- The quarter: status, wins, challenges, adjustments.
+select test.login('ops'); set role authenticated;
+select test.throws(format($q$insert into public.goal_progress (goal_id, quarter, wins) values (%L, date_trunc('year', now())::date, 'Only words')$q$, test.id('m87g')),
+                   'M87: a quarter needs a figure or a status');
+select test.lives(format($q$insert into public.goal_progress (goal_id, quarter, value, status, wins, challenges, adjustments)
+                           values (%L, date_trunc('year', now())::date, 8, 'at_risk', 'Two launched', 'Few leaders', 'Train more')$q$, test.id('m87g')),
+                  'M87: a quarter holds a figure, a status and words');
+select test.lives(format($q$update public.goal_progress set value = null, status = 'on_track' where goal_id = %L$q$, test.id('m87g')),
+                  'M87: a status alone is enough');
+select test.ok((select latest_value is null from public.goals_overview(test.y()) where goal_id = test.id('m87g')),
+               'M87: a quarter with no figure is not shown as the latest figure');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where table_name = 'goal_progress' and actor_id = test.id('ops') and detail -> 'columns' ? 'value')
+               and exists (select 1 from public.audit_log where table_name = 'goals' and record_id = test.id('m87g') and detail -> 'columns' ? 'lead_user_id'),
+               'K04: changes to a quarter and to a goal''s lead are audited');
+select test.login('ops'); set role authenticated;
+-- Risks, resources and support: kept by whoever keeps church goals, read by every leader.
+do $$
+declare v uuid;
+begin
+  insert into public.goal_plan_items (plan_year, kind, title, detail, risk_level, created_by)
+  values (test.y(), 'risk', 'Too few trained leaders', 'Train every quarter', 'high', test.id('rp')) returning id into v;
+  perform set_config('test.m87i', v::text, false);
+end $$;
+select test.throws(format($q$insert into public.goal_plan_items (plan_year, kind, title) values (%s, 'risk', 'No level')$q$, test.y()), 'M87: a risk has a level');
+select test.throws(format($q$insert into public.goal_plan_items (plan_year, kind, title, risk_level) values (%s, 'support', 'Network', 'low')$q$, test.y()), 'M87: ... and nothing else does');
+select test.throws(format($q$update public.goal_plan_items set kind = 'resource', risk_level = null where id = %L$q$, current_setting('test.m87i')), 'M87: an item keeps its kind');
+-- (The guard puts every new item in the writer's own church, whatever is sent.)
+select test.lives(format($q$insert into public.goal_plan_items (church_id, plan_year, kind, title) values (%L, %s, 'resource', 'M87 other church')$q$, test.id('churchB'), test.y()),
+                  'M87: an item sent for another church ...');
+reset role; select test.login('');
+insert into test.ids values ('m87i', current_setting('test.m87i')::uuid);
+select test.ok((select created_by = test.id('ops') from public.goal_plan_items where id = test.id('m87i')), 'M87: who added it is set by the database');
+select test.ok(exists (select 1 from public.audit_log where table_name = 'goal_plan_items' and record_id = test.id('m87i')), 'M87: ... and audited');
+select test.login('ul_a'); set role authenticated;
+select test.ok((select count(*) from public.goal_plan_items where id = test.id('m87i')) = 1, 'M87: a Team Lead reads the plan items');
+select test.throws(format($q$insert into public.goal_plan_items (plan_year, kind, title) values (%s, 'resource', 'By a Team Lead')$q$, test.y()), 'M87: ... but adds none');
+update public.goal_plan_items set is_settled = true where id = test.id('m87i');
+delete from public.goal_plan_items where id = test.id('m87i');
+reset role; select test.login('');
+select test.ok((select not is_settled from public.goal_plan_items where id = test.id('m87i')), 'M87: ... nor changes or deletes one');
+select test.ok((select church_id = test.id('churchA') from public.goal_plan_items where title = 'M87 other church'), 'M87: ... lands in the writer''s own church');
+-- Another church sees none of it.
+select test.login('m87otherchurch'); set role authenticated;
+select test.ok((select count(*) from public.goal_plan_items) = 0, 'M87: another church''s leader sees none');
+reset role; select test.login('');
+select test.ok(not has_table_privilege('anon', 'public.goal_plan_items', 'select'), 'M87: signed-out visitors have no access');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

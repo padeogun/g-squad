@@ -11,6 +11,9 @@
 //     the database (goals_i_decide).
 //   * Every leader reads every goal: they are the church's plans, not personal data. Progress is
 //     a count of the church's work, never a score of a person or of a value (R20).
+//   * Migration 87 (Paul, 27 Dec 2026): each goal shows its lead, network priority and quarterly
+//     scorecard (GoalScorecard), and the year's risks, resources and support requests sit below
+//     the church goals (GoalPlanItems). A draft can now be edited, so these can be added to it.
 // The database decides every rule (app.goal_guard and friends); this page only offers what the
 // signed-in leader may do.
 // -------------------------------------------------------------------------------------
@@ -22,25 +25,30 @@ import { supabase } from '../../lib/supabase';
 import { partlySaved } from '../../lib/saveBanner';
 import { friendlyError } from '../../data/errors';
 import { FOCUS_AREAS, focusName } from '../../data/focus';
-import { byId, useUnits } from '../../data/reference';
+import { byId, useLeaders, useUnits } from '../../data/reference';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { todayIso } from '../../data/sundays';
 import {
   GOAL_STATUS_LABEL,
   GOAL_STATUS_TONE,
+  NETWORK_PRIORITY_LABEL,
+  parseCount,
   progressPercent,
-  quarterStart,
   useGoalProgress,
   useGoals,
   useGoalsIDecide,
   useGoalsOverview,
   useGoalSupports,
   type Goal,
+  type GoalProgress,
+  type NetworkPriority,
 } from '../../data/goals';
 import type { Database } from '../../lib/database.types';
 import { LoadingState } from '../../components/LoadingState';
 import { BentoRing } from '../../components/BentoRing';
 import { Tabs, type TabItem } from '../../components/Tabs';
+import { GoalScorecard, LeadFields } from './GoalScorecard';
+import { GoalPlanItems } from './GoalPlanItems';
 
 const { Card, Button, TextField, SelectField, Notice, Chip, StatTile } = TEC;
 type FocusArea = Database['public']['Enums']['focus_area'];
@@ -73,7 +81,9 @@ export function Goals() {
   const servingTeamGoals = (churchGoal: string) =>
     team.filter((t) => (supports.data ?? []).some((s) => s.team_goal_id === t.id && s.church_goal_id === churchGoal));
   const ov = new Map((overview.data ?? []).map((o) => [o.goal_id, o]));
-  const latest = (goalId: string) => (progress.data ?? []).filter((x) => x.goal_id === goalId).at(-1);
+  const quarters = (goalId: string) => (progress.data ?? []).filter((x) => x.goal_id === goalId);
+  // The latest figure: a quarter may hold a status only (migration 87).
+  const latest = (goalId: string) => quarters(goalId).filter((x) => x.value !== null).at(-1);
   // Team goals waiting for this leader's decision.
   const waiting = team.filter((g) => g.status === 'submitted' && decides(g));
   const approvedCount = all.filter((g) => g.status === 'approved').length;
@@ -164,7 +174,7 @@ export function Goals() {
       {waiting.length > 0 && (
         <Card title={`Team goals waiting for you (${waiting.length})`}>
           {waiting.map((g) => (
-            <GoalRow key={g.id} g={g} who={unitMap.get(g.unit_id!)?.name ?? 'Team'} canDecide canKeep={false} latestValue={latest(g.id)?.value} today={today} />
+            <GoalRow key={g.id} g={g} who={unitMap.get(g.unit_id!)?.name ?? 'Team'} canDecide canKeep={false} latestValue={latest(g.id)?.value} quarters={quarters(g.id)} today={today} />
           ))}
         </Card>
       )}
@@ -178,7 +188,7 @@ export function Goals() {
           const serving = servingTeamGoals(g.id);
           return (
             <div key={g.id} className="app-goal">
-              <GoalRow g={g} who="Church" canDecide={decides(g)} canKeep={keeps(g)} latestValue={o?.latest_value ?? undefined} today={today} />
+              <GoalRow g={g} who="Church" canDecide={decides(g)} canKeep={keeps(g)} latestValue={o?.latest_value ?? undefined} quarters={quarters(g.id)} today={today} />
               <p className="type-caption" style={{ margin: 0 }}>
                 {o ? `${o.projects} project${o.projects === 1 ? '' : 's'} serving it (${o.projects_done} done), ${o.team_goals} team goal${o.team_goals === 1 ? '' : 's'}` : ''}
                 {serving.length > 0 && `: ${serving.map((t) => `${unitMap.get(t.unit_id!)?.name ?? 'Team'} – ${t.statement}`).join('; ')}`}
@@ -186,8 +196,10 @@ export function Goals() {
             </div>
           );
         })}
-        {entersChurch && <NewGoal year={year} unitId={null} churchGoals={[]} />}
+        {entersChurch && <GoalForm year={year} unitId={null} churchGoals={[]} />}
       </Card>
+
+      <GoalPlanItems year={year} canKeep={entersChurch} />
 
       {/* Team goals: the leader's own teams first (to draft), then every team's (to read). */}
       {led.map((u) => (
@@ -196,11 +208,11 @@ export function Goals() {
             .filter((g) => g.unit_id === u)
             .map((g) => (
               <div key={g.id} className="app-goal">
-                <GoalRow g={g} who={unitMap.get(u)?.name ?? 'Team'} canDecide={decides(g)} canKeep={keeps(g)} latestValue={latest(g.id)?.value} today={today} />
+                <GoalRow g={g} who={unitMap.get(u)?.name ?? 'Team'} canDecide={decides(g)} canKeep={keeps(g)} latestValue={latest(g.id)?.value} quarters={quarters(g.id)} today={today} />
                 <SupportsEditor g={g} churchGoals={church} linked={supportsOf(g.id)} editable={keeps(g) && g.status === 'draft'} />
               </div>
             ))}
-          <NewGoal year={year} unitId={u} churchGoals={church} />
+          <GoalForm year={year} unitId={u} churchGoals={church} />
         </Card>
       ))}
       <Card title="Every team's goals">
@@ -209,7 +221,7 @@ export function Goals() {
           .filter((g) => !led.includes(g.unit_id!))
           .map((g) => (
             <div key={g.id} className="app-goal">
-              <GoalRow g={g} who={unitMap.get(g.unit_id!)?.name ?? 'Team'} canDecide={decides(g)} canKeep={false} latestValue={latest(g.id)?.value} today={today} />
+              <GoalRow g={g} who={unitMap.get(g.unit_id!)?.name ?? 'Team'} canDecide={decides(g)} canKeep={false} latestValue={latest(g.id)?.value} quarters={quarters(g.id)} today={today} />
               <p className="type-caption" style={{ margin: 0 }}>
                 Serves: {supportsOf(g.id).map((id) => church.find((c) => c.id === id)?.statement ?? 'a church goal').join('; ') || '—'}
               </p>
@@ -227,6 +239,7 @@ function GoalRow({
   canDecide,
   canKeep,
   latestValue,
+  quarters,
   today,
 }: {
   g: Goal;
@@ -234,11 +247,12 @@ function GoalRow({
   canDecide: boolean;
   canKeep: boolean;
   latestValue: number | null | undefined;
+  quarters: GoalProgress[];
   today: string;
 }) {
   const qc = useQueryClient();
   const [note, setNote] = useState('');
-  const [value, setValue] = useState('');
+  const leaders = useLeaders();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['goals'] });
@@ -251,23 +265,9 @@ function GoalRow({
       if (seen) q = q.eq('updated_at', seen);
       const { data, error } = await q.select('id');
       if (error) throw error;
-      if (!data?.length) throw new Error('This goal changed since the page loaded: refresh and read it again before approving');
+      if (!data?.length) throw new Error('This goal changed since the page loaded: refresh and read it again before deciding');
     },
     onSuccess: refresh,
-  });
-  const record = useMutation({
-    mutationFn: async () => {
-      const n = Number(value);
-      if (!/^\d+$/.test(value.trim()) || n > 1000000) throw new Error('Type a whole number');
-      const { error } = await supabase
-        .from('goal_progress')
-        .upsert({ goal_id: g.id, quarter: quarterStart(today), value: n }, { onConflict: 'goal_id,quarter' });
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      setValue('');
-      refresh();
-    },
   });
   const del = useMutation({
     mutationFn: async () => {
@@ -279,9 +279,10 @@ function GoalRow({
 
   const pct = progressPercent(g, latestValue);
   const isChurch = !g.unit_id;
-  // Progress for this quarter, while the goal's year has begun and the goal is approved.
-  const canRecord = canKeep && g.status === 'approved' && Number(today.slice(0, 4)) === g.goal_year;
-  const failed = setStatus.error ?? record.error ?? del.error;
+  // "Ada Obi (Soul Winning Lead)", or whichever half is recorded.
+  const leadName = leaders.data?.find((l) => l.id === g.lead_user_id)?.display_name;
+  const lead = leadName && g.lead_role ? `${leadName} (${g.lead_role})` : (leadName ?? g.lead_role);
+  const failed = setStatus.error ?? del.error;
   return (
     <>
       <div className="tec-row" style={{ padding: 0, justifyContent: 'space-between', flexWrap: 'wrap' }}>
@@ -296,7 +297,14 @@ function GoalRow({
       {g.measure && (
         <p className="type-caption" style={{ margin: 0 }}>
           {g.measure}: {g.baseline ?? '—'} → {g.target ?? '—'}
+          {/* Review 108 (K05): fixed at approval, so the approver sees them without opening anything. */}
+          {[g.q1_target, g.q2_target, g.q3_target].map((t, i) => (t === null ? '' : ` · Q${i + 1} target ${t}`)).join('')}
           {latestValue !== null && latestValue !== undefined ? ` · latest ${latestValue}` : ''}
+        </p>
+      )}
+      {(lead || g.network_priority) && (
+        <p className="type-caption" style={{ margin: 0 }}>
+          {[lead && `Lead: ${lead}`, g.network_priority && `Network priority: ${NETWORK_PRIORITY_LABEL[g.network_priority]}`].filter(Boolean).join(' · ')}
         </p>
       )}
       {pct !== null && (
@@ -329,11 +337,13 @@ function GoalRow({
         )}
         {!isChurch && canDecide && g.status === 'submitted' && (
           <>
-            <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'approved' })}>
+            {/* SECURITY REVIEW 108 (K01): as for church goals, only the version on screen is decided;
+                a Team Lead could otherwise withdraw, change and resubmit it in the meantime. */}
+            <Button variant="primary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'approved', seen: g.updated_at })}>
               Approve
             </Button>
             <TextField id={`g-note-${g.id}`} label="Note if sending back" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
-            <Button variant="secondary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'draft', decision_note: note.trim() || null })}>
+            <Button variant="secondary" disabled={setStatus.isPending} onClick={() => setStatus.mutate({ status: 'draft', decision_note: note.trim() || null, seen: g.updated_at })}>
               Send back
             </Button>
           </>
@@ -364,17 +374,12 @@ function GoalRow({
             </Button>
           )
         )}
-        {canRecord && g.measure && (
-          <>
-            <TextField id={`g-val-${g.id}`} label="This quarter's figure" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} />
-            <Button variant="secondary" disabled={record.isPending || !value} onClick={() => record.mutate()}>
-              Record
-            </Button>
-          </>
-        )}
       </div>
       {confirmDelete && <Notice tone="warn">Delete this draft goal? This cannot be undone.</Notice>}
       {failed && <Notice tone="danger">{friendlyError(failed)}</Notice>}
+      {/* Keyed by the last change, so an edit saved elsewhere refills the form. */}
+      {canKeep && g.status === 'draft' && <GoalForm key={`${g.id}-${g.updated_at}`} year={g.goal_year} unitId={g.unit_id} churchGoals={[]} draft={g} />}
+      <GoalScorecard g={g} rows={quarters} canKeep={canKeep} today={today} />
     </>
   );
 }
@@ -434,25 +439,54 @@ function SupportsEditor({ g, churchGoals, linked, editable }: { g: Goal; churchG
   );
 }
 
-// A new goal, as a draft: for the church (Resident Pastor) or a team (its Team Lead).
-function NewGoal({ year, unitId, churchGoals }: { year: number; unitId: string | null; churchGoals: Goal[] }) {
+// A goal's words and figures: a new goal (saved as a draft), or a draft being changed. A team's
+// links to church goals are chosen here for a new goal and in SupportsEditor for a draft.
+function GoalForm({ year, unitId, churchGoals, draft }: { year: number; unitId: string | null; churchGoals: Goal[]; draft?: Goal }) {
   const qc = useQueryClient();
-  const [v, setV] = useState({ statement: '', focus_area: 'discipleship' as FocusArea, measure: '', baseline: '', target: '', serves: '' });
+  const leaders = useLeaders();
+  const text = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
+  const start = {
+    statement: draft?.statement ?? '',
+    focus_area: draft?.focus_area ?? ('discipleship' as FocusArea),
+    measure: draft?.measure ?? '',
+    baseline: text(draft?.baseline),
+    q1: text(draft?.q1_target),
+    q2: text(draft?.q2_target),
+    q3: text(draft?.q3_target),
+    target: text(draft?.target),
+    network_priority: draft?.network_priority ?? ('' as NetworkPriority | ''),
+    lead_user_id: draft?.lead_user_id ?? '',
+    lead_role: draft?.lead_role ?? '',
+    serves: '',
+  };
+  const [v, setV] = useState(start);
   const [err, setErr] = useState('');
-  const add = useMutation({
+  const save = useMutation({
     mutationFn: async () => {
-      const num = (s: string) => (s.trim() === '' ? null : Number(s));
+      const num = (s: string) => parseCount(s) ?? null; // submit() has refused anything not a count
+      const row = {
+        statement: v.statement.trim(),
+        focus_area: v.focus_area,
+        measure: v.measure.trim() || null,
+        baseline: num(v.baseline),
+        q1_target: num(v.q1),
+        q2_target: num(v.q2),
+        q3_target: num(v.q3),
+        target: num(v.target),
+        network_priority: v.network_priority || null,
+        lead_user_id: v.lead_user_id || null,
+        lead_role: v.lead_role.trim() || null,
+      };
+      if (draft) {
+        // Only the version on screen is changed, so two keepers never overwrite each other unseen.
+        const { data, error } = await supabase.from('goals').update(row).eq('id', draft.id).eq('updated_at', draft.updated_at).select('id');
+        if (error) throw error;
+        if (!data?.length) throw new Error('This goal changed since the page loaded: refresh and make your change again');
+        return;
+      }
       const { data, error } = await supabase
         .from('goals')
-        .insert({
-          unit_id: unitId,
-          goal_year: year,
-          statement: v.statement.trim(),
-          focus_area: v.focus_area,
-          measure: v.measure.trim() || null,
-          baseline: v.measure.trim() ? num(v.baseline) : null,
-          target: v.measure.trim() ? num(v.target) : null,
-        })
+        .insert({ ...row, unit_id: unitId, goal_year: year })
         .select('id')
         .single();
       if (error) throw error;
@@ -463,51 +497,69 @@ function NewGoal({ year, unitId, churchGoals }: { year: number; unitId: string |
       }
     },
     onSuccess: () => {
-      setV({ statement: '', focus_area: 'discipleship', measure: '', baseline: '', target: '', serves: '' });
+      if (!draft) setV(start);
       qc.invalidateQueries({ queryKey: ['goals'] });
       qc.invalidateQueries({ queryKey: ['goal-supports'] });
       qc.invalidateQueries({ queryKey: ['goals-overview'] });
     },
   });
   function submit() {
-    const bad = (s: string) => s.trim() !== '' && (!/^\d+$/.test(s.trim()) || Number(s) > 1000000);
+    const figures = [v.baseline, v.q1, v.q2, v.q3, v.target];
     if (v.statement.trim().length < 3) return setErr('Write the goal');
-    if (bad(v.baseline) || bad(v.target)) return setErr('Baseline and target are whole numbers');
-    if ((v.baseline.trim() || v.target.trim()) && !v.measure.trim()) return setErr('Say what is counted');
+    if (figures.some((s) => parseCount(s) === undefined)) return setErr('Baseline and targets are whole numbers');
+    if (figures.some((s) => s.trim()) && !v.measure.trim()) return setErr('Say what is counted');
     setErr('');
-    add.mutate();
+    save.mutate();
   }
   const approved = churchGoals.filter((c) => c.status === 'approved');
+  const id = (k: string) => `ng-${k}-${draft?.id ?? unitId ?? 'c'}`;
+  const figure = (k: 'baseline' | 'q1' | 'q2' | 'q3' | 'target', label: string) => (
+    <TextField id={id(k)} label={label} hint="(optional)" inputMode="numeric" value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} />
+  );
   return (
-    <details>
-      <summary>{unitId ? 'Draft a team goal' : 'Add a church goal'}</summary>
+    <details className={draft ? 'app-details' : undefined}>
+      <summary>{draft ? 'Edit this draft' : unitId ? 'Draft a team goal' : 'Add a church goal'}</summary>
       <div className="app-form">
         <div className="tec-fields">
-          <TextField id={`ng-st-${unitId ?? 'c'}`} label="Goal" hint={err ? `– ${err}` : 'e.g. Grow Greatness Communities from 6 to 10'} maxLength={300} value={v.statement} onChange={(e) => setV({ ...v, statement: e.target.value })} />
+          <TextField id={id('st')} label="Goal" hint={err ? `– ${err}` : 'e.g. Grow Greatness Communities from 6 to 10'} maxLength={300} value={v.statement} onChange={(e) => setV({ ...v, statement: e.target.value })} />
           <SelectField
-            id={`ng-fa-${unitId ?? 'c'}`}
+            id={id('fa')}
             label="Focus area"
             value={v.focus_area}
             onChange={(e) => setV({ ...v, focus_area: e.target.value as FocusArea })}
             options={FOCUS_AREAS.map((a) => ({ value: a.key, label: a.name }))}
           />
-          {unitId && (
+          <SelectField
+            id={id('np')}
+            label="Network priority"
+            hint="(optional)"
+            value={v.network_priority}
+            onChange={(e) => setV({ ...v, network_priority: e.target.value as NetworkPriority | '' })}
+            options={[{ value: '', label: 'None' }, ...Object.entries(NETWORK_PRIORITY_LABEL).map(([value, label]) => ({ value, label }))]}
+          />
+          {unitId && !draft && (
             <SelectField
-              id={`ng-sv-${unitId}`}
+              id={id('sv')}
               label="Serves the church goal"
               value={v.serves}
               onChange={(e) => setV({ ...v, serves: e.target.value })}
               options={[{ value: '', label: approved.length ? 'Choose (needed to submit)' : 'No approved church goals yet' }, ...approved.map((c) => ({ value: c.id, label: c.statement }))]}
             />
           )}
-          <TextField id={`ng-me-${unitId ?? 'c'}`} label="Measure" hint="(optional) what is counted" maxLength={120} value={v.measure} onChange={(e) => setV({ ...v, measure: e.target.value })} />
-          <TextField id={`ng-ba-${unitId ?? 'c'}`} label="Baseline" hint="(optional)" inputMode="numeric" value={v.baseline} onChange={(e) => setV({ ...v, baseline: e.target.value })} />
-          <TextField id={`ng-ta-${unitId ?? 'c'}`} label="Target" hint="(optional)" inputMode="numeric" value={v.target} onChange={(e) => setV({ ...v, target: e.target.value })} />
+          <TextField id={id('me')} label="Measure" hint="(optional) what is counted" maxLength={120} value={v.measure} onChange={(e) => setV({ ...v, measure: e.target.value })} />
         </div>
-        {add.isError && <Notice tone="danger">{friendlyError(add.error)}</Notice>}
+        <div className="tec-fields app-fields-narrow">
+          {figure('baseline', 'Baseline')}
+          {figure('q1', 'Q1 target')}
+          {figure('q2', 'Q2 target')}
+          {figure('q3', 'Q3 target')}
+          {figure('target', 'Year-end target')}
+        </div>
+        <LeadFields idPrefix={id('ld')} v={v} onChange={setV} leaders={leaders.data ?? []} />
+        {save.isError && <Notice tone="danger">{friendlyError(save.error)}</Notice>}
         <div>
-          <Button variant="secondary" disabled={add.isPending} onClick={submit}>
-            {add.isPending ? 'Saving…' : 'Save as a draft'}
+          <Button variant="secondary" disabled={save.isPending} onClick={submit}>
+            {save.isPending ? 'Saving…' : draft ? 'Save changes' : 'Save as a draft'}
           </Button>
         </div>
       </div>

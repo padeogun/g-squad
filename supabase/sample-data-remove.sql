@@ -66,5 +66,7 @@ select (select count(*) from public.people where email like '%@g-squad.example')
        (select count(*) from public.unit_programmes) + (select count(*) from public.programme_reports) as other_programmes_to_check,
        -- Migration 38: goals that are not sample goals (checked before go-live).
        (select count(*) from public.goals) as other_goals_to_check,
+       -- Migration 87: the year's risks, resources and support requests are never sample rows.
+       (select count(*) from public.goal_plan_items) as goal_plan_items_to_check,
        -- 4 Dec 2026: weekly figures and service times left (typed in, or loaded then changed).
        (select count(*) from public.service_attendance) + (select count(*) from public.service_timings) as other_service_figures_to_check;

@@ -524,7 +524,7 @@ expect "go-live: testers' phones cleared" "$(sq "select coalesce(sum(cardinality
 expect "go-live: everything recorded is gone" "$(sq "select (select count(*) from public.projects) + (select count(*) from public.service_grids)
   + (select count(*) from public.assignments) + (select count(*) from public.one_to_ones) + (select count(*) from public.pastoral_notes)
   + (select count(*) from public.person_faith) + (select count(*) from public.service_attendance) + (select count(*) from public.service_timings)
-  + (select count(*) from public.goals) + (select count(*) from public.newsletter_issues) + (select count(*) from public.app_feedback)
+  + (select count(*) from public.goals) + (select count(*) from public.goal_plan_items) + (select count(*) from public.newsletter_issues) + (select count(*) from public.app_feedback)
   + (select count(*) from public.unit_focus_reflections) + (select count(*) from public.kyc_invitations) + (select count(*) from public.absences)
   + (select count(*) from public.leader_notices) + (select count(*) from public.deletion_requests)")" 0
 expect "go-live: marked live and audited" "$(sq "select (select count(*) from public.church_settings where went_live_at is not null)

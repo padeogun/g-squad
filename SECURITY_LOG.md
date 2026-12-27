@@ -3163,3 +3163,24 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | J10 | Info | One check could pass for the wrong reason, and J01 and J02 had none. | Checks tightened and added. | Fixed | `10_access_and_rules.sql` |
 
 `npm run check` (537 tests) and `npm run db:test` (2486 of 2486 checks) pass after the fixes. The generated types are updated.
+
+## Security review 108 — Goal scorecard: leads, quarter targets, status, notes, risks (migration 87, 27 Dec 2026)
+
+**Date:** 27 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 87 (new columns on `goals` and `goal_progress`, the new `goal_plan_items`, the recreated `goal_guard`, `goals_overview` and `go_live_reset`), and the Goals page. Paul (27 Dec 2026), on the six things the app could not hold for the 2027 to 2028 church goals: "add these 6 into the app". The reviewer read the code before the fixes below, and ran experiments on a throwaway database; the fixes are covered by the checks, not by a further review.
+
+**Checked and sound:** the recreated functions keep everything they had, grants included; `goal_plan_items` is church-only, with writes by the Resident Pastor or Operations Lead; only the goal's keeper names its lead, and a proxy, a decider or the Network Pastor cannot; being named lead gives no rights; quarter targets and the network priority are fixed at approval; the support view stays read-only; a save that row-level security skips shows as an error.
+
+**Findings:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| K01 | Medium | A team goal could be withdrawn, changed and resubmitted while the approver had the old version on screen. | Approving or sending back a team goal now applies only to the version on screen, as for church goals. | Fixed | `Goals.tsx` |
+| K02 | Medium | The Network Pastor, deciding for a church with no Resident Pastor, sees only a goal's statement, not its targets, and the approval does not check that the goal is unchanged. Older gap (migration 69), wider with the new fields. | Needs its own migration, and a decision on what the network may see. Until then the Network Pastor should ask for the goal's details before approving. | Open | `network_waiting_decisions`, `network_decide` |
+| K03 | Low | Two keepers could overwrite each other's quarter, or lead. | A save applies only to the version it started from; otherwise it is refused and the typed words stay. | Fixed | `GoalScorecard.tsx` |
+| K04 | Low | Changes to goals and their quarters were not logged. | Audit triggers on both tables (column names, never the words). | Fixed | migration 87 |
+| K05 | Low | Quarter targets were only inside a closed section when a goal was approved. | They are on the goal's main line. | Fixed | `Goals.tsx` |
+| K06 | Low | No reminder to leave out personal matters on risks, resources and support. | Reminder added. | Fixed | `GoalPlanItems.tsx` |
+| K07 | Low | Saving a lead cleared unsaved quarter notes. | Only the lead's own boxes are refilled. | Fixed | `GoalScorecard.tsx` |
+| K08 | Info | The sample-data removal check did not count leftover risks, resources and support. | Counted. | Fixed | `sample-data-remove.sql` |
+
+`npm run check` (554 tests) and `npm run db:test` (2517 of 2517 checks) pass after the fixes. The generated types are updated.

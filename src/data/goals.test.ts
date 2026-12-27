@@ -1,7 +1,7 @@
 // Unit tests for the goals helpers (migration 38): which projects need a goal, which goals fit
-// a project (as app.goal_fits_project), progress towards a target, quarter starts.
+// a project (as app.goal_fits_project), progress towards a target, the quarters.
 import { describe, expect, it } from 'vitest';
-import { goalsForProject, needsGoal, progressPercent, projectYears, quarterStart } from './goals';
+import { begunQuarters, goalsForProject, needsGoal, parseCount, progressPercent, projectYears, quartersOf, quarterTarget } from './goals';
 
 describe('needsGoal', () => {
   it('asks events and goal-based projects, not Sundays or routine activities', () => {
@@ -45,8 +45,25 @@ describe('progressPercent', () => {
     expect(progressPercent({ baseline: null, target: null }, 3)).toBeNull();
     expect(progressPercent({ baseline: 1, target: 5 }, undefined)).toBeNull();
   });
-  it('finds the quarter', () => {
-    expect(quarterStart('2026-11-29')).toBe('2026-10-01');
-    expect(quarterStart('2027-01-05')).toBe('2027-01-01');
+});
+
+describe('quarters (migration 87)', () => {
+  it('opens each quarter on its first day, and none before the year begins', () => {
+    expect(begunQuarters(2027, '2026-12-31')).toEqual([]);
+    expect(begunQuarters(2027, '2027-04-01')).toEqual(['2027-01-01', '2027-04-01']);
+    // Q4 is usually written up in January, so an ended year stays open.
+    expect(begunQuarters(2027, '2028-01-10')).toEqual(quartersOf(2027));
+  });
+  it('uses the year-end target for Q4', () => {
+    const g = { q1_target: 10, q2_target: null, q3_target: 0, target: 23 };
+    expect([0, 1, 2, 3].map((i) => quarterTarget(g, i))).toEqual([10, null, 0, 23]);
+  });
+});
+
+describe('parseCount', () => {
+  it('tells an empty box from a bad number', () => {
+    expect(parseCount(' ')).toBeNull();
+    expect(parseCount(' 12 ')).toBe(12);
+    for (const bad of ['1.5', '-1', '1e3', '1000001', 'ten']) expect(parseCount(bad)).toBeUndefined();
   });
 });
