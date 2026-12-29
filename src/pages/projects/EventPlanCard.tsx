@@ -219,13 +219,13 @@ function SectionForm({ section, plan, projectId, canManage }: { section: PlanSec
 
 // ---------- Safeguarding notes: restricted and logged (migration 25) ----------
 // Read through get_event_safeguarding (the project's owner, the Operations Lead, its approver,
-// the Resident Pastor and the Pastoral Lead; every view is logged) only when asked, like the
+// the Resident Pastor, the Pastoral Lead and the Safeguarding Lead; every view is logged) only when asked, like the
 // faith fields; written through set_event_safeguarding by the owner or the Operations Lead.
 function SafeguardingPanel({ projectId, canManage, canApprove }: { projectId: string; canManage: boolean; canApprove: boolean }) {
   const me = useMe();
   const [shown, setShown] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const mayRead = canManage || canApprove || hasRole(me.data, 'resident_pastor', 'pastoral_lead');
+  const mayRead = canManage || canApprove || hasRole(me.data, 'resident_pastor', 'pastoral_lead', 'safeguarding_lead');
   const read = useMutation({
     meta: { banner: false }, // opens restricted text: nothing is saved
     mutationFn: async () => {
@@ -250,8 +250,8 @@ function SafeguardingPanel({ projectId, canManage, canApprove }: { projectId: st
     <div className="app-form">
       <h4 className="app-subhead">Safeguarding notes</h4>
       <p className="type-caption" style={{ margin: 0 }}>
-        Seen only by the event owner, the Operations Lead, the approver, the Resident Pastor and the Pastoral Lead. Every view is
-        recorded.
+        Seen only by the event owner, the Operations Lead, the approver, the Resident Pastor, the Pastoral Lead and the
+        Safeguarding Lead. Every view is recorded.
       </p>
       {shown === null ? (
         <div>

@@ -17,6 +17,7 @@ export type AppRole =
   | 'deputy_unit_lead'
   | 'operations_lead'
   | 'pastoral_lead'
+  | 'safeguarding_lead'
   | 'newsletter_editor'
   | 'finance';
 
@@ -31,6 +32,7 @@ export const ALL_ROLES: readonly AppRole[] = [
   'deputy_unit_lead',
   'operations_lead',
   'pastoral_lead',
+  'safeguarding_lead',
   'newsletter_editor',
   'finance',
 ];
@@ -45,6 +47,7 @@ export const SENIOR_ROLES: readonly AppRole[] = [
   'gsquad_coordinator',
   'teci_coordinator',
   'pastoral_lead',
+  'safeguarding_lead',
   'purpose_head',
 ];
 

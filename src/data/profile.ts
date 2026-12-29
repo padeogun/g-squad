@@ -12,6 +12,7 @@ const SENIORITY: AppRole[] = [
   'gsquad_coordinator',
   'purpose_head',
   'pastoral_lead',
+  'safeguarding_lead',
   'teci_coordinator',
   'unit_lead',
   'deputy_unit_lead',

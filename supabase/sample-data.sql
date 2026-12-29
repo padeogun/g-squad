@@ -69,6 +69,7 @@ declare
   -- the placeholder (or anything unexpected), it means every role, as before.
   v_set text := case when '__ROLE_SET__' in ('resident_pastor', 'purpose_head', 'gsquad_coordinator', 'operations_lead',
                                              'teci_coordinator', 'team_lead', 'deputy_team_lead', 'pastoral_lead',
+                                             'safeguarding_lead',
                                              'newsletter_editor', 'finance') then '__ROLE_SET__' else 'all' end;
   -- The access roles each choice gives (13 Nov 2026: a test sign-in for every role). The
   -- Coordinator and Operations Lead functions are held by a Purpose Head (migration 22), so
@@ -78,7 +79,7 @@ declare
   -- Operations Lead, so "all" gives the Coordinator only of those three (test the other two
   -- with their own sign-ins).
   v_roles text[] := case v_set
-    when 'all' then array['gsquad_coordinator', 'teci_coordinator', 'pastoral_lead',
+    when 'all' then array['gsquad_coordinator', 'teci_coordinator', 'pastoral_lead', 'safeguarding_lead',
                           'newsletter_editor', 'finance', 'purpose_head', 'unit_lead']
     when 'team_lead' then array['unit_lead']
     when 'deputy_team_lead' then array['deputy_unit_lead']
@@ -122,7 +123,8 @@ begin
     select x.r::public.app_role as role, x.p as purpose_id, x.u as unit_id
     from (values ('resident_pastor', null::uuid, null::uuid), ('gsquad_coordinator', null, null),
                  ('operations_lead', null, null), ('teci_coordinator', null, null),
-                 ('pastoral_lead', null, null), ('newsletter_editor', null, null), ('finance', null, null),
+                 ('pastoral_lead', null, null), ('safeguarding_lead', null, null),
+                 ('newsletter_editor', null, null), ('finance', null, null),
                  ('purpose_head', v_purpose, null), ('unit_lead', null, v_unit),
                  ('deputy_unit_lead', null, v_deputy_unit)) as x(r, p, u)
     where x.r = any (v_roles)
