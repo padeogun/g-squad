@@ -1,7 +1,7 @@
 // -------------------------------------------------------------------------------------
 // Time off on the Dashboard (migration 50): how many leaders are away today, how many have
 // approved time off starting in the next 14 days, and how many requests wait for the
-// signed-in leader (or a leader they cover). Links to /absences for purpose / team, person
+// signed-in leader. Links to /absences for purpose / team, person
 // and period. Every leader sees it (Paul, 3 Dec 2026: all leaders see all absences).
 // Migration 66 (Paul, 8 Dec 2026): also how many leaders have taken time off this year
 // (distinct leaders whose approved time off has started since 1 January).
@@ -30,7 +30,7 @@ export function AbsenceCard() {
       )}
       {(acting.data ?? []).map((a) => (
         <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
-          You can make their decisions until their time off ends. <Link to="/absences">Time off</Link>
+          You can make their decisions, except time off, until their time off ends. <Link to="/absences">Time off</Link>
         </Notice>
       ))}
     </Card>

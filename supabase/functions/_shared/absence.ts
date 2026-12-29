@@ -111,7 +111,7 @@ function content(r: AbsenceEmailRow): { subject: string; lines: string[] } {
         subject: `Approved: your time off, ${when}`,
         lines: [
           `Your time off on ${when} (${length}) was approved${r.decider_name ? ` by ${r.decider_name}` : ''}.`,
-          ...(r.proxy_name ? [`${r.proxy_name} makes your decisions while you are away.`] : []),
+          ...(r.proxy_name ? [`${r.proxy_name} makes your decisions while you are away (time off excepted).`] : []),
         ],
       };
     case 'declined':

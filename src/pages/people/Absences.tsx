@@ -3,7 +3,7 @@
 //   * book time off and name a proxy from their own team (migration 60: a Team Lead's Deputy,
 //     or a Deputy's Team Lead, is suggested first; senior leaders choose any leader);
 //   * see who is away: purpose / team, person, period, proxy and status (all leaders see all);
-//   * decide time off waiting for them, or for a leader they are covering;
+//   * decide time off waiting for them (a proxy never decides time off: review 53, P02);
 //   * cancel their own time off.
 // The database decides every step (routes, who decides, acting as proxy); this screen only
 // shows what it allows.
@@ -13,8 +13,10 @@
 // Sundays is shown beside each period; each change is emailed (see data/absences.ts).
 // -------------------------------------------------------------------------------------
 import { useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { TEC } from '../../design-system';
 import { DataTable } from '../../components/DataTable';
+import { hasRole, useMe } from '../../auth/useMe';
 import { friendlyError } from '../../data/errors';
 import { todayIso } from '../../data/sundays';
 import { LoadingState } from '../../components/LoadingState';
@@ -33,6 +35,7 @@ import {
   useRevokeAbsence,
   useDecideAbsence,
   useProxyOptions,
+  useRotaCover,
   useRequestAbsence,
   type AbsenceRow,
 } from '../../data/absences';
@@ -47,6 +50,7 @@ export function Absences() {
   const list = useAbsenceList();
   const acting = useActingFor();
   const decide = useDecideAbsence();
+  const cover = useRotaCover();
   const cancel = useCancelAbsence();
   const revoke = useRevokeAbsence();
   const [view, setView] = useState<View>(VIEWS[0]);
@@ -125,11 +129,18 @@ export function Absences() {
               tone={waitingForMe.length ? 'danger' : 'default'}
             />
           </div>
+          {/* Migration 89: a Deputy covering their Team Lead. Said once, whoever else they cover. */}
+          {(cover.data ?? []).length > 0 && (
+            <Notice tone="info" title="You are covering your team's rota">
+              While your Team Lead is away you fill the <Link to="/rota">rota</Link> and mark <Link to="/check-in">Sunday check-in</Link>.
+            </Notice>
+          )}
           {(acting.data ?? []).length > 0 ? (
             (acting.data ?? []).map((a) => (
               <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
-                Until {periodLabel(a.ends_on, a.ends_on)} you can make the decisions they would: time off, project and event
-                approvals, runs of show, goals and serving approvals. You do not see their restricted notes.
+                Until {periodLabel(a.ends_on, a.ends_on)} you can make the decisions their role makes on projects, events, runs of
+                show, goals and serving. Time off is not included: it stays with whoever normally decides it. You do not see their
+                restricted notes.
               </Notice>
             ))
           ) : awayToday.length === 0 ? (
@@ -334,6 +345,9 @@ function StatusChip({ a, today }: { a: AbsenceRow; today: string }) {
 function BookTimeOff({ today }: { today: string }) {
   const proxies = useProxyOptions();
   const book = useRequestAbsence();
+  const me = useMe();
+  // Migration 89: only a Team Lead's Deputy covers a rota.
+  const leadsTeam = hasRole(me.data, 'unit_lead');
   const [starts, setStarts] = useState('');
   const [ends, setEnds] = useState('');
   const [proxy, setProxy] = useState('');
@@ -359,7 +373,9 @@ function BookTimeOff({ today }: { today: string }) {
           <SelectField
             id="abs-proxy"
             label="Proxy while you are away"
-            hint="Someone from your own team. They make your decisions while you are away (not your restricted notes)"
+            hint={leadsTeam
+              ? 'Someone from your own team. They make your decisions while you are away, except time off. Your Deputy also fills your team’s rota and Sunday check-in'
+              : 'Someone from your own team. They make your decisions while you are away, except time off. They do not see your restricted notes'}
             value={chosen}
             onChange={(e: ChangeEvent<HTMLSelectElement>) => setProxy(e.target.value)}
             options={[

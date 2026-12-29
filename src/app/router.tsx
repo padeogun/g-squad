@@ -84,6 +84,7 @@ export const router = createBrowserRouter([
           { path: '/projects/new', element: lazyRoute(() => import('../pages/projects/NewProject').then((m) => ({ default: m.NewProject }))) },
           { path: '/projects/:id', element: lazyRoute(() => import('../pages/projects/Project').then((m) => ({ default: m.Project }))) },
           { path: '/one-to-ones', element: lazyRoute(() => import('../pages/care/OneToOnes').then((m) => ({ default: m.OneToOnes }))) },
+          { path: '/pastoral-care', element: lazyRoute(() => import('../pages/care/PastoralCare').then((m) => ({ default: m.PastoralCare }))) },
           { path: '/one-to-ones/new', element: lazyRoute(() => import('../pages/care/OneToOneForm').then((m) => ({ default: m.OneToOneForm }))) },
           { path: '/one-to-ones/questions', element: lazyRoute(() => import('../pages/care/LeadershipQuestions').then((m) => ({ default: m.LeadershipQuestions }))) },
           { path: '/one-to-ones/:id', element: lazyRoute(() => import('../pages/care/OneToOneForm').then((m) => ({ default: m.OneToOneForm }))) },

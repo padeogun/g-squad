@@ -19,6 +19,7 @@ export function MemberPicker({
   value,
   onChange,
   label = 'Member record',
+  anyStatus = false,
   hint = 'Every leader is a G-Squad member: type 2 letters of their name',
 }: {
   id: string;
@@ -26,9 +27,10 @@ export function MemberPicker({
   onChange: (m: PickedMember | null) => void;
   label?: string;
   hint?: string;
+  anyStatus?: boolean;
 }) {
   const [term, setTerm] = useState('');
-  const search = useLinkSearch(useDeferredValue(term));
+  const search = useLinkSearch(useDeferredValue(term), anyStatus);
 
   if (value)
     return (
@@ -56,7 +58,7 @@ export function MemberPicker({
       />
       {searchPattern(term) && search.isPending && <LoadingState />}
       {search.data && search.data.length === 0 && (
-        <p className="type-caption">No active member found. Add them under Members first.</p>
+        <p className="type-caption">{anyStatus ? 'No member found.' : 'No active member found. Add them under Members first.'}</p>
       )}
       {search.data?.map((p) => (
         <button

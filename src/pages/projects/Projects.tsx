@@ -11,6 +11,7 @@ import { DataTable } from '../../components/DataTable';
 import { friendlyError } from '../../data/errors';
 import { byId, useLeaders, useUnits } from '../../data/reference';
 import { formatWhenShort, isoToLondon, isPastProject, PROJECT_CREATORS, STATUS_LABEL, STATUS_TONE, useMyInputs, useProjects, useProjectTypes, type Project } from '../../data/projects';
+import { useWaitingDecisions } from '../../data/decisions';
 import { shortDate } from '../../data/sundays';
 import { hasRole, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
@@ -37,19 +38,12 @@ export function Projects() {
   const leaderMap = byId(leaders.data);
   const projectMap = byId(projects.data);
 
-  // Waiting for my decision: submitted church projects for the Operations Lead; submitted unit
-  // projects in a purpose I head. (A courtesy list; the database checks the approval itself.)
-  const myPurposes = (me.data?.roles ?? []).filter((r) => r.role === 'purpose_head').map((r) => r.purpose_id);
-  const isOps = hasRole(me.data, 'operations_lead');
-  const isRp = hasRole(me.data, 'resident_pastor');
+  // Waiting for my decision: listed by the database with the checks that approve them, so it
+  // matches "Needs your attention" and includes projects a proxy decides (migration 89).
+  const decisions = useWaitingDecisions(!!me.data);
+  const toDecide = new Set((decisions.data ?? []).filter((d) => d.kind === 'project').map((d) => d.item_id));
   const allProjects = projects.data ?? [];
-  const awaiting = allProjects.filter(
-    (p) =>
-      p.status === 'submitted' &&
-      (p.is_goal
-        ? isRp
-        : (p.level === 'church' && isOps) || (p.level === 'unit' && myPurposes.includes(unitMap.get(p.unit_id ?? '')?.purpose_id ?? null))),
-  );
+  const awaiting = allProjects.filter((p) => toDecide.has(p.id));
 
   const isPast = (p: Project) => isPastProject(p, today);
   const comingCount = allProjects.filter((p) => !isPast(p)).length;
@@ -124,7 +118,7 @@ export function Projects() {
             </div>
             <div>
               <dt>To decide</dt>
-              <dd>{projects.data ? awaiting.length : '–'}</dd>
+              <dd>{projects.data && decisions.data ? awaiting.length : '–'}</dd>
               <span>awaiting you</span>
             </div>
             <div>
@@ -204,7 +198,7 @@ export function Projects() {
       >
         <div role="tabpanel" id={`projects-filter-panel-${show}`} aria-labelledby={`projects-filter-tab-${show}`}>
           {projects.isPending && <LoadingState variant="table" />}
-          {projects.error && <Notice tone="danger">{friendlyError(projects.error)}</Notice>}
+          {(projects.error || decisions.error) && <Notice tone="danger">{friendlyError(projects.error ?? decisions.error)}</Notice>}
           {projects.data && ordered.length === 0 && (
             <div className="app-empty">
               <p className="app-empty-title">No projects to show</p>

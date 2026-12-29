@@ -92,6 +92,32 @@ describe('buildAttention', () => {
     expect(keys).toEqual(['serving-s-2026-11-28T09:00:00Z', 'serving-s-2026-12-03T09:00:00Z', 'appointment-a2', 'appointment-a1', 'acting-u_ada']);
   });
 
+  it('lists projects and goals to decide, opened for review, with church goals in one row per year (29 Dec 2026)', () => {
+    const d = (kind: string, item_id: string, waiting_since: string, over = {}) =>
+      ({ kind, item_id, title: `Title ${item_id}`, unit_id: null, owner_user_id: 'u_ada', goal_year: null, starts_at: null, waiting_since, ...over });
+    const items = buildAttention(
+      {
+        ...base,
+        unitName: () => 'Team A',
+        decisions: [
+          d('project', 'p1', '2026-12-03T09:00:00Z'),
+          d('team_goal', 'g1', '2026-12-02T09:00:00Z', { unit_id: 'unit_a', goal_year: 2027 }),
+          d('church_goal', 'c1', '2026-12-05T09:00:00Z', { goal_year: 2027 }),
+          d('church_goal', 'c2', '2026-12-01T09:00:00Z', { goal_year: 2027 }),
+        ],
+      },
+      viewer({}),
+    );
+    expect(items.map((i) => [i.tag, i.text, i.link])).toEqual([
+      ['Church goals', '2 church goals for 2027', '/goals?year=2027'],
+      ['Team goal', 'Title g1', '/goals?year=2027'],
+      ['Project', 'Title p1', '/projects/p1'],
+    ]);
+    // Read first, then decided on its own page: never approved from the list.
+    expect(items.every((i) => i.priority === 0 && i.tab === 'approvals' && i.actions.length === 1 && i.actions[0].do === 'open')).toBe(true);
+    expect(items[1].meta).toBe('Team A');
+  });
+
   it('counts rows per tab', () => {
     const src: AttentionSources = {
       ...base,

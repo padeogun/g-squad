@@ -317,7 +317,7 @@ reset role;
 -- 4. Pastoral notes and one-to-ones
 -- =====================================================================================
 select test.login('pastoral'); set role authenticated;
-select test.lives(format('insert into public.pastoral_notes (person_id, note) values (%L, %L)', test.id('p1'), 'Check-in held.'),
+select test.lives(format('select public.add_pastoral_note(%L, %L)', test.id('p1'), 'Check-in held.'),
                   'Pastoral lead writes a note');
 select test.ok((select count(*) from public.get_pastoral_notes(test.id('p1'))) = 1, 'Pastoral lead reads notes through the logged function');
 select test.throws('select count(*) from public.pastoral_notes', 'Pastoral notes cannot be read directly');
@@ -1742,7 +1742,7 @@ select test.ok((select status = 'ended' and ended_on = current_date - 800
 -- =====================================================================================
 select test.login('coord'); set role authenticated;
 select test.lives(format('select * from public.get_pastoral_notes(%L)', test.id('p1')), 'M18: Coordinator reads pastoral notes');
-select test.lives(format('insert into public.pastoral_notes (person_id, note) values (%L, %L)', test.id('p1'), 'Checked in after the service.'),
+select test.lives(format('select public.add_pastoral_note(%L, %L)', test.id('p4'), 'Checked in after the service.'),
                   'M18: Coordinator adds a pastoral note');
 select test.lives($q$update public.units set regular_monthly_need = 3 where name = 'Hospitality'$q$, 'M18: Coordinator edits a unit');
 select test.ok((select regular_monthly_need from public.units where name = 'Hospitality' and church_id = test.id('churchA')) = 3,
@@ -10714,6 +10714,150 @@ select test.ok(exists (select 1 from public.checkin_flags where person_id = test
 set session_replication_role = replica;
 update public.church_settings s set went_live_at = m.went_live_at, handed_over_at = m.handed_over_at from m88 m where s.church_id = test.id('churchA');
 set session_replication_role = origin;
+
+-- =====================================================================================
+-- Migration 89 (29 Dec 2026): writing pastoral notes, covering a rota, decisions waiting
+-- =====================================================================================
+-- 1. Pastoral notes: only through the function, by whoever may read them.
+select test.login('pastoral'); set role authenticated;
+select test.lives(format('select public.add_pastoral_note(%L, %L, app.london_today() + 7)', test.id('m88_resting'), '  Will call again.  '), 'M89: the Pastoral Lead adds a note with a follow-up date');
+select test.ok((select note = 'Will call again.' and author_id = test.id('pastoral') and follow_up_on = app.london_today() + 7
+                from public.get_pastoral_notes(test.id('m88_resting')) order by created_at desc, (note = 'Will call again.') desc limit 1), 'M89: ... trimmed, and recorded as theirs');
+select test.throws(format('select public.add_pastoral_note(%L, %L)', test.id('m88_resting'), '   '), 'M89: an empty note is refused');
+select test.throws(format('select public.add_pastoral_note(%L, repeat(%L, 4001))', test.id('m88_resting'), 'x'), 'M89: a note over 4,000 characters is refused');
+select test.throws(format('select public.add_pastoral_note(%L, %L, app.london_today() - 1)', test.id('m88_resting'), 'x'), 'M89: a follow-up date in the past is refused');
+select test.ok(test.err(format('select public.add_pastoral_note(%L, %L)', test.id('p1'), 'x')) like '%anonymised%', 'M89: nothing is written about an anonymised member');
+select test.throws(format('insert into public.pastoral_notes (person_id, note) values (%L, %L)', test.id('m88_resting'), 'x'), 'M89: the table takes no direct writes');
+select test.throws(format('select public.add_pastoral_note(%L, %L)', gen_random_uuid(), 'x'), 'M89: a person who is not there is refused');
+reset role;
+select test.login('ops'); set role authenticated;
+select test.throws(format('select public.add_pastoral_note(%L, %L)', test.id('m88_resting'), 'x'), 'M89: the Operations Lead cannot add pastoral notes');
+reset role;
+select test.login('ul_a'); set role authenticated;
+select test.throws(format('select public.add_pastoral_note(%L, %L)', test.id('m88_resting'), 'x'), 'M89: a Team Lead cannot add pastoral notes');
+reset role;
+select test.login('b_ops');
+select test.ok(not app.can_see_pastoral(test.id('m88_resting')), 'M89: nor anyone from another church');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where table_name = 'pastoral_notes' and actor_id = test.id('pastoral') and action <> 'view_pastoral')
+               and not exists (select 1 from public.audit_log where table_name = 'pastoral_notes' and detail::text like '%Will call again%'),
+               'M89: adding a note is logged, without its words');
+select test.ok(not has_function_privilege('anon', 'public.add_pastoral_note(uuid, text, date)', 'execute')
+               and not has_function_privilege('anon', 'public.my_waiting_decisions()', 'execute')
+               and not has_function_privilege('anon', 'public.rota_units_i_cover()', 'execute'), 'M89: signed-out visitors can call none of the new functions');
+
+-- 2. Covering a Team Lead: a team of its own, with a Sunday, two members and three leaders.
+do $$
+declare a uuid := test.id('churchA'); v uuid; u text; n int;
+begin
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('P1'), 'M89 team') returning id into v;
+  insert into test.ids values ('m89_team', v);
+  insert into public.units (church_id, purpose_id, name) values (a, test.id('P1'), 'M89 other team') returning id into v;
+  insert into test.ids values ('m89_other', v);
+  foreach u in array array['m89_tl','m89_dep','m89_tl2'] loop
+    v := gen_random_uuid();
+    insert into auth.users (id, email) values (v, u || '@example.org');
+    insert into public.app_users (id, church_id, display_name) values (v, a, initcap(u));
+    insert into test.ids values (u, v);
+  end loop;
+  insert into public.role_assignments (church_id, user_id, role, unit_id) values
+    (a, test.id('m89_tl'), 'unit_lead', test.id('m89_team')), (a, test.id('m89_dep'), 'deputy_unit_lead', test.id('m89_team')),
+    (a, test.id('m89_tl2'), 'unit_lead', test.id('m89_other'));
+  for n in 1..2 loop
+    insert into public.people (church_id, first_name, surname, date_joined) values (a, 'Member' || n, 'M89', current_date - 300) returning id into v;
+    insert into test.ids values ('m89_p' || n, v);
+    insert into public.unit_memberships (church_id, person_id, unit_id, status) values (a, v, test.id('m89_team'), 'active');
+  end loop;
+  -- A project today, already approved, that asks both teams for people.
+  insert into public.projects (church_id, name, type_id, level, starts_at, ends_at, status, owner_user_id)
+  values (a, 'M89 event', (select id from public.project_types where church_id = a order by name limit 1), 'church',
+          (app.london_today() + time '12:00') at time zone 'Europe/London', (app.london_today() + time '14:00') at time zone 'Europe/London', 'approved', test.id('ops'))
+  returning id into v;
+  insert into test.ids values ('m89_event', v);
+  insert into public.team_demand (church_id, project_id, unit_id, on_date, slots_needed) values
+    (a, v, test.id('m89_team'), app.london_today(), 2), (a, v, test.id('m89_other'), app.london_today(), 2);
+end $$;
+create or replace function test.m89_book(p text, t text) returns text language sql as $$
+  select format('insert into public.assignments (project_id, person_id, unit_id, serve_date) values (%L, %L, %L, app.london_today())', test.id('m89_event'), test.id(p), test.id(t)) $$;
+grant execute on function test.m89_book(text, text) to authenticated;
+select test.login('m89_dep'); set role authenticated;
+select test.throws(test.m89_book('m89_p1', 'm89_team'), 'M89: a Deputy who covers nobody still cannot fill the rota');
+select test.throws(format('select * from public.rota_candidates(%L, app.london_today())', test.id('m89_team')), 'M89: ... nor list who can serve');
+select test.ok((select count(*) from public.rota_units_i_cover()) = 0, 'M89: ... and covers no rota');
+reset role; select test.login('');
+-- The Team Lead's approved time off, with the Deputy as proxy, running today.
+insert into public.absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role, approver_purpose_ids, handed_roles)
+values (test.id('churchA'), test.id('m89_tl'), app.london_today(), app.london_today() + 5, test.id('m89_dep'), 'approved', 'purpose_head', array[test.id('P1')],
+        jsonb_build_array(jsonb_build_object('role', 'unit_lead', 'unit_id', test.id('m89_team'), 'purpose_id', null)));
+select test.login('m89_dep'); set role authenticated;
+select test.ok((select array_agg(x) = array[test.id('m89_team')] from public.rota_units_i_cover() x), 'M89: the covering Deputy covers that team''s rota');
+select test.lives(format('select * from public.rota_candidates(%L, app.london_today())', test.id('m89_team')), 'M89: ... lists who can serve');
+select test.lives(test.m89_book('m89_p1', 'm89_team'), 'M89: ... fills a place');
+with u as (update public.assignments set status = 'served' where person_id = test.id('m89_p1') returning 1)
+select test.ok(count(*) = 1, 'M89: ... and marks who served') from u;
+update public.assignments set assigned_by = test.id('ops'), override_reason = 'Noted' where person_id = test.id('m89_p1');
+select test.ok((select assigned_by = test.id('m89_dep') from public.assignments where person_id = test.id('m89_p1')), 'M89: who booked a slot cannot be changed to someone else');
+select test.throws(test.m89_book('m89_p1', 'm89_other'), 'M89: ... but not in another team');
+select test.throws(format('insert into public.one_to_ones (person_id, unit_id, quarter_start, held_on, feeling) values (%L, %L, %L, %L, %L)',
+                          test.id('m89_p1'), test.id('m89_team'), date_trunc('quarter', current_date)::date, current_date, 'doing_well'),
+                   'M89: covering gives no one-to-ones');
+with u as (update public.unit_memberships set status = 'ended', ended_on = current_date where unit_id = test.id('m89_team') returning 1)
+select test.ok(count(*) = 0, 'M89: ... and no change to who is in the team') from u;
+reset role; select test.login('');
+select test.ok((select count(*) = 3 from public.audit_log where action = 'acting_decision' and table_name = 'assignments' and actor_id = test.id('m89_dep')),
+               'M89: what the covering Deputy does on the rota is logged');
+-- Review 110 M01: a Deputy who also leads another team moves a slot there: logged as well.
+insert into public.role_assignments (church_id, user_id, role, unit_id) values (test.id('churchA'), test.id('m89_dep'), 'deputy_unit_lead', test.id('m89_other'));
+update public.role_assignments set is_active = false where user_id = test.id('m89_tl2') and role = 'unit_lead';
+update public.role_assignments set role = 'unit_lead' where user_id = test.id('m89_dep') and unit_id = test.id('m89_other');
+select test.login('m89_dep'); set role authenticated;
+update public.assignments set unit_id = test.id('m89_other'), status = 'cancelled' where person_id = test.id('m89_p1');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'acting_decision' and table_name = 'assignments' and actor_id = test.id('m89_dep') and detail ->> 'decision' = 'moved'),
+               'M89: moving a slot out of the covered team is logged');
+update public.assignments set unit_id = test.id('m89_team') where person_id = test.id('m89_p1');
+delete from public.role_assignments where user_id = test.id('m89_dep') and unit_id = test.id('m89_other');
+update public.role_assignments set is_active = true where user_id = test.id('m89_tl2') and role = 'unit_lead';
+-- A proxy who is not the Deputy gains nothing.
+update public.absences set proxy_user_id = test.id('m89_tl2') where user_id = test.id('m89_tl');
+select test.login('m89_tl2'); set role authenticated;
+select test.throws(test.m89_book('m89_p2', 'm89_team'), 'M89: a proxy who is not the Deputy cannot fill the rota');
+select test.ok((select count(*) from public.rota_units_i_cover()) = 0, 'M89: ... and covers no rota');
+reset role;
+select test.login('m89_dep'); set role authenticated;
+select test.throws(test.m89_book('m89_p2', 'm89_team'), 'M89: nor the Deputy, once someone else is the proxy');
+reset role; select test.login('');
+-- Once the time off is over, so is the cover.
+update public.absences set proxy_user_id = test.id('m89_dep'), starts_on = app.london_today() - 5, ends_on = app.london_today() - 1 where user_id = test.id('m89_tl');
+select test.login('m89_dep'); set role authenticated;
+select test.throws(test.m89_book('m89_p2', 'm89_team'), 'M89: cover ends with the time off');
+with u as (update public.assignments set status = 'planned' where person_id = test.id('m89_p1') returning 1)
+select test.ok(count(*) = 0, 'M89: ... for check-in too') from u;
+reset role; select test.login('');
+
+-- 3. Decisions waiting: exactly what the approval checks would allow.
+update public.projects set status = 'submitted' where id = test.id('m89_event');
+insert into public.goals (church_id, unit_id, goal_year, statement, focus_area, measure, target, status, created_by) values
+  (test.id('churchA'), test.id('m89_team'), 2031, 'M89 team goal', 'discipleship', 'People', 5, 'submitted', test.id('m89_tl')),
+  (test.id('churchA'), null, 2031, 'M89 church goal', 'discipleship', 'People', 5, 'draft', test.id('ops'));
+select test.login('ops'); set role authenticated;
+select test.ok(exists (select 1 from public.my_waiting_decisions() where kind = 'project' and item_id = test.id('m89_event')), 'M89: a submitted church project waits for the Operations Lead');
+select test.ok(not exists (select 1 from public.my_waiting_decisions() where title = 'M89 church goal'), 'M89: ... but not the church goal they drafted');
+select test.ok(not exists (select 1 from public.my_waiting_decisions() d where d.kind = 'project' and not app.can_approve_project_acting(d.item_id)), 'M89: every project listed is one they may approve');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.ok((select count(*) from public.my_waiting_decisions() where title in ('M89 team goal', 'M89 church goal')) = 2, 'M89: the Resident Pastor sees both goals waiting');
+reset role;
+select test.login('abs_ph'); set role authenticated;
+select test.ok(exists (select 1 from public.my_waiting_decisions() where title = 'M89 team goal')
+               and not exists (select 1 from public.my_waiting_decisions() where title = 'M89 church goal'), 'M89: the Purpose Head sees the team goal only');
+reset role;
+select test.login('m89_tl'); set role authenticated;
+select test.ok((select count(*) from public.my_waiting_decisions()) = 0, 'M89: a Team Lead has nothing to decide, their own goal included');
+reset role;
+select test.login('b_ops'); set role authenticated;
+select test.ok(not exists (select 1 from public.my_waiting_decisions() where title like 'M89%'), 'M89: another church''s leader sees none of them');
+reset role; select test.login('');
 
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail

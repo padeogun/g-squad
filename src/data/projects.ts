@@ -127,7 +127,7 @@ export function useRefreshProject(id: string) {
   const qc = useQueryClient();
   return () => {
     // Migration 64: money totals and budget alerts follow the plan and its action points.
-    for (const k of [['projects'], ['readiness', id], ['event_plan', id], ['inputs'], ['plan_actions', id], ['demand', id], ['money', id], ['budget_alerts']])
+    for (const k of [['projects'], ['readiness', id], ['event_plan', id], ['inputs'], ['plan_actions', id], ['demand', id], ['money', id], ['budget_alerts'], ['waiting-decisions']])
       qc.invalidateQueries({ queryKey: k });
   };
 }

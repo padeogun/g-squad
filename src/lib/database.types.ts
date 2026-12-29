@@ -2970,6 +2970,9 @@ isOneToOne: false
 "add_newsletter_team_member":
 { Args: { "p_contribution"?: string,"p_person": string }; Returns: string
                            },
+"add_pastoral_note":
+{ Args: { "p_follow_up_on"?: string,"p_note": string,"p_person": string }; Returns: string
+                           },
 "anonymise_person":
 { Args: { "p_person": string }; Returns: undefined
                            },
@@ -3227,6 +3230,11 @@ isOneToOne: false
 "my_support_view_open":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"my_waiting_decisions":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "goal_year": number,"item_id": string,"kind": string,"owner_user_id": string,"starts_at": string,"title": string,"unit_id": string,"waiting_since": string
+            }[]
+                           },
 "network_church_leaders":
 { Args: Record<PropertyKey, never>; Returns: {
               "church_id": string,"church_name": string,"display_name": string,"purpose_name": string,"role": Database["public"]['Enums']["app_role"],"team_name": string,"user_id": string
@@ -3369,6 +3377,9 @@ isOneToOne: false
 { Args: { "p_date": string,"p_unit": string }; Returns: {
               "church_role_id": string,"first_name": string,"hours_limit": number,"hours_used": number,"on_holiday": boolean,"person_id": string,"serving_that_day": boolean,"slot_limit": number,"slots_used": number,"sundays_allowed": number,"sundays_served": number,"surname": string
             }[]
+                           },
+"rota_units_i_cover":
+{ Args: Record<PropertyKey, never>; Returns: string[]
                            },
 "run_data_action":
 { Args: { "p_action": string,"p_actor": string,"p_phrase": string }; Returns: Json

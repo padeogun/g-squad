@@ -94,6 +94,14 @@ export const NAV: NavGroup[] = [
         built: true,
         roles: ['unit_lead', 'purpose_head', 'gsquad_coordinator', 'resident_pastor'],
       },
+      // Migration 89 (Paul, 29 Dec 2026): check-ins to hold, and pastoral notes.
+      {
+        label: 'Pastoral care',
+        path: '/pastoral-care',
+        slice: 5,
+        built: true,
+        roles: ['pastoral_lead', 'resident_pastor', 'gsquad_coordinator'],
+      },
     ],
   },
   {
