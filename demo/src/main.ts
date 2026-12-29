@@ -51,7 +51,12 @@ async function start() {
     say('Preparing the made-up church. The first time takes a few seconds.');
     const res = await fetch('/demo-db.tar.gz');
     if (!res.ok) throw new Error('The demo database did not download.');
-    loadDataDir = await res.blob();
+    // Hosts label .gz files differently, or unpack them on the way. The first two bytes say which
+    // it is, and PGlite reads the label, so the label is set here rather than trusted.
+    const bytes = await res.arrayBuffer();
+    const [a, b] = new Uint8Array(bytes);
+    const packed = a === 0x1f && b === 0x8b;
+    loadDataDir = new Blob([bytes], { type: packed ? 'application/x-gzip' : 'application/x-tar' });
   }
   const db = await PGlite.create(`idb://${DB_NAME}`, { extensions: { btree_gist }, loadDataDir });
   await db.syncToFs();
