@@ -4,9 +4,11 @@
 # Set in Netlify > Site configuration > Environment variables (both are public values):
 #   VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY
 # -------------------------------------------------------------------------------------
+# THIS BRANCH ONLY (demo copy, never to be merged): builds the demo with made-up people
+# instead of the app. It has no address or key of the real Supabase project.
 [build]
-  command = "npm run build"
-  publish = "dist"
+  command = "npm run demo:build"
+  publish = "dist-demo"
 
 [build.environment]
   NODE_VERSION = "22"
@@ -20,10 +22,10 @@
 [[headers]]
   for = "/*"
   [headers.values]
-    # Only this site's own scripts, styles and fonts; data only from the G-Squad Supabase
-    # project. When the live Supabase project is added, add its URL to connect-src.
+    # The demo answers its own requests in the browser, so it may talk to this site only: the
+    # browser itself refuses any other address. 'wasm-unsafe-eval' lets the built-in Postgres run.
     # 'unsafe-inline' for styles covers React style={{}} attributes only; no inline scripts.
-    Content-Security-Policy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://zcysodfxcpjzinjxvayx.supabase.co wss://zcysodfxcpjzinjxvayx.supabase.co; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
+    Content-Security-Policy = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'; upgrade-insecure-requests"
     Strict-Transport-Security = "max-age=31536000; includeSubDomains"
     X-Content-Type-Options = "nosniff"
     X-Frame-Options = "DENY"

@@ -3257,3 +3257,20 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | N07 | Info | A holder's account can be deleted by the Coordinator and Operations Lead acting together, as for the Pastoral Lead. | None: it takes two people, and the Resident Pastor is told. | Accepted | `decide_deletion` |
 
 `npm run check` (563 tests) and `npm run db:test` (2592 of 2592 checks) pass after the fixes. The generated types are updated.
+
+## Security review 112 — The demo copy (29 Dec 2026, demo branch only)
+
+Independent review of `demo/` and this branch's `netlify.toml`. The demo runs the real app on a Postgres inside the browser, with made-up people. No way to reach the live project and no member data were found, including in a build made with dummy live settings present.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| D01 | Medium | Merged by mistake, this branch would replace the live app with the demo. | The build stops when Netlify builds the live site, which keeps the real app online. The pull request stays a draft. | Fixed | `build-db.mjs` |
+| D02 | Medium (words) | Two invented leaders shared names with well-known public figures. | Renamed; every made-up name was checked against the live app for matches (none). | Fixed | `cast.mjs` |
+| D03 | Low | Anything typed stays in that browser until the demo is started again. | The demo bar says never to type real names; the script ends with Start again. | Fixed | `bar.ts` |
+| D04 | Low | The link is public in practice, as the repository is. | Accepted: the content is invented. Close the pull request after the session. | Accepted | `README.md` |
+| D05 | Low | Without their "Sample data" label, a screenshot of a pastoral or safeguarding note could pass for a real one. | Those notes keep the label. | Fixed | `prep.sql` |
+| D06 | Low | The lock file had unrelated changes. | Rebuilt: it only adds PGlite. | Fixed | `package-lock.json` |
+| D07 | Info | Inner joins were accepted but not applied. The app uses none. | Refused. | Fixed | `api.ts` |
+| D08 | Info | A bad limit gives an error, not an injection. | None needed. | Accepted | `api.ts` |
+
+Lint and the unit tests pass. Every story step was played through the app's own buttons.

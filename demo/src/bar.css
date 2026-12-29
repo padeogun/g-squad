@@ -1,0 +1,24 @@
+/* The demo strip. Colours come from the design system's tokens where the app sets them. */
+body.has-demo-bar { padding-bottom: 64px; }
+.demo-bar, .demo-panel { position: fixed; z-index: 2147483000; font: 500 14px/1.3 Inter, system-ui, sans-serif; color: #fff; background: #0d2422; box-sizing: border-box; }
+.demo-bar { left: 0; right: 0; bottom: 0; min-height: 52px; padding: 8px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.demo-tag { font-size: 12px; background: #f2b84b; color: #0d2422; border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+.demo-who { display: flex; align-items: center; gap: 8px; }
+.demo-now { flex: 1; min-width: 80px; text-align: right; opacity: 0.9; }
+.demo-btn, .demo-select, .demo-step { font: inherit; border-radius: 8px; border: 1px solid #5d7a77; background: #17403c; color: #fff; min-height: 36px; padding: 6px 12px; cursor: pointer; }
+.demo-btn:disabled { opacity: 0.45; cursor: default; }
+.demo-next { background: #f2b84b; border-color: #f2b84b; color: #0d2422; font-weight: 700; }
+.demo-btn:focus-visible, .demo-select:focus-visible, .demo-step:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.demo-panel { right: 16px; bottom: 68px; width: min(420px, calc(100vw - 32px)); max-height: 70vh; overflow: auto; padding: 16px; border-radius: 12px; box-shadow: 0 8px 32px rgb(0 0 0 / 40%); }
+.demo-panel[hidden] { display: none; }
+.demo-part { font-size: 13px; margin: 14px 0 6px; color: #f2b84b; }
+.demo-part:first-child { margin-top: 0; }
+.demo-step { display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; margin-bottom: 6px; }
+.demo-step[aria-current] { border-color: #f2b84b; box-shadow: inset 0 0 0 1px #f2b84b; }
+.demo-role { opacity: 0.75; white-space: nowrap; font-size: 12px; }
+.demo-again { width: 100%; margin-top: 12px; }
+@media (max-width: 700px) { .demo-tag, .demo-now { display: none; } .demo-who { flex: 1 1 100%; } .demo-select { flex: 1; min-width: 0; width: 100%; } .demo-bar .demo-btn { flex: 1; } body.has-demo-bar { padding-bottom: 112px; } .demo-panel { bottom: 112px; } }
+@media print { .demo-bar, .demo-panel { display: none; } }
+/* Keep the app's own Feedback button above the strip. */
+body.has-demo-bar .app-feedback-trigger { margin-bottom: 56px; }
+@media (max-width: 700px) { body.has-demo-bar .app-feedback-trigger { margin-bottom: 104px; } }
