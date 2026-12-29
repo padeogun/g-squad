@@ -33,6 +33,7 @@ const ROLE_WORDS: Record<string, string> = {
   deputy_unit_lead: 'Deputy Team Lead',
   operations_lead: 'Operations Lead',
   pastoral_lead: 'Pastoral Lead',
+  safeguarding_lead: 'Safeguarding Lead',
   newsletter_editor: 'Newsletter editor',
   finance: 'Finance',
 };

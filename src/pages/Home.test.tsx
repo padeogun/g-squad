@@ -31,7 +31,7 @@ const show = (...roles: string[]) => {
 describe('Home', () => {
   beforeEach(() => { role.roles = []; });
 
-  it.each(['newsletter_editor', 'finance', 'teci_coordinator'])('shows the four focus areas to %s', (r) => {
+  it.each(['newsletter_editor', 'finance', 'teci_coordinator', 'safeguarding_lead'])('shows the four focus areas to %s', (r) => {
     show(r);
     expect(screen.getByText('Four focus areas')).toBeInTheDocument();
     // The Maturity report has narrower readers, so its link stays hidden.

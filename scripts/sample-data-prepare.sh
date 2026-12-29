@@ -13,7 +13,8 @@
 #   GIVE_RESIDENT_PASTOR  (load) "true" to include the Resident Pastor role; anything else: not
 #   ROLE_SET              (load) all, or one role: resident_pastor | purpose_head |
 #                         gsquad_coordinator | operations_lead | teci_coordinator | team_lead |
-#                         deputy_team_lead | pastoral_lead | newsletter_editor | finance
+#                         deputy_team_lead | pastoral_lead | safeguarding_lead |
+#                         newsletter_editor | finance
 #                         (blank: all). Every role, or one role to see that role's view alone
 #   RUN_BY                who started the run (GitHub user name), for the audit log
 #   RUN_ID                the GitHub run number, for the audit log
@@ -67,7 +68,7 @@ give_rp="no"
 role_set="${ROLE_SET:-all}"
 case "$role_set" in
   # 13 Nov 2026 (Paul): a test sign-in for every role. Still a fixed list of plain words.
-  all|purpose_head|gsquad_coordinator|operations_lead|teci_coordinator|team_lead|deputy_team_lead|pastoral_lead|newsletter_editor|finance) ;;
+  all|purpose_head|gsquad_coordinator|operations_lead|teci_coordinator|team_lead|deputy_team_lead|pastoral_lead|safeguarding_lead|newsletter_editor|finance) ;;
   resident_pastor) [[ "$give_rp" == "yes" ]] || fail "Tick the Resident Pastor box to give the Resident Pastor role." ;;
   *) fail "ROLE_SET must be all or the name of one role." ;;
 esac

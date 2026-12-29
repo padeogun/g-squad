@@ -271,7 +271,7 @@ function Notes({ member, leaderName, unsavedRef }: { member: PickedMember; leade
       <form className="app-form" onSubmit={submit} noValidate>
         <label className="tec-field" htmlFor="care-note">
           <span>
-            New note <span className="tec-hint">Only what is needed to care for them. A safeguarding concern goes to the Safeguarding Lead, not here</span>
+            New note <span className="tec-hint">Only what is needed to care for them. Tell the Safeguarding Lead about a safeguarding concern in person or by phone; never write it here</span>
           </span>
           <AutoText id="care-note" minRows={3} maxLength={PASTORAL_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} />
         </label>

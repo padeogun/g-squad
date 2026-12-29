@@ -3235,3 +3235,25 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 |----|----------|---------|-----|--------|-------|
 | M09 | Low (availability) | After a Super-Admin view had run on a kept database connection, the Resident Pastor was taken for a read-only view on it, and the choice of Operations Lead at hand-over disappeared. Nobody gained access. | The function asks `app.in_support_view()`, as everything else does. It is the only place that asked the setting directly. | Fixed | migration 90 |
 | M10 | Low (words) | Proxies of a Team Lead were told they make their decisions on projects, goals and serving. A Team Lead approves none of these, so they gain only the rota and check-in, and only as Deputy. | The Time off page, dashboard card and emails say "what they normally approve" and name the Team Lead case. | Fixed | `Absences.tsx`, `AbsenceCard.tsx`, `_shared/absence.ts` |
+
+## Security review 111 — Safeguarding Lead role (migrations 91 and 92, 29 Dec 2026)
+
+**Date:** 29 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 91 (the new role), migration 92 (`app.can_see_safeguarding`, `app.role_assignment_guard`, `app.app_user_guard`, `can_change_signin_email`, `claim_signin_email_change`), the invite function, the Leaders and event plan screens, and the sample-data scripts. Paul (29 Dec 2026): "Add a Safeguarding role that can be assigned to the relevant leader". The reviewer read the code before the fixes below, and tried to get round the rules on a throwaway database; the fixes are covered by the checks, not by a further review.
+
+**What changed in who may do what:** the Safeguarding Lead reads the safeguarding notes on every event plan of their church, logged each time, and does not write them. Safeguarding notes only, not pastoral notes, is our reading of the request. This closes the "no Safeguarding Lead role yet" part of open item 4 in review 16; who reviews the `view_safeguarding` log entries, and the retention period, are still open.
+
+**Checked and sound:** the five recreated functions differ from the ones before only by the new role, grants included; a holder sees exactly the rows an account with no role sees in every table; pastoral notes, faith details, check-ins, member records and dashboards are refused; a proxy and a support view never get the notes; the role can't be taken by changing, moving or switching on a role row, or by granting it to oneself or to another church's leader.
+
+**Findings:** none High or Medium.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| N01 | Low | The checks did not cover changing, moving or switching on a role row, or an email change asked for before the role was given. All were refused already. | Checks added. | Fixed | `10_access_and_rules.sql` |
+| N02 | Low (words) | The pastoral notes page sent concerns to the Safeguarding Lead without saying how. The app has no place to report one, and this role doesn't add it. | It says to tell them in person or by phone. | Fixed | `PastoralCare.tsx` |
+| N03 | Info | A Safeguarding Lead's time off goes to the G-Squad Coordinator (a Pastoral Lead's goes to the Resident Pastor). It gives no access. | None; noted in migration 92. | Accepted | `app.absence_route` |
+| N04 | Info | Like every leader with a role, a holder sees the church-level counts in the Four focus areas. | None: deliberate (migration 80). | Accepted | `focus_areas_summary` |
+| N05 | Info | If the new invite function went live before the migrations, an invitation with this role would email a dead link. | Migrations first, then the function. The role can be given to an existing leader either way. | Accepted | `invite-leader` |
+| N06 | Info | The G-Squad Coordinator gives a role whose notes they can't read themselves. Already true of the Pastoral Lead. | None: they can't give it to themselves, and grants are logged. | Accepted | migration 92 |
+| N07 | Info | A holder's account can be deleted by the Coordinator and Operations Lead acting together, as for the Pastoral Lead. | None: it takes two people, and the Resident Pastor is told. | Accepted | `decide_deletion` |
+
+`npm run check` (563 tests) and `npm run db:test` (2592 of 2592 checks) pass after the fixes. The generated types are updated.

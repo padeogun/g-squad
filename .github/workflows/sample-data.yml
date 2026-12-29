@@ -37,7 +37,7 @@ on:
       role_set:
         description: (load only) Which roles the tester gets
         type: choice
-        options: [all, resident_pastor, purpose_head, gsquad_coordinator, operations_lead, teci_coordinator, team_lead, deputy_team_lead, pastoral_lead, newsletter_editor, finance]
+        options: [all, resident_pastor, purpose_head, gsquad_coordinator, operations_lead, teci_coordinator, team_lead, deputy_team_lead, pastoral_lead, safeguarding_lead, newsletter_editor, finance]
         default: all
       give_resident_pastor:
         description: (load only) Also give the tester the Resident Pastor role. Only with the Resident Pastor's agreement.

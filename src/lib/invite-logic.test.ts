@@ -86,7 +86,7 @@ describe('checkGrants', () => {
   // Migration 18: senior roles are given by the Resident Pastor or the G-Squad Coordinator;
   // the Resident Pastor role by the Resident Pastor only.
   it('lets the Coordinator give senior roles, but not the Resident Pastor role', () => {
-    for (const role of ['gsquad_coordinator', 'teci_coordinator', 'pastoral_lead'] as const) {
+    for (const role of ['gsquad_coordinator', 'teci_coordinator', 'pastoral_lead', 'safeguarding_lead'] as const) {
       expect(checkGrants(['operations_lead'], [{ role }])).toMatch(/Resident Pastor or the G-Squad Coordinator/);
       expect(checkGrants(['gsquad_coordinator'], [{ role }])).toBeNull();
       expect(checkGrants(['resident_pastor'], [{ role }])).toBeNull();

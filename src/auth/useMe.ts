@@ -31,6 +31,7 @@ export const ROLE_LABELS: Record<AppRole, string> = {
   deputy_unit_lead: 'Deputy Team Lead',
   operations_lead: 'Operations Lead',
   pastoral_lead: 'Pastoral Lead',
+  safeguarding_lead: 'Safeguarding Lead',
   newsletter_editor: 'Newsletter editor',
   finance: 'Finance',
 };
@@ -136,7 +137,7 @@ export const INVITERS: AppRole[] = ['operations_lead', 'gsquad_coordinator', 're
 export const LEADERSHIP_GIVERS: AppRole[] = ['operations_lead', 'gsquad_coordinator', 'resident_pastor'];
 
 // Roles in the order they are offered, with who may give them (mirrors the database guard).
-const SENIOR: AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'teci_coordinator', 'pastoral_lead', 'purpose_head'];
+const SENIOR: AppRole[] = ['resident_pastor', 'gsquad_coordinator', 'teci_coordinator', 'pastoral_lead', 'safeguarding_lead', 'purpose_head'];
 const ROLE_ORDER: AppRole[] = [
   'unit_lead',
   'deputy_unit_lead',
@@ -147,6 +148,7 @@ const ROLE_ORDER: AppRole[] = [
   'gsquad_coordinator',
   'teci_coordinator',
   'pastoral_lead',
+  'safeguarding_lead',
   'resident_pastor',
 ];
 

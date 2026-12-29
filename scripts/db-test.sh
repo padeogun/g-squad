@@ -130,7 +130,7 @@ ACTION=load TESTER_EMAIL=' Tester@Example.org ' prep load
 ACTION=load TESTER_EMAIL='Tester@Example.org' GIVE_RESIDENT_PASTOR=true prep load_rp
 ACTION=load TESTER_EMAIL='second@example.org' ROLE_SET=team_lead prep load_tl
 # 13 Nov 2026: a test sign-in for every role.
-for rs in purpose_head gsquad_coordinator operations_lead teci_coordinator deputy_team_lead pastoral_lead newsletter_editor finance; do
+for rs in purpose_head gsquad_coordinator operations_lead teci_coordinator deputy_team_lead pastoral_lead safeguarding_lead newsletter_editor finance; do
   ACTION=load TESTER_EMAIL='third@example.org' ROLE_SET="$rs" prep "load_$rs"
 done
 # Migration 42: the Resident Pastor's own sign-in (box ticked), checked on its own below.
@@ -151,13 +151,13 @@ srun "$work/load.sql"   # a second run changes nothing
 expect "people loaded" "$(sq "select count(*) from public.people where email like '%@g-squad.example'")" 30
 # (In the order the role type lists them.)
 expect "tester roles without the Resident Pastor box" "$(sq "select string_agg(role::text, ',' order by role) from public.role_assignments where is_active")" \
-  "purpose_head,gsquad_coordinator,teci_coordinator,unit_lead,pastoral_lead,newsletter_editor,finance"
-expect "no duplicate roles after a re-run" "$(sq "select count(*) from public.role_assignments")" 7
+  "purpose_head,gsquad_coordinator,teci_coordinator,unit_lead,pastoral_lead,safeguarding_lead,newsletter_editor,finance"
+expect "no duplicate roles after a re-run" "$(sq "select count(*) from public.role_assignments")" 8
 # Migration 42: "all" gives the Coordinator, so the Resident Pastor box can't add that role too.
 srun "$work/load_rp.sql"
 expect "Resident Pastor never alongside the Coordinator" "$(sq "select count(*) from public.role_assignments where role = 'resident_pastor' and is_active")" 0
 expect "every grant is audited with the GitHub user" \
-  "$(sq "select count(*) from public.audit_log where action = 'sample_data_grant' and detail->>'github_user' = 'db-test' and detail->>'github_run' = '21'")" 7
+  "$(sq "select count(*) from public.audit_log where action = 'sample_data_grant' and detail->>'github_user' = 'db-test' and detail->>'github_run' = '21'")" 8
 # One role only (a sign-in per role): a second leader gets Team Lead and nothing else, of the
 # first sample team that has no Team Lead yet (the first tester leads Ushers).
 sq "
@@ -182,7 +182,7 @@ sq "update public.role_assignments set is_active = false where user_id = '000000
     update public.role_assignments set is_active = false where user_id = '00000000-0000-0000-0000-00000000aa01' and role = 'gsquad_coordinator';" > /dev/null
 third_roles() { sq "select coalesce(string_agg(role::text, ',' order by role), '') from public.role_assignments where user_id = '00000000-0000-0000-0000-00000000aa03' and is_active"; }
 for pair in purpose_head:purpose_head gsquad_coordinator:purpose_head,gsquad_coordinator operations_lead:purpose_head,operations_lead \
-            teci_coordinator:teci_coordinator deputy_team_lead:deputy_unit_lead pastoral_lead:pastoral_lead \
+            teci_coordinator:teci_coordinator deputy_team_lead:deputy_unit_lead pastoral_lead:pastoral_lead safeguarding_lead:safeguarding_lead \
             newsletter_editor:newsletter_editor finance:finance resident_pastor:resident_pastor; do
   srun "$work/load_${pair%%:*}.sql"
   expect "role set ${pair%%:*}" "$(third_roles)" "${pair#*:}"
@@ -406,7 +406,7 @@ expect "a tester's aim and team notes kept" "$(sq "select (select count(*) from 
   || ',' || (select count(*) from public.unit_focus_reflections where went_well like 'A tester%')")" "1,2"
 # Migration 42: 12 (was 14): the first tester no longer gets Operations Lead or Resident Pastor.
 # (11, not 12: migration 56 means the first tester's Coordinator role was ended earlier in this script.)
-expect "role removals audited" "$(sq "select count(*) from public.audit_log where action = 'sample_data_revoke' and detail->>'github_user' = 'db-test'")" 11
+expect "role removals audited" "$(sq "select count(*) from public.audit_log where action = 'sample_data_revoke' and detail->>'github_user' = 'db-test'")" 12
 expect "other people's serving kept" "$(sq "select count(*) from public.assignments a join public.people p on p.id = a.person_id where p.email = 'kept@example.org' and a.church_role_id is null")" 1
 
 srun "$work/load.sql"   # and it loads again after removal

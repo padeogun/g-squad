@@ -10862,6 +10862,90 @@ select test.login('b_ops'); set role authenticated;
 select test.ok(not exists (select 1 from public.my_waiting_decisions() where title like 'M89%'), 'M89: another church''s leader sees none of them');
 reset role; select test.login('');
 
+-- =====================================================================================
+-- Migrations 91-92: the Safeguarding Lead reads safeguarding notes, and nothing else restricted.
+-- =====================================================================================
+do $$
+declare v uuid; u text;
+begin
+  foreach u in array array['m92_sg','m92_mem'] loop
+    v := gen_random_uuid();
+    insert into auth.users (id, email) values (v, u || '@example.org');
+    insert into public.app_users (id, church_id, display_name) values (v, test.id('churchA'), initcap(u));
+    insert into test.ids values (u, v);
+  end loop;
+end $$;
+insert into test.ids select 'm92_event', id from public.projects where name = 'Harvest outreach' and church_id = test.id('churchA');
+-- Written here, not reused from the M25 checks, so these don't depend on what ran before.
+insert into public.event_safeguarding (project_id, church_id, notes) values (test.id('m92_event'), test.id('churchA'), 'M92 two adults per room')
+  on conflict (project_id) do update set notes = excluded.notes;
+
+-- 1. Who gives it.
+select test.login('ops'); set role authenticated;
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('m92_sg'), 'safeguarding_lead'),
+                   'M92: the Operations Lead cannot give the Safeguarding Lead role');
+reset role;
+select test.login('m92_sg'); set role authenticated;
+select test.throws(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('m92_sg'), 'safeguarding_lead'),
+                   'M92: nobody gives it to themselves');
+select test.throws(format('select public.get_event_safeguarding(%L)', test.id('m92_event')), 'M92: without the role the notes are refused');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('m92_sg'), 'safeguarding_lead'),
+                  'M92: the G-Squad Coordinator gives it');
+reset role;
+select test.login('rp'); set role authenticated;
+select test.lives(format('insert into public.role_assignments (user_id, role) values (%L, %L)', test.id('m92_mem'), 'safeguarding_lead'),
+                  'M92: ... and the Resident Pastor, to a second leader too');
+select test.lives(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('m92_mem'), 'safeguarding_lead'),
+                  'M92: ... and removes it');
+reset role; select test.login('');
+
+-- 2. What it opens: the notes, logged, read-only.
+select test.login('m92_sg'); set role authenticated;
+select test.ok(public.get_event_safeguarding(test.id('m92_event')) = 'M92 two adults per room', 'M92: the Safeguarding Lead reads an event''s safeguarding notes');
+select test.throws(format('select public.set_event_safeguarding(%L, %L)', test.id('m92_event'), 'x'), 'M92: ... but does not write them');
+select test.throws('select * from public.event_safeguarding', 'M92: ... nor reads the table directly');
+select test.ok(exists (select 1 from public.projects where id = test.id('m92_event')), 'M92: ... and can open the event they belong to');
+select test.throws(format('select * from public.get_pastoral_notes(%L)', test.id('p1')), 'M92: no pastoral notes');
+select test.throws(format('select * from public.get_person_faith(%L)', test.id('p1')), 'M92: no faith details');
+select test.ok((select count(*) from public.people where id in (test.id('p1'), test.id('p2'))) = 0, 'M92: no member records');
+select test.ok((select count(*) from public.checkin_flags) = 0, 'M92: no check-ins');
+select test.ok((select count(*) from public.one_to_ones) = 0, 'M92: no one-to-ones');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'view_safeguarding' and actor_id = test.id('m92_sg') and record_id = test.id('m92_event')),
+               'M92: their view is logged');
+-- Another church's holder reads nothing here.
+insert into public.role_assignments (church_id, user_id, role) values (test.id('churchB'), test.id('b_ops'), 'safeguarding_lead');
+select test.login('b_ops'); set role authenticated;
+select test.throws(format('select public.get_event_safeguarding(%L)', test.id('m92_event')), 'M92: another church''s Safeguarding Lead is refused');
+reset role; select test.login('');
+delete from public.role_assignments where user_id = test.id('b_ops') and role = 'safeguarding_lead';
+
+-- 3. The holder's account is protected like the other senior roles.
+-- An email change asked for before they held the role is refused at approval.
+insert into public.signin_email_requests (church_id, user_id, new_email, requested_by) values (test.id('churchA'), test.id('m92_sg'), 'm92-new@example.org', test.id('coord'));
+select test.login('ops'); set role authenticated;
+select test.throws(format('select public.claim_signin_email_change((select id from public.signin_email_requests where user_id = %L))', test.id('m92_sg')), 'M92: an earlier sign-in email request is refused once they hold the role');
+select test.throws(format('update public.app_users set is_active = false where id = %L', test.id('m92_sg')), 'M92: the Operations Lead cannot switch the holder''s account off');
+select test.throws(format('delete from public.role_assignments where user_id = %L and role = %L', test.id('m92_sg'), 'safeguarding_lead'), 'M92: ... nor remove the role');
+-- Review 111 N01: the other ways a role row can change hands.
+select test.throws(format('update public.role_assignments set role = %L where user_id = %L', 'safeguarding_lead', test.id('editor')), 'M92: ... nor turn another role into it');
+select test.throws(format('update public.role_assignments set user_id = %L where user_id = %L and role = %L', test.id('m92_mem'), test.id('m92_sg'), 'safeguarding_lead'), 'M92: ... nor move it to someone else');
+reset role;
+select test.login('coord'); set role authenticated;
+select test.ok(not public.can_change_signin_email(test.id('m92_sg')), 'M92: nobody else changes the holder''s sign-in email');
+select test.throws(format('update public.role_assignments set user_id = %L where user_id = %L and role = %L', test.id('coord'), test.id('m92_sg'), 'safeguarding_lead'), 'M92: the Coordinator cannot move the role to themselves');
+select test.lives(format('update public.role_assignments set is_active = false where user_id = %L and role = %L', test.id('m92_sg'), 'safeguarding_lead'), 'M92: the Coordinator ends the role');
+select test.login('ops');
+select test.throws(format('update public.role_assignments set is_active = true where user_id = %L and role = %L', test.id('m92_sg'), 'safeguarding_lead'), 'M92: the Operations Lead cannot switch it back on');
+select test.login('coord');
+select test.ok(public.can_change_signin_email(test.id('m92_sg')), 'M92: ... after which the email rule is the usual one');
+reset role;
+select test.login('m92_sg'); set role authenticated;
+select test.throws(format('select public.get_event_safeguarding(%L)', test.id('m92_event')), 'M92: access ends with the role');
+reset role; select test.login('');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

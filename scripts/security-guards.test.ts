@@ -139,7 +139,7 @@ describe('sample data workflow input (K01)', () => {
   // anything else, including a near miss or a second value on a new line, is refused.
   it('accepts each role by name and nothing else', () => {
     const roles = ['purpose_head', 'gsquad_coordinator', 'operations_lead', 'teci_coordinator', 'team_lead',
-      'deputy_team_lead', 'pastoral_lead', 'newsletter_editor', 'finance'];
+      'deputy_team_lead', 'pastoral_lead', 'safeguarding_lead', 'newsletter_editor', 'finance'];
     for (const role of roles) {
       const r = prepareSample({ ACTION: 'load', TESTER_EMAIL: 'a@example.org', ROLE_SET: role });
       expect(r.status).toBe(0);
