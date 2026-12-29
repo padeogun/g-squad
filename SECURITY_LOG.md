@@ -3228,3 +3228,9 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | M08 | Info | Covering does add one thing to read: members' hours and limits in "who can serve". | The migration says so. The rota needs them. | Fixed (words) | migration 89 |
 
 `npm run check` (560 tests) and `npm run db:test` (2563 of 2563 checks) pass after the fixes. The generated types are updated.
+
+**Added the same day (migration 90), found while retaking the guide's pictures:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M09 | Low (availability) | After a Super-Admin view had run on a kept database connection, the Resident Pastor was taken for a read-only view on it, and the choice of Operations Lead at hand-over disappeared. Nobody gained access. | The function asks `app.in_support_view()`, as everything else does. It is the only place that asked the setting directly. | Fixed | migration 90 |

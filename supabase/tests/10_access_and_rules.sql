@@ -9635,6 +9635,9 @@ reset role; select test.login('b_rp'); set role authenticated;
 select test.ok((select in_setup and can_name and named_user_id is null and suggested_user_id = test.id('b_held') and suggested_name = 'B Held'
                 from public.handover_ops_lead_state()),
                'M85: the Resident Pastor is offered the Deputy Resident Pastor label holder first');
+-- Migration 90: a kept connection reads the support-view setting back as '' once a view has run on it.
+select set_config('gsquad.support_view', '', false);
+select test.ok((select can_name from public.handover_ops_lead_state()), 'M90: ... and still after a support view ran on the same connection');
 select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_rp'))) = 'The Resident Pastor cannot also be the Operations Lead',
                'M85: the Resident Pastor cannot name themselves');
 select test.ok(test.err(format('select public.set_handover_ops_lead(%L)', test.id('b_coord'))) like 'The G-Squad Coordinator cannot also be%',
