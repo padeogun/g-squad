@@ -22,6 +22,7 @@ import { supabase } from '../../lib/supabase';
 import { friendlyError } from '../../data/errors';
 import { byId, usePurposes, isServingUnit, useUnits, useLeaders } from '../../data/reference';
 import {
+  canHoldFinance,
   grantableRoles,
   hasRole,
   INVITERS,
@@ -560,6 +561,8 @@ export function Leaders() {
                               offer={offer.filter(
                                 (r) =>
                                   (!NEEDS_SENIOR_HOLDER.includes(r) || theirRoles.some((t) => SENIOR_HOLDERS.includes(t.role))) &&
+                                  // Finance: only for a Purpose Head (29 Dec 2026).
+                                  (r !== 'finance' || canHoldFinance(theirRoles.map((t) => t.role))) &&
                                   // Migrations 42 and 86: never more senior roles than the church's limit.
                                   !clashesWithHeld(
                                     theirRoles.map((t) => t.role),
@@ -727,9 +730,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ---------- Invite a new leader (Edge Function invite-leader) ----------
 function InviteForm({ offer: all, ledTeams }: { offer: AppRole[]; ledTeams: Set<string> }) {
-  // The invitation carries one role. The two functions need Purpose Head first, so they are
-  // given afterwards with "Add role".
-  const offer = all.filter((r) => !NEEDS_SENIOR_HOLDER.includes(r));
+  // The invitation carries one role. The two functions and Finance need Purpose Head first, so
+  // they are given afterwards with "Add role".
+  const offer = all.filter((r) => !NEEDS_SENIOR_HOLDER.includes(r) && r !== 'finance');
   const qc = useQueryClient();
   // Migration 70: the Operations Lead's "Deputy Team Lead named" notice links here with the
   // member and team, so the form opens filled in. Only values shaped like ids are used.

@@ -3205,3 +3205,33 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | L08 | Info | If goals failed to load, the page opened the "Add a church goal" form as if there were none. | It opens only once the goals have loaded. | Fixed | `Goals.tsx` |
 
 `npm run check` (556 tests) and `npm run db:test` (2525 of 2525 checks) pass after the fixes.
+
+## Security review 110 — Pastoral care page, rota cover, decisions waiting, Finance role (migration 89, 29 Dec 2026)
+
+**Date:** 29 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 89 (`add_pastoral_note`, `app.covers_team_rota`, the assignments policies, `rota_candidates`, `my_waiting_decisions`, the support view list), the Pastoral care page, and the Rota, Sunday check-in, Time off, Projects, Goals, Leaders, Upload members and "Needs your attention" screens. Paul (29 Dec 2026), on the five gaps found while writing the guide by role: "Yes, fix them". The reviewer read the code before the fixes below, and ran experiments on a throwaway database; the fixes are covered by the checks, not by a further review.
+
+**What changed in who may do what:** one thing. A Deputy Team Lead who is the proxy of their Team Lead fills that team's rota and marks Sunday check-in while the approved time off runs. No other proxy gains anything, and a proxy still never decides time off (review 53, P02).
+
+**Checked and sound:** pastoral notes have no direct table access of any kind, and their words are not in the audit log, the query cache, addresses or browser storage; another church's leader is refused; the support view can neither read nor write them; the recreated function and policies keep everything they had, grants included; a covering Deputy can't touch another team's slots or go past the hours, rest, holiday or approval rules; the decisions listed are those the approval checks allow; Finance on screen matches the database rule.
+
+**Findings:** none High or Medium.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M01 | Low | Some changes by a covering Deputy were not logged: anything but a status, and moving a slot to another team they lead. | Every change is logged, and a move by the team it left. | Fixed | migration 89 |
+| M02 | Low | Who booked a slot (`assigned_by`) could be set to someone else by whoever may write the slot. Older gap. | The database records it. | Fixed | migration 89 |
+| M03 | Low | The Time off page named the Resident Pastor as deciding meanwhile, which is wrong when they are the one away. | It says time off stays with whoever normally decides it. | Fixed | `Absences.tsx` |
+| M04 | Low | A half-written pastoral note was lost on moving to another page or member. | The page asks first. | Fixed | `PastoralCare.tsx` |
+| M05 | Info | The rota line showed under everyone covered, and the proxy hint to leaders with no team. | Said once, and only to Team Leads. | Fixed | `Absences.tsx` |
+| M06 | Info | Sunday check-in is not in a covering Deputy's menu. | None: the Rota and Time off pages link to it. | Accepted | `navigation.ts` |
+| M07 | Info | The member search found active members only, though inactive members may need care. | It finds every member on this page. | Fixed | `MemberPicker.tsx` |
+| M08 | Info | Covering does add one thing to read: members' hours and limits in "who can serve". | The migration says so. The rota needs them. | Fixed (words) | migration 89 |
+
+`npm run check` (560 tests) and `npm run db:test` (2563 of 2563 checks) pass after the fixes. The generated types are updated.
+
+**Added the same day (migration 90), found while retaking the guide's pictures:**
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| M09 | Low (availability) | After a Super-Admin view had run on a kept database connection, the Resident Pastor was taken for a read-only view on it, and the choice of Operations Lead at hand-over disappeared. Nobody gained access. | The function asks `app.in_support_view()`, as everything else does. It is the only place that asked the setting directly. | Fixed | migration 90 |
+| M10 | Low (words) | Proxies of a Team Lead were told they make their decisions on projects, goals and serving. A Team Lead approves none of these, so they gain only the rota and check-in, and only as Deputy. | The Time off page, dashboard card and emails say "what they normally approve" and name the Team Lead case. | Fixed | `Absences.tsx`, `AbsenceCard.tsx`, `_shared/absence.ts` |

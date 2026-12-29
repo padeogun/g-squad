@@ -8,7 +8,8 @@
 //      decides every row as it does for one member: the G-Squad Coordinator and Operations
 //      Lead add to any team, a Team Lead to their own; faith fields only from the Coordinator
 //      or the team's Team Lead, through the logged faith function.
-// Sample data only until the go-live checklist is done (CLAUDE.md; decision of 27 Nov 2026).
+// Sample data only until the go-live checklist is done (CLAUDE.md; decision of 27 Nov 2026):
+// the notice shows until the go-live reset has run (church_settings.went_live_at).
 // -------------------------------------------------------------------------------------
 import { useState, type ChangeEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -20,6 +21,7 @@ import { friendlyError } from '../../data/errors';
 import { useChurchRoles, useLeadershipStages, useTeciStages, isServingUnit, useUnits } from '../../data/reference';
 import { buildImport, COLUMNS, MAX_ROWS, serverProblems, templateCsv, type Problem } from '../../data/importMembers';
 import { readSpreadsheet } from '../../data/readSpreadsheet';
+import { useSettings } from '../../data/newsletter';
 import { hasRole, useMe } from '../../auth/useMe';
 import type { Json } from '../../lib/database.types';
 import { LoadingState } from '../../components/LoadingState';
@@ -35,6 +37,7 @@ export function ImportMembers() {
   const roles = useChurchRoles();
   const stages = useLeadershipStages();
   const teci = useTeciStages();
+  const settings = useSettings();
   const [fileName, setFileName] = useState('');
   const [readError, setReadError] = useState<string | null>(null);
   const [built, setBuilt] = useState<Built | null>(null);
@@ -136,9 +139,12 @@ export function ImportMembers() {
       <p style={{ margin: 0 }}>
         <Link to="/members">All members</Link>
       </p>
-      <Notice tone="warn" title="Sample data only">
-        Use made-up members until go-live: the privacy notice has gone to members and the suppliers' data terms are filed.
-      </Notice>
+      {/* Only once the settings have loaded, so it never flashes up on a live church. */}
+      {settings.data && !settings.data.went_live_at && (
+        <Notice tone="warn" title="Sample data only">
+          Use made-up members until go-live: the privacy notice has gone to members and the suppliers' data terms are filed.
+        </Notice>
+      )}
 
       <Card title="1. Prepare the file">
         <p style={{ margin: 0 }}>

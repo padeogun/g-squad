@@ -38,14 +38,15 @@ export const useLinkedPeople = (ids: string[]) =>
 
 // Search as you type: active, not anonymised members whose first name or surname starts
 // with the term. Nothing is asked for until two letters are typed.
-export const useLinkSearch = (term: string) => {
+// anyStatus (pastoral care): inactive and past members too, who may be the ones needing care.
+export const useLinkSearch = (term: string, anyStatus = false) => {
   const pat = searchPattern(term);
   return useQuery({
-    queryKey: ['link-search', pat],
+    queryKey: ['link-search', pat, anyStatus],
     enabled: pat.length > 0,
     queryFn: async () => {
-      const { data, error } = await selectPeople('id, first_name, surname')
-        .eq('status', 'active')
+      const base = selectPeople('id, first_name, surname');
+      const { data, error } = await (anyStatus ? base : base.eq('status', 'active'))
         .is('anonymised_at', null)
         .or(`first_name.ilike.${pat}*,surname.ilike.${pat}*`)
         .order('surname')

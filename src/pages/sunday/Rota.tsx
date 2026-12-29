@@ -18,6 +18,7 @@ import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/refere
 import { fullName, usePersonNames } from '../../data/people';
 import { shortDate, todayIso } from '../../data/sundays';
 import { needsSundayOff, buildEvents, buildRota, fitsLimit, monthBounds, placeHours, useCandidates, useMonthSundays, useUnitAssignments, useUnitDemand, useUnitEventDemand, type RotaSlot } from '../../data/rota';
+import { useRotaCover } from '../../data/absences';
 import { useSettings } from '../../data/newsletter';
 import { hasRole, ledUnitIds, viewedUnitIds, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
@@ -41,7 +42,9 @@ export function Rota() {
   const me = useMe();
   const units = useUnits();
   const isAdmin = hasRole(me.data, 'operations_lead', 'gsquad_coordinator');
-  const led = ledUnitIds(me.data);
+  // Migration 89: a Deputy covering their Team Lead's time off fills that team's rota too.
+  const cover = useRotaCover();
+  const led = [...ledUnitIds(me.data), ...(cover.data ?? [])];
   // Units this leader can see the rota of: all for the Operations Lead and Coordinator, otherwise
   // those they lead or deputise for. Only the Team Lead (or Ops Lead) changes it (canEdit below).
   const seen = viewedUnitIds(me.data);
@@ -110,7 +113,7 @@ export function Rota() {
             />
             {!canEditUnit && (
               <p className="type-caption" style={{ margin: 0 }}>
-                Viewing read-only. Only the Team Lead or Operations Lead changes slots.
+                Viewing read-only. Only the Team Lead (or their Deputy, while covering their time off) or the Operations Lead changes slots.
               </p>
             )}
           </Card>

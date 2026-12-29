@@ -103,6 +103,8 @@ export function purposeUnitIds(
 // Resident Pastor (decision of 23 Oct 2026). The database refuses them otherwise (migration 22).
 export const NEEDS_SENIOR_HOLDER: AppRole[] = ['gsquad_coordinator', 'operations_lead'];
 export const SENIOR_HOLDERS: AppRole[] = ['purpose_head', 'resident_pastor'];
+// Finance is given only to a Purpose Head (migration 51), so nobody else is offered it.
+export const canHoldFinance = (held: AppRole[]) => held.includes('purpose_head');
 
 // Migration 42 (Paul, 2 Dec 2026): these three check one another, so one leader holds only so
 // many of them at once. Migration 86 (26 Dec 2026): the G-Squad Coordinator sets how many
@@ -150,13 +152,14 @@ const ROLE_ORDER: AppRole[] = [
 
 // Which roles this leader may give, so the form only offers those (mirrors migration 18:
 // senior roles by the Resident Pastor or G-Squad Coordinator, the Resident Pastor role by the
-// Resident Pastor only, the Operations Lead role also by an Operations Lead).
+// Resident Pastor only, the Operations Lead role also by an Operations Lead) and migration 51
+// (Finance by the Resident Pastor only; app.limited_role_rules).
 export function grantableRoles(me: Me | null | undefined): AppRole[] {
   const rp = hasRole(me, 'resident_pastor');
   const coord = hasRole(me, 'gsquad_coordinator');
   const ops = hasRole(me, 'operations_lead');
   return ROLE_ORDER.filter((r) => {
-    if (r === 'resident_pastor') return rp;
+    if (r === 'resident_pastor' || r === 'finance') return rp;
     if (SENIOR.includes(r)) return rp || coord;
     if (r === 'operations_lead') return rp || coord || ops;
     return true;

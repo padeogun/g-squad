@@ -2776,3 +2776,10 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
   /* Below the network shell's 56px phone bar. */
   .app-main > .app-save-banner-slot { top: 56px; padding: 0 var(--space-4); }
 }
+
+/* Pastoral notes (29 Dec 2026): one block per note, its date and author above the words. */
+.app-care-notes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.app-care-notes li { border-left: 3px solid var(--line); padding-left: var(--space-3); }
+.app-care-note { margin: var(--space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Focused by script only (Notes beside a check-in), so no ring around the whole card. */
+.app-focus-target:focus { outline: none; }

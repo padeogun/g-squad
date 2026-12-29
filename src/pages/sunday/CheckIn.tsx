@@ -2,7 +2,8 @@
 // Sunday check-in, made for a phone: a Unit Lead marks who served and who didn't, for their
 // unit, on the day. Served and no-show records feed engagement (active / inactive) and the
 // monthly report. Defaults to today if it is a Sunday, otherwise the most recent Sunday.
-// The database lets a Unit Lead change only their own unit's slots (assignments_update).
+// The database lets a Unit Lead change only their own unit's slots (assignments_update), and
+// their Deputy while covering their time off (migration 89).
 // -------------------------------------------------------------------------------------
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -13,6 +14,7 @@ import { friendlyError } from '../../data/errors';
 import { byId, useChurchRoles, isServingUnit, useUnits } from '../../data/reference';
 import { fullName, usePersonNames } from '../../data/people';
 import { longDate, todayIso } from '../../data/sundays';
+import { useRotaCover } from '../../data/absences';
 import { useUnitAssignments, type Assignment } from '../../data/rota';
 import { hasRole, ledUnitIds, useMe } from '../../auth/useMe';
 import { LoadingState } from '../../components/LoadingState';
@@ -33,20 +35,21 @@ export function CheckIn() {
   const me = useMe();
   const units = useUnits();
   const isOps = hasRole(me.data, 'operations_lead');
-  const led = ledUnitIds(me.data);
+  const cover = useRotaCover();
+  const led = [...ledUnitIds(me.data), ...(cover.data ?? [])];
   const choices = (units.data ?? []).filter((u) => isServingUnit(u) && (isOps || led.includes(u.id)));
   const [chosen, setChosen] = useState('');
   const unitId = chosen || choices[0]?.id || '';
   const [date, setDate] = useState(latestSunday);
 
-  if (me.isPending || units.isPending) return <LoadingState />;
+  if (me.isPending || units.isPending || cover.isPending) return <LoadingState />;
   return (
     <div className="app-phone">
       <SectionHeading eyebrow="Sunday check-in" title={longDate(date)} rule />
       <ResourcesHere place="check_in" />
       {choices.length === 0 ? (
         <Notice tone="info" title="For Team Leads">
-          Check-in is done by each team's lead.
+          Check-in is done by each team's lead, or by their Deputy while covering their time off.
         </Notice>
       ) : (
         <>

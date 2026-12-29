@@ -5,7 +5,8 @@
 //     other roles -> G-Squad Coordinator). The Resident Pastor's own time off is recorded at
 //     once. The database works out the route and checks every decision.
 //   * Every booking names a proxy. While approved time off runs, the proxy makes the absent
-//     leader's decisions (never their reading rights).
+//     leader's decisions (never their reading rights), except time off. Migration 89: a Deputy
+//     covering their Team Lead also fills the team's rota and marks Sunday check-in.
 //   * All leaders see all time off. Migration 66 (Paul, 8 Dec 2026): the leader may give a
 //     reason (at most 500 characters), seen only by them and by whoever decides it; a decline
 //     needs a comment; each change queues emails, sent by the send-absence-emails function.
@@ -94,6 +95,18 @@ export const useActingFor = () =>
       const { data, error } = await supabase.rpc('my_acting_for');
       if (error) throw error;
       return data ?? [];
+    },
+  });
+
+// Teams whose rota and Sunday check-in the signed-in leader covers today: a Deputy who is the
+// proxy of their Team Lead (migration 89).
+export const useRotaCover = () =>
+  useQuery({
+    queryKey: ['absences', 'rota-cover'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('rota_units_i_cover');
+      if (error) throw error;
+      return (data ?? []) as string[];
     },
   });
 

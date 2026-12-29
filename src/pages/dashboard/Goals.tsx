@@ -18,7 +18,7 @@
 // signed-in leader may do.
 // -------------------------------------------------------------------------------------
 import { useState, type CSSProperties } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { TEC } from '../../design-system';
 import { supabase } from '../../lib/supabase';
@@ -59,7 +59,12 @@ export function Goals() {
   const [today] = useState(todayIso);
   const thisYear = Number(today.slice(0, 4));
   // From October the leadership is setting next year's goals, so open on it.
-  const [year, setYear] = useState(Number(today.slice(5, 7)) >= 10 ? thisYear + 1 : thisYear);
+  // "Needs your attention" links here with the year of the goal to decide (29 Dec 2026).
+  const [params] = useSearchParams();
+  const asked = Number(params.get('year'));
+  const [year, setYear] = useState(
+    asked >= thisYear - 1 && asked <= thisYear + 2 ? asked : Number(today.slice(5, 7)) >= 10 ? thisYear + 1 : thisYear,
+  );
   const goals = useGoals(year);
   const supports = useGoalSupports();
   const overview = useGoalsOverview(year);
@@ -257,6 +262,7 @@ function GoalRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['goals'] });
+    qc.invalidateQueries({ queryKey: ['waiting-decisions'] });
     qc.invalidateQueries({ queryKey: ['goals-overview'] });
     qc.invalidateQueries({ queryKey: ['goal-progress'] });
   };
@@ -500,6 +506,7 @@ function GoalForm({ year, unitId, churchGoals, draft, startOpen }: { year: numbe
     onSuccess: () => {
       if (!draft) setV(start);
       qc.invalidateQueries({ queryKey: ['goals'] });
+      qc.invalidateQueries({ queryKey: ['waiting-decisions'] });
       qc.invalidateQueries({ queryKey: ['goal-supports'] });
       qc.invalidateQueries({ queryKey: ['goals-overview'] });
     },

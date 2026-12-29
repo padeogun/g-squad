@@ -5,6 +5,8 @@
 // Pastor and Operations Lead, and new appointments.
 // Migration 64: budget alerts (a project's forecast cost over its budget by more than the
 // tolerance Finance set) for the project's managers, Finance and the Resident Pastor.
+// Migration 89 (Paul, 29 Dec 2026): projects and goals waiting for this leader's decision. They
+// are read before they are decided, so the button opens them instead of approving here.
 //
 // This file only shapes rows that the database has already chosen to show. Who may see or
 // decide anything is still decided by row-level security and the database functions; the
@@ -28,6 +30,18 @@ export const ATTENTION_TABS: { key: AttentionTab; label: string }[] = [
   { key: 'away', label: 'Time off' },
   { key: 'notices', label: 'Notices' },
 ];
+
+// A project or goal this leader may decide now (public.my_waiting_decisions).
+export interface WaitingDecision {
+  kind: string;
+  item_id: string;
+  title: string;
+  unit_id: string | null;
+  owner_user_id: string | null;
+  goal_year: number | null;
+  starts_at: string | null;
+  waiting_since: string;
+}
 
 // What a button in a row does. The card maps each to the existing mutation.
 export type AttentionAction =
@@ -72,6 +86,10 @@ export interface AttentionSources {
   deletions?: DeletionRequest[];
   signins?: SigninRequest[];
   absences?: AbsenceRow[];
+  // Migration 89: the database lists only what this leader may decide (as a proxy too).
+  decisions?: WaitingDecision[];
+  // Team names by id, for team goals and team projects.
+  unitName?: (id: string | null) => string | null;
   actingFor?: { user_id: string; display_name: string; ends_on: string }[];
   // Migration 64: worked out live by public.budget_alerts(); `today` dates them for sorting.
   budgetAlerts?: BudgetAlert[];
@@ -110,6 +128,49 @@ export function buildAttention(src: AttentionSources, me: AttentionViewer): Atte
             { do: 'decline', source: 'serving', id: r.request_id, servingKind: kind },
           ]
         : [],
+    });
+  }
+
+  // Projects and team goals to decide: one row each. The church's goals wait as drafts, often
+  // many at once in planning season, so they share one row per year.
+  const churchGoals = new Map<number, WaitingDecision[]>();
+  for (const d of src.decisions ?? []) {
+    if (d.kind === 'church_goal' && d.goal_year) {
+      churchGoals.set(d.goal_year, [...(churchGoals.get(d.goal_year) ?? []), d]);
+      continue;
+    }
+    const isProject = d.kind === 'project';
+    const to = isProject ? `/projects/${d.item_id}` : `/goals?year=${d.goal_year}`;
+    out.push({
+      key: `${d.kind}-${d.item_id}`,
+      tab: 'approvals',
+      tag: isProject ? 'Project' : 'Team goal',
+      tone: 'warn',
+      text: d.title,
+      subject: d.title,
+      meta: (d.unit_id && src.unitName?.(d.unit_id)) || (isProject ? `From ${src.leaderName(d.owner_user_id)}` : `For ${d.goal_year}`),
+      link: to,
+      priority: 0,
+      at: d.waiting_since,
+      actions: [{ do: 'open', source: 'link', to, label: 'Review' }],
+    });
+  }
+  for (const [year, list] of churchGoals) {
+    const to = `/goals?year=${year}`;
+    const text = list.length === 1 ? list[0].title : `${list.length} church goals for ${year}`;
+    out.push({
+      key: `church-goals-${year}`,
+      tab: 'approvals',
+      tag: 'Church goals',
+      tone: 'warn',
+      text,
+      subject: text,
+      meta: `For ${year}`,
+      link: to,
+      priority: 0,
+      // The longest waiting of them.
+      at: list.map((d) => d.waiting_since).sort()[0],
+      actions: [{ do: 'open', source: 'link', to, label: 'Review' }],
     });
   }
 

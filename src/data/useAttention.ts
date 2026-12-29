@@ -15,6 +15,7 @@ import { APPROVAL_READERS, useDecideServingApproval, useServingApprovals } from 
 import { useDeletionActions, useDeletionRequests, useSigninDecision, useSigninRequests } from './leaderAccount';
 import { useAbsenceCounts, useAbsenceList, useActingFor, useDecideAbsence } from './absences';
 import { buildAttention, type AttentionAction, type AttentionItem } from './attention';
+import { useWaitingDecisions } from './decisions';
 import { useBudgetAlerts } from './money';
 import { todayIso } from './sundays';
 
@@ -64,6 +65,9 @@ export function useAttention() {
   // Migration 64: budget alerts. Every leader may manage a project, so every leader asks; the
   // database answers only with the projects they manage (all of them for Finance and the Resident Pastor).
   const budgetAlerts = useBudgetAlerts(!!me.data);
+  // Migration 89: projects and goals to decide. Every leader asks (a proxy may hold no deciding
+  // role of their own); the database answers with what they may decide.
+  const decisions = useWaitingDecisions(!!me.data);
 
   // ---- buttons -------------------------------------------------------------------------
   const seen = useMutation({
@@ -165,13 +169,15 @@ export function useAttention() {
       absences: absences.data,
       actingFor: acting.data,
       budgetAlerts: budgetAlerts.data,
+      decisions: decisions.data,
+      unitName: (id) => (id ? (unitMap.get(id)?.name ?? null) : null),
       today: todayIso(),
       leaderName,
     },
     { id: me.data?.id, isRp, isOps, isCoordinator },
   );
 
-  const sources = [appointments, notices, serving, deletions, signins, absences, acting, budgetAlerts];
+  const sources = [appointments, notices, serving, deletions, signins, absences, acting, budgetAlerts, decisions];
   return {
     items,
     // Still loading only while nothing has come back yet, so a slow source never blanks the card.
