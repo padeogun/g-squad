@@ -3234,3 +3234,4 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | ID | Severity | Finding | Fix | Status | Where |
 |----|----------|---------|-----|--------|-------|
 | M09 | Low (availability) | After a Super-Admin view had run on a kept database connection, the Resident Pastor was taken for a read-only view on it, and the choice of Operations Lead at hand-over disappeared. Nobody gained access. | The function asks `app.in_support_view()`, as everything else does. It is the only place that asked the setting directly. | Fixed | migration 90 |
+| M10 | Low (words) | Proxies of a Team Lead were told they make their decisions on projects, goals and serving. A Team Lead approves none of these, so they gain only the rota and check-in, and only as Deputy. | The Time off page, dashboard card and emails say "what they normally approve" and name the Team Lead case. | Fixed | `Absences.tsx`, `AbsenceCard.tsx`, `_shared/absence.ts` |

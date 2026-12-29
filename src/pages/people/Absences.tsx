@@ -86,7 +86,7 @@ export function Absences() {
             <span className="bento-hero-eyebrow">People and Teams</span>
             <h1 className="bento-hero-title">Time off</h1>
             <p className="bento-hero-sub">
-              Book time off for your lead to approve and name a proxy from your team to cover your decisions while you are away.
+              Book time off for your lead to approve and name a proxy from your team to cover for you while you are away.
             </p>
           </div>
           <dl className="bento-hero-metrics">
@@ -138,9 +138,9 @@ export function Absences() {
           {(acting.data ?? []).length > 0 ? (
             (acting.data ?? []).map((a) => (
               <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
-                Until {periodLabel(a.ends_on, a.ends_on)} you can make the decisions their role makes on projects, events, runs of
-                show, goals and serving. Time off is not included: it stays with whoever normally decides it. You do not see their
-                restricted notes.
+                Until {periodLabel(a.ends_on, a.ends_on)} you can approve what they normally approve on projects, events, runs of
+                show, goals and serving (a Team Lead approves none of these). Time off is not included: it stays with whoever
+                normally decides it. You do not see their restricted notes.
               </Notice>
             ))
           ) : awayToday.length === 0 ? (
@@ -374,8 +374,8 @@ function BookTimeOff({ today }: { today: string }) {
             id="abs-proxy"
             label="Proxy while you are away"
             hint={leadsTeam
-              ? 'Someone from your own team. They make your decisions while you are away, except time off. Your Deputy also fills your team’s rota and Sunday check-in'
-              : 'Someone from your own team. They make your decisions while you are away, except time off. They do not see your restricted notes'}
+              ? 'Someone from your own team. They approve what you normally approve, except time off. Only your Deputy also fills your team’s rota and Sunday check-in'
+              : 'Someone from your own team. They approve what you normally approve, except time off. They do not see your restricted notes'}
             value={chosen}
             onChange={(e: ChangeEvent<HTMLSelectElement>) => setProxy(e.target.value)}
             options={[

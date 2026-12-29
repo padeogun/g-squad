@@ -111,7 +111,7 @@ function content(r: AbsenceEmailRow): { subject: string; lines: string[] } {
         subject: `Approved: your time off, ${when}`,
         lines: [
           `Your time off on ${when} (${length}) was approved${r.decider_name ? ` by ${r.decider_name}` : ''}.`,
-          ...(r.proxy_name ? [`${r.proxy_name} makes your decisions while you are away (time off excepted).`] : []),
+          ...(r.proxy_name ? [`${r.proxy_name} covers for you while you are away and can approve what you normally approve, except time off.`] : []),
         ],
       };
     case 'declined':
@@ -132,7 +132,7 @@ function content(r: AbsenceEmailRow): { subject: string; lines: string[] } {
         subject: `You are covering for ${r.person_name}, ${when}`,
         lines: [
           `${r.person_name} is away on ${when} (${length}) and has named you as their proxy.`,
-          `While they are away you can make their decisions in the app (time off excepted). You do not see their restricted notes.`,
+          `While they are away you can approve what they normally approve in the app, except time off. The Time off page shows what you are covering. You do not see their restricted notes.`,
         ],
       };
     case 'proxy_released':

@@ -30,7 +30,7 @@ export function AbsenceCard() {
       )}
       {(acting.data ?? []).map((a) => (
         <Notice key={a.user_id} tone="info" title={`You are covering for ${a.display_name}`}>
-          You can make their decisions, except time off, until their time off ends. <Link to="/absences">Time off</Link>
+          You can approve what they normally approve, except time off, until they are back. <Link to="/absences">Time off</Link>
         </Notice>
       ))}
     </Card>
