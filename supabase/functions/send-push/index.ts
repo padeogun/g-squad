@@ -14,6 +14,7 @@
 // No device address is ever logged.
 // -------------------------------------------------------------------------------------
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1';
+// @deno-types="npm:@types/web-push@3.6.4"
 import { generateRequestDetails, generateVAPIDKeys } from 'npm:web-push@4.0.0';
 import { corsHeaders, defaultOrigins, parseOrigins, PRODUCTION_ORIGINS } from '../invite-leader/logic.ts';
 import { readLimited } from '../_shared/http.ts';
@@ -65,7 +66,7 @@ async function send(admin: SupabaseClient, row: PushRow, k: Keys): Promise<void>
     const res = await fetch(r.endpoint, {
       method: 'POST',
       headers: Object.fromEntries(Object.entries(headers).map(([name, v]) => [name, String(v)])),
-      body: r.body,
+      body: new Uint8Array(r.body ?? []),
       redirect: 'manual',
       signal: AbortSignal.timeout(15_000),
     });
