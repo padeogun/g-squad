@@ -6,6 +6,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { TEC } from '../design-system';
 import { friendlyError } from '../data/errors';
+import { holdUpdates } from '../lib/appUpdate';
 import { supabase } from '../lib/supabase';
 import { LoadingState } from './LoadingState';
 
@@ -19,6 +20,10 @@ export function TwoStep({ onDone }: { onDone: () => void }) {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // SECURITY REVIEW 114 Q03: leaders switch to their authenticator app and back here. An update
+  // reloading the page then would make a new QR code, and the one just scanned would not work.
+  useEffect(() => holdUpdates(), []);
 
   useEffect(() => {
     let cancelled = false;

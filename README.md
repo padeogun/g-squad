@@ -43,6 +43,7 @@ npm run dev                         # http://localhost:5173
 2. CI runs; Netlify posts a preview link on the pull request.
 3. A TEC developer reviews the code; the Operations Lead checks the preview.
 4. Merge. Netlify publishes the app; Supabase's GitHub integration applies new migrations and deploys the Edge Functions. If a sign-in email template changed, run **Auth email templates** (Actions) afterwards.
+5. Copies of the app already open move to the new release by themselves at a safe moment, or show "A new version is ready" (`src/lib/appUpdate.ts`).
 
 Database changes are **always new migration files** in `supabase/migrations/`, never edits in the Supabase dashboard, so every environment matches the history.
 

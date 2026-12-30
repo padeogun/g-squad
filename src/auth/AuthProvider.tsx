@@ -10,6 +10,7 @@ import { supabase } from '../lib/supabase';
 import { endBannerSession } from '../lib/saveBanner';
 import { getSupportView, setSupportView } from '../lib/supportView';
 import { forgetPushOnSignOut } from '../lib/push';
+import { holdUpdates } from '../lib/appUpdate';
 
 interface AuthState {
   session: Session | null;
@@ -53,16 +54,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       session,
       loading,
       signOut: async () => {
-        // Migration 73: end a Super-Admin's support view in the database first (as themselves).
-        const view = getSupportView();
-        if (view) {
-          setSupportView(null);
-          await supabase.rpc('support_view_end', { p_session: view.sessionId });
+        // SECURITY REVIEW 114 Q02: an update reloading the page part-way would leave them signed in.
+        const release = holdUpdates();
+        try {
+          // Migration 73: end a Super-Admin's support view in the database first (as themselves).
+          const view = getSupportView();
+          if (view) {
+            setSupportView(null);
+            await supabase.rpc('support_view_end', { p_session: view.sessionId });
+          }
+          // Migration 94: this device stops getting this leader's notifications (while still signed in).
+          await forgetPushOnSignOut();
+          // 'local' ends this browser's session only; other devices stay signed in.
+          await supabase.auth.signOut({ scope: 'local' });
+        } finally {
+          release();
         }
-        // Migration 94: this device stops getting this leader's notifications (while still signed in).
-        await forgetPushOnSignOut();
-        // 'local' ends this browser's session only; other devices stay signed in.
-        await supabase.auth.signOut({ scope: 'local' });
       },
     }),
     [session, loading],
