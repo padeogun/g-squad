@@ -10946,6 +10946,92 @@ select test.login('m92_sg'); set role authenticated;
 select test.throws(format('select public.get_event_safeguarding(%L)', test.id('m92_event')), 'M92: access ends with the role');
 reset role; select test.login('');
 
+-- ---------- migration 93: the note about a team's two roles ------------------------------
+-- A team of its own, led by m93_lead, under a purpose headed by m93_ph.
+insert into auth.users (id, email) values (gen_random_uuid(), 'm93.lead@example.org'), (gen_random_uuid(), 'm93.dep@example.org'),
+  (gen_random_uuid(), 'm93.ph@example.org'), (gen_random_uuid(), 'm93.none@example.org');
+insert into test.ids select 'm93_' || split_part(split_part(email, '@', 1), '.', 2), id from auth.users where email like 'm93.%';
+insert into public.app_users (id, church_id, display_name)
+  select id, test.id('churchA'), name from test.ids where name in ('m93_lead', 'm93_dep', 'm93_ph', 'm93_none');
+with p as (insert into public.purposes (church_id, name) values (test.id('churchA'), 'M93 purpose') returning id) insert into test.ids select 'm93_purpose', id from p;
+with u as (insert into public.units (church_id, purpose_id, name) values (test.id('churchA'), test.id('m93_purpose'), 'M93 team') returning id) insert into test.ids select 'm93_unit', id from u;
+insert into public.role_assignments (church_id, user_id, role, unit_id) values
+  (test.id('churchA'), test.id('m93_lead'), 'unit_lead', test.id('m93_unit')), (test.id('churchA'), test.id('m93_dep'), 'deputy_unit_lead', test.id('m93_unit'));
+insert into public.role_assignments (church_id, user_id, role, purpose_id) values (test.id('churchA'), test.id('m93_ph'), 'purpose_head', test.id('m93_purpose'));
+with p as (insert into public.people (church_id, first_name, surname) values (test.id('churchA'), 'Mninetythree', 'One') returning id) insert into test.ids select 'm93_p1', id from p;
+with p as (insert into public.people (church_id, first_name, surname) values (test.id('churchA'), 'Mninetythree', 'Two') returning id) insert into test.ids select 'm93_p2', id from p;
+insert into public.unit_memberships (church_id, person_id, unit_id, status) values
+  (test.id('churchA'), test.id('m93_p1'), test.id('m93_unit'), 'active'), (test.id('churchA'), test.id('m93_p2'), test.id('m93_unit'), 'active');
+
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select r ->> 'first' = 'true' and r ->> 'due' = 'true' and jsonb_array_length(r -> 'teams') = 1
+                  and r #> '{teams,0}' @> '{"name":"M93 team","part":"lead","deputy":false,"welfare":false,"others":2}'
+                from public.team_role_reminder() r), 'M93: a Team Lead gets the note at first sign-in, with both roles missing');
+select test.throws(format('insert into public.team_role_notes (user_id, church_id) values (%L, %L)', test.id('m93_lead'), test.id('churchA')), 'M93: nobody writes the table directly');
+select test.lives('select public.close_team_role_reminder()', 'M93: they close it');
+select test.ok((select r ->> 'first' = 'false' and r ->> 'due' = 'false' from public.team_role_reminder() r), 'M93: ... and it stays away');
+select test.throws('select * from public.team_role_notes', 'M93: nobody reads the table directly');
+reset role; select test.login('');
+update public.team_role_notes set last_closed_at = now() - interval '6 days 23 hours' where user_id = test.id('m93_lead');
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select r ->> 'due' = 'false' from public.team_role_reminder() r), 'M93: ... for a full week');
+reset role; select test.login('');
+update public.team_role_notes set last_closed_at = now() - interval '7 days' where user_id = test.id('m93_lead');
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select r ->> 'due' = 'true' and r ->> 'first' = 'false' from public.team_role_reminder() r), 'M93: ... then comes back');
+select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'deputy_team_lead' and church_id = %L) where person_id = %L$q$, test.id('churchA'), test.id('m93_p1')),
+                  'M93: they choose a Deputy');
+select test.ok((select r ->> 'due' = 'true' and r #> '{teams,0}' @> '{"deputy":true,"welfare":false,"others":1}' from public.team_role_reminder() r), 'M93: ... with one role left it still shows');
+select test.lives(format($q$update public.unit_memberships set church_role_id = (select id from public.church_roles where default_key = 'welfare_pastoral' and church_id = %L) where person_id = %L$q$, test.id('churchA'), test.id('m93_p2')),
+                  'M93: they choose a Welfare and Pastoral Coordinator');
+select test.ok((select r ->> 'due' = 'false' from public.team_role_reminder() r), 'M93: ... and it stops by itself');
+reset role; select test.login('');
+-- A holder who leaves the church, though their place is still open (review 112, O01).
+update public.people set status = 'left', date_left = current_date where id = test.id('m93_p2');
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select r ->> 'due' = 'true' and r #> '{teams,0}' @> '{"deputy":true,"welfare":false,"others":0}' from public.team_role_reminder() r), 'M93: ... until a holder leaves the church');
+reset role; select test.login('');
+update public.people set status = 'active', date_left = null where id = test.id('m93_p2');
+update public.unit_memberships set status = 'ended', ended_on = current_date where person_id = test.id('m93_p2');
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select r ->> 'due' = 'true' from public.team_role_reminder() r), 'M93: ... or leaves the team');
+-- A Super-Admin's support view is refused both (it is not on the pre-request's list).
+select test.ok(not exists (select 1 from pg_proc where proname = 'gsquad_pre_request' and prosrc like '%team_role_reminder%'), 'M93: a support view cannot ask');
+-- The other leaders.
+select test.login('m93_dep');
+select test.ok((select r #>> '{teams,0,part}' = 'deputy' and r ->> 'due' = 'true' from public.team_role_reminder() r), 'M93: a Deputy sees the same team');
+select test.ok((select r ->> 'first' = 'true' from public.team_role_reminder() r), 'M93: ... and the Team Lead closing the note does not close theirs');
+select test.login('m93_ph');
+select test.ok((select r #>> '{teams,0,part}' = 'purpose_head' and jsonb_array_length(r -> 'teams') = 1 from public.team_role_reminder() r), 'M93: a Purpose Head sees the teams of their purpose');
+select test.login('ops');
+select test.ok((select r ->> 'first' = 'true' and r ->> 'due' = 'true' and not (r -> 'teams') @> jsonb_build_array(jsonb_build_object('unit_id', test.id('m93_unit'))) from public.team_role_reminder() r),
+               'M93: every other leader gets the note once, without teams that are not theirs');
+select test.lives('select public.close_team_role_reminder()', 'M93: ... and can close it');
+select test.login('m93_none');
+select test.ok((select r ->> 'due' = 'false' from public.team_role_reminder() r), 'M93: an account with no role gets nothing');
+select test.login('b_ops');
+select test.ok((select not (r -> 'teams') @> jsonb_build_array(jsonb_build_object('unit_id', test.id('m93_unit'))) from public.team_role_reminder() r), 'M93: another church sees none of it');
+reset role; select test.login('');
+-- A note closed while testing, before their church went live, does not count (review 112, O03).
+insert into public.team_role_notes (user_id, church_id, last_closed_at) values (test.id('b_ops'), test.id('churchB'), now() - interval '1 year');
+select test.login('b_ops'); set role authenticated;
+select test.ok((select r ->> 'first' = 'true' from public.team_role_reminder() r), 'M93: a note closed before go-live shows again');
+reset role; select test.login('');
+-- A role that has ended gives nothing.
+update public.role_assignments set is_active = false where user_id = test.id('m93_ph');
+select test.login('m93_ph'); set role authenticated;
+select test.ok((select r ->> 'due' = 'false' and r -> 'teams' = '[]' from public.team_role_reminder() r), 'M93: an ended role gives nothing');
+reset role; select test.login('');
+update public.app_users set is_active = false where id = test.id('m93_dep');
+select test.login('m93_dep'); set role authenticated;
+select test.throws('select public.team_role_reminder()', 'M93: a switched-off account is refused');
+select test.throws('select public.close_team_role_reminder()', 'M93: ... for closing too');
+reset role; select test.login('');
+set role anon;
+select test.throws('select public.team_role_reminder()', 'M93: nobody signed out can ask');
+select test.throws('select public.close_team_role_reminder()', 'M93: ... or close');
+reset role;
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

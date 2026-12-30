@@ -3257,3 +3257,26 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | N07 | Info | A holder's account can be deleted by the Coordinator and Operations Lead acting together, as for the Pastoral Lead. | None: it takes two people, and the Resident Pastor is told. | Accepted | `decide_deletion` |
 
 `npm run check` (563 tests) and `npm run db:test` (2592 of 2592 checks) pass after the fixes. The generated types are updated.
+
+## Security review 112 — Note and weekly reminder about a team's two roles (migration 93, 30 Dec 2026)
+
+**Date:** 30 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 93 (`team_role_notes`, `team_role_reminder`, `close_team_role_reminder`), `roleReminder.ts`, `RoleReminderNote.tsx` and the app shell. Paul (30 Dec 2026): "Add a note that every leader will get on their first login and weekly reminder to fill in the 2 roles for their team". The reviewer tried the rules on a throwaway database before the fixes below; the fixes are covered by the checks, not by a further review.
+
+**What changed in who may do what:** nothing. A leader is told which of their own teams (as Team Lead, Deputy or Purpose Head) lack a Deputy Team Lead or a Welfare and Pastoral Coordinator: yes or no, never a name. All of them could already read those places.
+
+**Checked and sound:** neither function takes an argument, so nobody can ask about another leader or team; another church, a switched-off account, a network-only sign-in, a support view and signed-out visitors get nothing; the saved answer is cleared at sign-out; team names are shown as plain text.
+
+**Findings:** none High or Medium.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| O01 | Low | A member who had left the church still counted as holding a role while their team place was open, so the reminder stayed silent. | People who have left hold nothing here. The rule of one holder per team still counts the open place, and its message says so. | Fixed | migration 93 |
+| O02 | Low | A Super-Admin's support view could read the leader's row (two dates) from the table directly. | No direct access to the table at all. | Fixed | migration 93 |
+| O03 | Low | The go-live reset keeps the rows, so a leader who closed the note while testing would not get it in the live church. | A note closed before go-live does not count. | Fixed | migration 93 |
+| O04 | Info (words) | "Your team has all three" was said without checking for a Team Lead. | It names the two roles checked. | Fixed | `RoleReminderNote.tsx` |
+| O05 | Info | The count of members who could be chosen included the Team Lead's own record and holders of leadership roles. | Both left out. Someone holding the other role in another team is still counted. | Fixed in part | migration 93 |
+| O06 | Info | A Team Lead without the Team Lead label can name themselves Deputy. Older gap. | None in this change. | Accepted | migration 71 |
+| O07 | Info | The row stays when a leader is deleted, as their switched-off account does. | None: two dates, nothing about members. | Accepted | `finish_leader_deletion` |
+| O08 | Info | Some rules had no check. | Checks added for the support view, an ended role and signed-out closing. | Fixed | `10_access_and_rules.sql` |
+
+`npm run check` (570 tests) and `npm run db:test` (2619 of 2619 checks) pass after the fixes. The generated types are updated.

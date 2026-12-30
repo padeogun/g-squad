@@ -2648,6 +2648,32 @@ isOneToOne: false
       referencedColumns: ["church_id","id"]
     }
                   ]
+                },"team_role_notes": {
+                  Row: {
+                    "church_id": string,"first_closed_at": string,"last_closed_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"first_closed_at"?: string,"last_closed_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "church_id"?: string,"first_closed_at"?: string,"last_closed_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "team_role_notes_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "team_role_notes_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: true
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"teci_stages": {
                   Row: {
                     "church_id": string,"completion_criteria": string | null,"created_at": string,"description": string | null,"id": string,"name": string,"stage_no": number
@@ -3024,6 +3050,9 @@ isOneToOne: false
                            },
 "clear_absence_reason":
 { Args: { "p_id": string }; Returns: undefined
+                           },
+"close_team_role_reminder":
+{ Args: Record<PropertyKey, never>; Returns: undefined
                            },
 "combined_senior_roles":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -3469,6 +3498,9 @@ isOneToOne: false
                            },
 "team_engagement":
 { Args: { "p_quarter"?: string,"p_unit": string }; Returns: Json
+                           },
+"team_role_reminder":
+{ Args: Record<PropertyKey, never>; Returns: Json
                            },
 "unit_dashboard":
 { Args: { "p_unit": string }; Returns: Json

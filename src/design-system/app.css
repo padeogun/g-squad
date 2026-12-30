@@ -2783,3 +2783,8 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
 .app-care-note { margin: var(--space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Focused by script only (Notes beside a check-in), so no ring around the whole card. */
 .app-focus-target:focus { outline: none; }
+
+/* ---------- The note about a team's two roles (migration 93) ----------
+   Why: it can list several teams, so the lines keep an even gap and the buttons wrap on phones. */
+.app-role-note-teams { margin: var(--space-2) 0; padding-left: var(--space-5); }
+.app-role-note-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); }
