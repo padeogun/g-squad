@@ -3310,3 +3310,24 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | P13 | Info | The hourly job was only partly checked. | Checked with set times and a stand-in for the network call. | Fixed | `10_access_and_rules.sql` |
 
 `npm run check` (587 tests) and `npm run db:test` (2673 of 2673 checks) pass after the fixes. The Edge Function was run in Deno against a stand-in push service and its message decrypted, and the worker showed notifications in Chromium. Not yet tried on a real phone.
+
+## Security review 114 — Updating open copies of the app after a deployment (30 Dec 2026)
+
+**Date:** 30 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `src/lib/appUpdate.ts`, `UpdateNote.tsx`, both shells and `main.tsx`. Paul asked for the app to update whenever new changes are deployed. The fixes below were made after the review and are covered by the checks, not by a further review.
+
+**What changed in who may do what:** nothing. No new data, table, recipient or permission. The app asks its own site for its own front page and can only reload itself.
+
+**Checked and sound:** a wrong or hostile front page (a Wi-Fi sign-in page, an error page) is never run, shown or followed, and can cause at most one reload; each release is tried by itself once per tab, so it can't loop; one-time sign-in links are never reloaded away; a running save, an open dialog or a half-written pastoral note stops an automatic update; a support view stays read-only and labelled after a reload; the notification worker has no part in it.
+
+**Findings:** none High.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| Q01 | Medium | "Update now" pressed during a save made of several steps could stop it part-way, without a message. | It waits for the save, and stays on the page if the save failed. | Fixed | `updateNow` |
+| Q02 | Low | An update during the few seconds of signing out could leave the leader signed in on a shared device. | Signing out holds updates until it is done. | Fixed | `AuthProvider.tsx` |
+| Q03 | Low | Coming back from the authenticator app during first-time two-step set-up could reload the page and make a new QR code. | That screen holds updates. | Fixed | `TwoStep.tsx` |
+| Q04 | Info | A sign-in page left open keeps the old release until the second move after signing in. | The comment says so. | Accepted | `appUpdate.ts` |
+| Q05 | Info | A comment said the old page was already gone when it was not quite. | Reworded. | Fixed | `appUpdate.ts` |
+| Q06 | Info | Older gap: Netlify answers a missing file under `/assets/` with the front page, and may tell browsers to keep that for a year. It could only matter after going back to an older release. | None yet: to check on the live site. | Open | `netlify.toml` |
+
+`npm run check` (603 tests) passes after the fixes. The database is unchanged. A deployment was imitated in Chromium by swapping one build for another under an open app: it updated on return, on moving page and on "Update now", and recovered when an old page's file was gone.

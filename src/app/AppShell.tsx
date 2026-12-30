@@ -20,6 +20,7 @@ import { endSupportView, useMySupportAdmin } from '../data/support';
 import { SupportStart } from '../pages/admin/SupportStart';
 import { LoadingState } from '../components/LoadingState';
 import { SaveBanner } from '../components/SaveBanner';
+import { UpdateNote } from '../components/UpdateNote';
 import { RoleReminderNote } from '../components/RoleReminderNote';
 import { DialogProvider } from '../components/ConfirmDialog';
 import { CommandPalette, type CommandItem } from '../components/CommandPalette';
@@ -400,6 +401,7 @@ export function AppShell() {
         <div className="app-main">
           {/* Feedback button is available to every signed-in leader (migration 46). */}
           <FeedbackButton />
+          <UpdateNote />
           <main className="app-content bento-content" id="main" tabIndex={-1}>
             {supportView && (
               // Always on screen during a support view, so nobody mistakes it for the leader's own session.
