@@ -35,7 +35,7 @@ update church_settings set went_live_at = now() - interval '125 days', handed_ov
 -- Tidy wording for a shared screen: the demo bar already says the people are made up.
 update goals set statement = replace(statement, ' (sample)', '');
 update projects set description = upper(left(regexp_replace(description, '^Sample data: ', ''), 1)) || substr(regexp_replace(description, '^Sample data: ', ''), 2);
--- Pastoral and safeguarding notes keep their "Sample data" label (security review 112, D05).
+-- Pastoral and safeguarding notes keep their "Sample data" label (security review 114, D05).
 do $$ declare r record; begin
   for r in select c.table_name t, c.column_name k from information_schema.columns c join information_schema.tables b using (table_schema, table_name)
             where c.table_schema = 'public' and b.table_type = 'BASE TABLE' and c.data_type = 'text' and c.column_name in ('name', 'title', 'headline', 'theme', 'question', 'prompt') loop
@@ -145,4 +145,13 @@ begin
   -- 5. A Purpose Head's time off, for the Resident Pastor to decide.
   insert into absences (church_id, user_id, starts_on, ends_on, proxy_user_id, status, approver_role, approver_unit_ids, approver_purpose_ids)
   values (c, ph, current_date + 45, current_date + 52, tl, 'pending', 'resident_pastor', '{}', '{}');
+
+  -- 6. The note about each team's leaders opens on every page until it is closed. It stays for the
+  -- Resident Pastor, whose view opens the session, and is already closed for everyone else. The date
+  -- is ahead of today so that it does not come back during the weeks the demo is in use.
+  insert into team_role_notes (user_id, church_id, last_closed_at)
+  select au.id, c, now() + interval '30 days' from app_users au
+   where au.church_id = c
+     and not exists (select 1 from role_assignments ra where ra.user_id = au.id and ra.role = 'resident_pastor')
+  on conflict (user_id) do update set last_closed_at = excluded.last_closed_at;
 end $$;

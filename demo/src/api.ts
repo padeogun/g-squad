@@ -121,7 +121,7 @@ async function selectList(tx: Transaction, table: string | null, select: string 
       continue;
     }
     if (!table) throw new ApiError(400, { code: 'PGRST200', message: 'Embedding is not available here' });
-    // Not used by the app; refused rather than answered wrongly (security review 112, D07).
+    // Not used by the app; refused rather than answered wrongly (security review 114, D07).
     if (hint === 'inner') throw new ApiError(400, { code: 'PGRST100', message: 'Inner joins are not in the demo' });
     const fk = (
       await tx.query<{ toone: boolean; here: string[]; there: string[] }>(

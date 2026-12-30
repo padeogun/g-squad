@@ -3258,7 +3258,60 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 
 `npm run check` (563 tests) and `npm run db:test` (2592 of 2592 checks) pass after the fixes. The generated types are updated.
 
-## Security review 112 — The demo copy (29 Dec 2026, demo branch only)
+## Security review 112 — Note and weekly reminder about a team's two roles (migration 93, 30 Dec 2026)
+
+**Date:** 30 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 93 (`team_role_notes`, `team_role_reminder`, `close_team_role_reminder`), `roleReminder.ts`, `RoleReminderNote.tsx` and the app shell. Paul (30 Dec 2026): "Add a note that every leader will get on their first login and weekly reminder to fill in the 2 roles for their team". The reviewer tried the rules on a throwaway database before the fixes below; the fixes are covered by the checks, not by a further review.
+
+**What changed in who may do what:** nothing. A leader is told which of their own teams (as Team Lead, Deputy or Purpose Head) lack a Deputy Team Lead or a Welfare and Pastoral Coordinator: yes or no, never a name. All of them could already read those places.
+
+**Checked and sound:** neither function takes an argument, so nobody can ask about another leader or team; another church, a switched-off account, a network-only sign-in, a support view and signed-out visitors get nothing; the saved answer is cleared at sign-out; team names are shown as plain text.
+
+**Findings:** none High or Medium.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| O01 | Low | A member who had left the church still counted as holding a role while their team place was open, so the reminder stayed silent. | People who have left hold nothing here. The rule of one holder per team still counts the open place, and its message says so. | Fixed | migration 93 |
+| O02 | Low | A Super-Admin's support view could read the leader's row (two dates) from the table directly. | No direct access to the table at all. | Fixed | migration 93 |
+| O03 | Low | The go-live reset keeps the rows, so a leader who closed the note while testing would not get it in the live church. | A note closed before go-live does not count. | Fixed | migration 93 |
+| O04 | Info (words) | "Your team has all three" was said without checking for a Team Lead. | It names the two roles checked. | Fixed | `RoleReminderNote.tsx` |
+| O05 | Info | The count of members who could be chosen included the Team Lead's own record and holders of leadership roles. | Both left out. Someone holding the other role in another team is still counted. | Fixed in part | migration 93 |
+| O06 | Info | A Team Lead without the Team Lead label can name themselves Deputy. Older gap. | None in this change. | Accepted | migration 71 |
+| O07 | Info | The row stays when a leader is deleted, as their switched-off account does. | None: two dates, nothing about members. | Accepted | `finish_leader_deletion` |
+| O08 | Info | Some rules had no check. | Checks added for the support view, an ended role and signed-out closing. | Fixed | `10_access_and_rules.sql` |
+
+`npm run check` (570 tests) and `npm run db:test` (2619 of 2619 checks) pass after the fixes. The generated types are updated.
+
+## Security review 113 — Phone notifications (migration 94, 30 Dec 2026)
+
+**Date:** 30 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 94, the `send-push` Edge Function, `public/sw.js`, the web app manifest, `src/lib/push.ts`, the notifications card, sign-out and the team roles note. Paul (30 Dec 2026) chose "Yes, build it". The reviewer tried the rules on a throwaway database before the fixes below; the fixes are covered by the checks, not by a further review.
+
+**What changed in who may do what:** nothing. A leader turns notifications on for a device of their own.
+
+**New data:** the address and keys of each device, which let its holder send to that device. Nobody signed in can read them. **New recipients:** Google, Apple, Mozilla and Microsoft deliver the messages; they see the device's address and the time, not the words. Both belong in the DPIA and the leaders' privacy notice.
+
+**Checked and sound:** messages go only to the browser makers' own addresses, checked twice, and redirects are not followed; the words are fixed and name no person or team; the open `tick` and `key` actions choose neither recipient nor words; two runs never send the same message or make two sets of keys; a switched-off account gets nothing; a support view can use none of it; tapping a notification opens only a page of the app; the worker keeps no data and has no part in loading pages.
+
+**Findings:** none High or Medium.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| P01 | Low | Turning notifications off and on again reset the limit of five tests an hour, and the weekly reminder. | Both are counted for each leader, and outlive the device. | Fixed | migration 94 |
+| P02 | Low | If a session ended without "Sign out", a shared device kept the last leader's reminders. | The next leader's first visit clears it. | Fixed | `push.ts`, `RoleReminderNote.tsx` |
+| P03 | Low | On a slow connection, signing out could leave notifications on. | The device's side no longer waits for the database. | Fixed | `push.ts` |
+| P04 | Low | An unsupported browser got a technical error, and Postgres could log the device's address. | Checked first, refused in plain words. | Fixed | migration 94 |
+| P05 | Low | "Sent" showed even when the push service refused the test. | The app asks whether it went. | Fixed | `push_test_sent` |
+| P06 | Low | A second notification of the same kind could arrive silently. | `renotify` is set. | Fixed | `sw.js` |
+| P07 | Low | On an installed phone app, tapping a notification can replace a half-filled form. | None: the tap is a choice to go there. To check on a real iPhone and Android phone. | Accepted | `sw.js` |
+| P08 | Low | The new data and recipients were not recorded. | Recorded here and in `docs/database.md`. The DPIA and privacy notice are Paul's to update. | Fixed in part | docs |
+| P09 | Info | The signing keys are kept in the database, with no way to replace them written down. Acceptable: whoever could read them could already read the device addresses. | How to replace them is written down. | Fixed | migration 94 |
+| P10 | Info | Anyone can call `tick` and `key`, which costs function runs. | None, as `send-absence-emails`. | Accepted | `send-push` |
+| P11 | Info | A run that ran out of time used up attempts on messages it had not sent. | Taken 20 at a time. | Fixed | `send-push` |
+| P12 | Info | If a browser changes a device's address by itself, notifications stop there. | None: My profile shows them as off. | Accepted | `push.ts` |
+| P13 | Info | The hourly job was only partly checked. | Checked with set times and a stand-in for the network call. | Fixed | `10_access_and_rules.sql` |
+
+`npm run check` (587 tests) and `npm run db:test` (2673 of 2673 checks) pass after the fixes. The Edge Function was run in Deno against a stand-in push service and its message decrypted, and the worker showed notifications in Chromium. Not yet tried on a real phone.
+
+## Security review 114 — The demo copy (29 Dec 2026, demo branch only)
 
 Independent review of `demo/` and this branch's `netlify.toml`. The demo runs the real app on a Postgres inside the browser, with made-up people. No way to reach the live project and no member data were found, including in a build made with dummy live settings present.
 

@@ -20,6 +20,7 @@ import { endSupportView, useMySupportAdmin } from '../data/support';
 import { SupportStart } from '../pages/admin/SupportStart';
 import { LoadingState } from '../components/LoadingState';
 import { SaveBanner } from '../components/SaveBanner';
+import { RoleReminderNote } from '../components/RoleReminderNote';
 import { DialogProvider } from '../components/ConfirmDialog';
 import { CommandPalette, type CommandItem } from '../components/CommandPalette';
 import { useNetworkStatus } from '../data/network';
@@ -410,6 +411,8 @@ export function AppShell() {
                 </Button>
               </Notice>
             )}
+            {/* Migration 93: the note about a team's two roles, at first sign-in and then weekly. */}
+            <RoleReminderNote enabled={!!me.data && !supportView} />
             <Outlet />
           </main>
         </div>

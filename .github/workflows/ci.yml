@@ -46,6 +46,11 @@ jobs:
           locked=$(node -p "require('./package-lock.json').packages['node_modules/@supabase/supabase-js'].version")
           bad=$(grep -L "npm:@supabase/supabase-js@${locked}'" supabase/functions/*/index.ts || true)
           if [ -n "$bad" ]; then echo "::error::Pin supabase-js to ${locked} in: $bad"; exit 1; fi
+      # Migration 94: the same for web-push, a dev dependency only so Dependabot watches it.
+      - name: The send-push function uses the locked web-push
+        run: |
+          locked=$(node -p "require('./package-lock.json').packages['node_modules/web-push'].version")
+          grep -q "npm:web-push@${locked}'" supabase/functions/send-push/index.ts || { echo "::error::Pin web-push to ${locked} in send-push"; exit 1; }
       - name: Type-check Edge Functions
         run: npx -y deno@2.5.6 check --no-lock supabase/functions/*/index.ts
       - name: Build

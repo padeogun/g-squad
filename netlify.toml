@@ -46,3 +46,9 @@
   for = "/index.html"
   [headers.values]
     Cache-Control = "no-cache"
+
+# The notification worker keeps running on phones between visits, so a fix must reach them at once.
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
