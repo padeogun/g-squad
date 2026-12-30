@@ -11032,6 +11032,127 @@ select test.throws('select public.team_role_reminder()', 'M93: nobody signed out
 select test.throws('select public.close_team_role_reminder()', 'M93: ... or close');
 reset role;
 
+-- ---------- migration 94: phone notifications ---------------------------------------------
+create function test.m94_ep(n text) returns text language sql as $$ select 'https://fcm.googleapis.com/fcm/send/' || n $$;
+create function test.m94_save(n text) returns void language sql as $$ select public.save_push_device(test.m94_ep(n), repeat('A', 87), repeat('B', 22)) $$;
+grant execute on function test.m94_ep(text), test.m94_save(text) to authenticated, anon;
+select test.login('m93_lead'); set role authenticated;
+select test.lives('select test.m94_save(''lead1'')', 'M94: a leader turns notifications on for a device');
+select test.ok(public.push_device_on(test.m94_ep('lead1')), 'M94: ... and sees it is on');
+select test.throws('select * from public.push_devices', 'M94: nobody reads device addresses, not even their own');
+select test.throws('select * from public.push_messages', 'M94: ... nor the messages');
+select test.throws('select * from public.push_keys', 'M94: ... nor the signing keys');
+select test.throws('select * from public.push_claim()', 'M94: a leader cannot take the queue');
+select test.throws('select * from public.push_keys_get()', 'M94: ... nor ask for the keys');
+select test.throws('select public.push_finish(gen_random_uuid())', 'M94: ... nor mark messages');
+select test.throws('select app.queue_role_pushes()', 'M94: ... nor queue reminders');
+select test.throws('select app.leader_has_role_gap(auth.uid())', 'M94: ... nor ask about a leader');
+select test.throws(format('select public.save_push_device(%L, repeat(%L, 87), repeat(%L, 22))', u, 'A', 'B'), 'M94: refused address ' || u)
+  from unnest(array['https://evil.example/x', 'http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.example/x', 'https://fcm.googleapis.com@evil.example/x', 'https://169.254.169.254/x']) u;
+select test.throws('select public.save_push_device(test.m94_ep(''bad''), ''short'', repeat(''B'', 22))', 'M94: a malformed key is refused');
+select test.login('ops');
+select test.ok(not public.push_device_on(test.m94_ep('lead1')), 'M94: another leader is not told it is on');
+select test.lives('select public.remove_push_device(test.m94_ep(''lead1''))', 'M94: ... and turning it off');
+select test.throws('select public.queue_test_push(test.m94_ep(''lead1''))', 'M94: ... or testing it');
+select test.lives('select test.m94_save(''ops1'')', 'M94: a leader with no team has a device too');
+select test.login('m93_lead');
+select test.ok(public.push_device_on(test.m94_ep('lead1')), 'M94: ... did nothing to someone else''s device');
+select test.lives('select public.queue_test_push(test.m94_ep(''lead1'')) from generate_series(1, 5)', 'M94: five tests an hour');
+select test.throws('select public.queue_test_push(test.m94_ep(''lead1''))', 'M94: ... and no more');
+select test.lives('select test.m94_save(''lead1'')', 'M94: turning it on again');
+select test.throws('select public.queue_test_push(test.m94_ep(''lead1''))', 'M94: ... does not reset the limit');
+select test.ok(not public.push_test_sent(test.m94_ep('lead1')), 'M94: a test not sent is not called sent');
+select test.ok(test.err('select public.save_push_device(''https://evil.example/x'', repeat(''A'', 87), repeat(''B'', 22))') like 'Notifications from this browser%', 'M94: a refusal is in plain words');
+reset role; select test.login('');
+delete from public.push_messages;
+-- The weekly reminder: only leaders with a gap, once a week.
+select test.ok(app.queue_role_pushes() = 1, 'M94: the reminder goes to the leader whose team has a gap');
+select test.ok((select bool_and(d.user_id = test.id('m93_lead') and m.kind = 'team_roles') from public.push_messages m join public.push_devices d on d.id = m.device_id), 'M94: ... and to nobody else');
+select test.ok(app.queue_role_pushes() = 0, 'M94: ... once in a week');
+select test.login('m93_lead'); set role authenticated;
+select test.m94_save('lead1');
+reset role; select test.login('');
+select test.ok(app.queue_role_pushes() = 0, 'M94: ... even after turning it off and on again');
+update public.push_messages set device_id = (select id from public.push_devices where endpoint = test.m94_ep('lead1'));
+create temp table m94 as select * from public.push_claim(10);
+select test.ok((select count(*) = 1 and bool_and(endpoint = test.m94_ep('lead1')) from m94), 'M94: the server takes it');
+select test.ok((select count(*) from public.push_claim(10)) = 0, 'M94: ... and a second run does not');
+select public.push_finish((select id from m94), 'busy');
+select test.ok((select sent_at is null and outcome = 'busy' from public.push_messages), 'M94: a refusal is kept to try again');
+update public.push_messages set claimed_at = now() - interval '16 minutes';
+select test.ok((select count(*) from public.push_claim(10)) = 1, 'M94: ... a quarter of an hour later');
+select public.push_finish((select id from m94));
+update public.push_messages set claimed_at = now() - interval '16 minutes';
+select test.ok((select count(*) from public.push_claim(10)) = 0, 'M94: a sent message is never sent again');
+update public.push_messages set created_at = now() - interval '7 days';
+select test.ok(app.queue_role_pushes() = 1, 'M94: the reminder comes again the next week');
+select public.push_finish((select id from public.push_messages where sent_at is null), 'gone', true);
+select test.ok(not exists (select 1 from public.push_devices where endpoint = test.m94_ep('lead1')), 'M94: a device that has gone is forgotten');
+-- Every leader with a role: the same answer as the note in the app (migration 93).
+do $m94$
+declare r record; same boolean := true; n int := 0;
+begin
+  for r in select distinct t.name, ra.user_id from public.role_assignments ra join public.app_users u on u.id = ra.user_id and u.is_active
+           join test.ids t on t.id = ra.user_id where ra.is_active loop
+    perform test.login(r.name);
+    n := n + 1;
+    if app.leader_has_role_gap(r.user_id) is distinct from
+       (select coalesce(bool_or(not ((t ->> 'deputy')::boolean and (t ->> 'welfare')::boolean)), false) from jsonb_array_elements(public.team_role_reminder() -> 'teams') t) then same := false; raise warning 'M94 differs for %', r.name; end if;
+  end loop;
+  perform test.login('');
+  perform test.ok(same and n > 5, 'M94: the reminder and the note agree for every leader');
+end $m94$;
+-- A shared phone goes to whoever turned it on last, with nothing left from before.
+select test.login('m93_lead'); set role authenticated;
+select test.m94_save('shared'); select public.queue_test_push(test.m94_ep('shared'));
+select test.login('ops');
+select test.lives('select test.m94_save(''shared'')', 'M94: another leader turns a shared phone on');
+select test.login('m93_lead');
+select test.ok(not public.push_device_on(test.m94_ep('shared')), 'M94: ... and it is no longer the first leader''s');
+reset role; select test.login('');
+select test.ok(not exists (select 1 from public.push_messages m join public.push_devices d on d.id = m.device_id where d.endpoint = test.m94_ep('shared')), 'M94: ... nor is a message queued for them shown');
+-- Ten devices each.
+select test.login('m93_lead'); set role authenticated;
+select test.m94_save('n' || n) from generate_series(1, 12) n;
+reset role; select test.login('');
+select test.ok((select count(*) from public.push_devices where user_id = test.id('m93_lead')) = 10, 'M94: ten devices at most');
+-- A switched-off account.
+select app.queue_role_pushes();
+update public.app_users set is_active = false where id = test.id('m93_lead');
+select test.ok((select count(*) from public.push_claim(100)) = 0, 'M94: a switched-off account gets nothing');
+select test.login('m93_lead'); set role authenticated;
+select test.throws('select test.m94_save(''off'')', 'M94: ... and turns nothing on');
+reset role; select test.login('');
+-- The hourly job, with a stand-in for Supabase's pg_net that notes each call.
+create schema if not exists net;
+create table test.m94_calls (url text);
+create function net.http_post(url text, body jsonb, headers jsonb) returns bigint language sql as $$ insert into test.m94_calls values (url) returning 1::bigint $$;
+delete from public.push_messages;
+insert into public.push_messages (church_id, user_id, device_id, kind, created_at, sent_at)
+  select church_id, user_id, id, 'test', now() - interval '31 days', now() from public.push_devices where user_id = test.id('ops') limit 1;
+select app.push_hourly('2026-12-29 18:05+00');   -- a Tuesday
+select test.ok(not exists (select 1 from public.push_messages) and not exists (select 1 from public.push_devices where user_id = test.id('m93_lead')),
+               'M94: old messages and a switched-off leader''s devices are removed');
+select test.ok(not exists (select 1 from test.m94_calls), 'M94: ... and nothing is sent when nothing is due');
+update public.app_users set is_active = true where id = test.id('m93_lead');
+select test.login('m93_lead'); set role authenticated;
+select test.m94_save('hour');
+reset role; select test.login('');
+select app.push_hourly('2026-07-06 16:05+00');   -- Monday 17:05 in London (summer)
+select test.ok(not exists (select 1 from public.push_messages), 'M94: nothing before 18:00 on Monday');
+select app.push_hourly('2026-07-06 17:05+00');   -- 18:05
+select test.ok((select count(*) = 1 from public.push_messages) and (select count(*) = 1 and bool_and(url like '%/functions/v1/send-push') from test.m94_calls), 'M94: Monday 18:00 London time queues it and asks for it to be sent');
+select app.push_hourly('2026-07-06 18:05+00');
+select test.ok((select count(*) = 1 from public.push_messages), 'M94: ... once');
+drop schema net cascade;
+-- Keys: the first pair stays.
+select test.ok((select public_key = repeat('K', 87) from public.push_keys_get(repeat('K', 87), repeat('P', 43))), 'M94: the server keeps its keys');
+select test.ok((select public_key = repeat('K', 87) from public.push_keys_get(repeat('Z', 87), repeat('Z', 43))), 'M94: ... and never replaces them');
+set role anon;
+select test.throws('select test.m94_save(''anon'')', 'M94: nobody signed out can turn anything on');
+select test.throws('select public.push_device_on(''x'')', 'M94: ... or ask');
+reset role;
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

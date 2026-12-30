@@ -13,6 +13,7 @@ import { friendlyError } from '../data/errors';
 import { LoadingState } from '../components/LoadingState';
 import { LeaderDetailsForm } from './admin/LeaderDetailsForm';
 import { SkinPicker } from './SkinPicker';
+import { NotificationsCard } from './NotificationsCard';
 
 const { Notice } = TEC;
 
@@ -79,6 +80,7 @@ export function Profile() {
         </div>
 
         <div className="bento-hero-side">
+          {me.data && <NotificationsCard />}
           <SkinPicker />
         </div>
       </section>

@@ -9,6 +9,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabase';
 import { endBannerSession } from '../lib/saveBanner';
 import { getSupportView, setSupportView } from '../lib/supportView';
+import { forgetPushOnSignOut } from '../lib/push';
 
 interface AuthState {
   session: Session | null;
@@ -58,6 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSupportView(null);
           await supabase.rpc('support_view_end', { p_session: view.sessionId });
         }
+        // Migration 94: this device stops getting this leader's notifications (while still signed in).
+        await forgetPushOnSignOut();
         // 'local' ends this browser's session only; other devices stay signed in.
         await supabase.auth.signOut({ scope: 'local' });
       },

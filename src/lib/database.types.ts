@@ -2082,6 +2082,78 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"push_devices": {
+                  Row: {
+                    "auth": string,"church_id": string,"created_at": string,"endpoint": string,"id": string,"p256dh": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth": string,"church_id": string,"created_at"?: string,"endpoint": string,"id"?: string,"p256dh": string,"user_id": string
+                  }
+                  Update: {
+                    "auth"?: string,"church_id"?: string,"created_at"?: string,"endpoint"?: string,"id"?: string,"p256dh"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "push_devices_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "push_devices_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"push_keys": {
+                  Row: {
+                    "created_at": string,"only_row": boolean,"private_key": string,"public_key": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"only_row"?: boolean,"private_key": string,"public_key": string
+                  }
+                  Update: {
+                    "created_at"?: string,"only_row"?: boolean,"private_key"?: string,"public_key"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"push_messages": {
+                  Row: {
+                    "attempts": number,"church_id": string,"claimed_at": string | null,"created_at": string,"device_id": string | null,"id": string,"kind": string,"outcome": string | null,"sent_at": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"church_id": string,"claimed_at"?: string | null,"created_at"?: string,"device_id"?: string | null,"id"?: string,"kind": string,"outcome"?: string | null,"sent_at"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "attempts"?: number,"church_id"?: string,"claimed_at"?: string | null,"created_at"?: string,"device_id"?: string | null,"id"?: string,"kind"?: string,"outcome"?: string | null,"sent_at"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "push_messages_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "push_messages_device_id_fkey"
+      columns: ["device_id"]
+isOneToOne: false
+      referencedRelation: "push_devices"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "push_messages_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"recognitions": {
                   Row: {
                     "church_id": string,"created_at": string,"description": string,"id": string,"offered_to_meeting": boolean,"offered_to_newsletter": boolean,"person_agreed": boolean,"person_id": string,"recognised_by": string,"recognised_on": string,"unit_id": string,"updated_at": string,"value_id": string
@@ -3363,6 +3435,28 @@ isOneToOne: false
 "project_readiness":
 { Args: { "p_project": string }; Returns: Json
                            },
+"push_claim":
+{ Args: { "p_limit"?: number }; Returns: {
+              "auth": string,"endpoint": string,"id": string,"kind": string,"p256dh": string
+            }[]
+                           },
+"push_device_on":
+{ Args: { "p_endpoint": string }; Returns: boolean
+                           },
+"push_finish":
+{ Args: { "p_error"?: string,"p_gone"?: boolean,"p_id": string }; Returns: undefined
+                           },
+"push_keys_get":
+{ Args: { "p_private"?: string,"p_public"?: string }; Returns: {
+              "private_key": string,"public_key": string
+            }[]
+                           },
+"push_test_sent":
+{ Args: { "p_endpoint": string }; Returns: boolean
+                           },
+"queue_test_push":
+{ Args: { "p_endpoint": string }; Returns: undefined
+                           },
 "redeem_email_link":
 { Args: { "p_token": string }; Returns: string
                            },
@@ -3371,6 +3465,9 @@ isOneToOne: false
                            },
 "remove_person_pathway":
 { Args: { "p_entry": string }; Returns: undefined
+                           },
+"remove_push_device":
+{ Args: { "p_endpoint": string }; Returns: undefined
                            },
 "rename_network":
 { Args: { "p_name": string }; Returns: undefined
@@ -3425,6 +3522,9 @@ isOneToOne: false
                            },
 "save_grid_as_template":
 { Args: { "p_grid": string,"p_name": string }; Returns: string
+                           },
+"save_push_device":
+{ Args: { "p_auth": string,"p_endpoint": string,"p_p256dh": string }; Returns: undefined
                            },
 "server_add_network_user":
 { Args: { "p_actor": string,"p_name": string,"p_user": string }; Returns: undefined

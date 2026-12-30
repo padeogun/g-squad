@@ -449,6 +449,12 @@ verify_jwt = false
 enabled = true
 verify_jwt = false
 
+# Migration 94 (30 Dec 2026): phone notifications. Called by the database's hourly job (no user)
+# and by the app; it only sends what the database has queued, each once.
+[functions.send-push]
+enabled = true
+verify_jwt = false
+
 # G-Squad slice 6: members' personal newsletter links (RSVP, reactions, unsubscribe). Members
 # do not sign in; the random token in the link is checked by the database.
 [functions.email-link]

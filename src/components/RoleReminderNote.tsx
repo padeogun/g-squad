@@ -6,6 +6,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { TEC } from '../design-system';
 import { friendlyError } from '../data/errors';
+import { usePushState } from '../data/push';
 import { missingCount, teamLine, useCloseRoleReminder, useRoleReminder } from '../data/roleReminder';
 
 const { Notice, Button } = TEC;
@@ -14,6 +15,9 @@ export function RoleReminderNote({ enabled }: { enabled: boolean }) {
   const reminder = useRoleReminder(enabled);
   const close = useCloseRoleReminder();
   const { pathname } = useLocation();
+  // Migration 94: offered here because this is where leaders meet the reminder. Asked on every
+  // visit, as it also clears a device still set up for whoever used it before (review 113, P02).
+  const push = usePushState(enabled);
 
   // While loading, or if it fails, nothing: a reminder must never get in the way of the page.
   if (!enabled || !reminder.data?.due) return null;
@@ -41,6 +45,11 @@ export function RoleReminderNote({ enabled }: { enabled: boolean }) {
         {gaps.length > 0 && pathname !== '/my-unit' && (
           <Link to="/my-unit" className="tec-btn tec-btn-primary tec-btn-sm">
             Open My Unit
+          </Link>
+        )}
+        {gaps.length > 0 && (push.data === 'off' || push.data === 'install') && pathname !== '/profile' && (
+          <Link to="/profile" className="tec-btn tec-btn-secondary tec-btn-sm">
+            Get this on your phone
           </Link>
         )}
         <Button size="sm" variant="secondary" disabled={close.isPending} onClick={() => close.mutate()}>
