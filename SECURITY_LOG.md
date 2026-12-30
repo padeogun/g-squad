@@ -3236,6 +3236,23 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | M09 | Low (availability) | After a Super-Admin view had run on a kept database connection, the Resident Pastor was taken for a read-only view on it, and the choice of Operations Lead at hand-over disappeared. Nobody gained access. | The function asks `app.in_support_view()`, as everything else does. It is the only place that asked the setting directly. | Fixed | migration 90 |
 | M10 | Low (words) | Proxies of a Team Lead were told they make their decisions on projects, goals and serving. A Team Lead approves none of these, so they gain only the rota and check-in, and only as Deputy. | The Time off page, dashboard card and emails say "what they normally approve" and name the Team Lead case. | Fixed | `Absences.tsx`, `AbsenceCard.tsx`, `_shared/absence.ts` |
 
+## Security review of the demo copy (29 Dec 2026, demo branch only; unnumbered as it is never merged)
+
+Independent review of `demo/` and this branch's `netlify.toml`. The demo runs the real app on a Postgres inside the browser, with made-up people. No way to reach the live project and no member data were found, including in a build made with dummy live settings present.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| D01 | Medium | Merged by mistake, this branch would replace the live app with the demo. | The build stops when Netlify builds the live site, which keeps the real app online. The pull request stays a draft. | Fixed | `build-db.mjs` |
+| D02 | Medium (words) | Two invented leaders shared names with well-known public figures. | Renamed; every made-up name was checked against the live app for matches (none). | Fixed | `cast.mjs` |
+| D03 | Low | Anything typed stays in that browser until the demo is started again. | The demo bar says never to type real names; the script ends with Start again. | Fixed | `bar.ts` |
+| D04 | Low | The link is public in practice, as the repository is. | Accepted: the content is invented. Close the pull request after the session. | Accepted | `README.md` |
+| D05 | Low | Without their "Sample data" label, a screenshot of a pastoral or safeguarding note could pass for a real one. | Those notes keep the label. | Fixed | `prep.sql` |
+| D06 | Low | The lock file had unrelated changes. | Rebuilt: it only adds PGlite. | Fixed | `package-lock.json` |
+| D07 | Info | Inner joins were accepted but not applied. The app uses none. | Refused. | Fixed | `api.ts` |
+| D08 | Info | A bad limit gives an error, not an injection. | None needed. | Accepted | `api.ts` |
+
+Lint and the unit tests pass. Every story step was played through the app's own buttons.
+
 ## Security review 111 — Safeguarding Lead role (migrations 91 and 92, 29 Dec 2026)
 
 **Date:** 29 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** migration 91 (the new role), migration 92 (`app.can_see_safeguarding`, `app.role_assignment_guard`, `app.app_user_guard`, `can_change_signin_email`, `claim_signin_email_change`), the invite function, the Leaders and event plan screens, and the sample-data scripts. Paul (29 Dec 2026): "Add a Safeguarding role that can be assigned to the relevant leader". The reviewer read the code before the fixes below, and tried to get round the rules on a throwaway database; the fixes are covered by the checks, not by a further review.
@@ -3311,19 +3328,23 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 
 `npm run check` (587 tests) and `npm run db:test` (2673 of 2673 checks) pass after the fixes. The Edge Function was run in Deno against a stand-in push service and its message decrypted, and the worker showed notifications in Chromium. Not yet tried on a real phone.
 
-## Security review 114 — The demo copy (29 Dec 2026, demo branch only)
+## Security review 114 — Updating open copies of the app after a deployment (30 Dec 2026)
 
-Independent review of `demo/` and this branch's `netlify.toml`. The demo runs the real app on a Postgres inside the browser, with made-up people. No way to reach the live project and no member data were found, including in a build made with dummy live settings present.
+**Date:** 30 Dec 2026. **Reviewer:** independent AI security review agent. **Scope:** `src/lib/appUpdate.ts`, `UpdateNote.tsx`, both shells and `main.tsx`. Paul asked for the app to update whenever new changes are deployed. The fixes below were made after the review and are covered by the checks, not by a further review.
+
+**What changed in who may do what:** nothing. No new data, table, recipient or permission. The app asks its own site for its own front page and can only reload itself.
+
+**Checked and sound:** a wrong or hostile front page (a Wi-Fi sign-in page, an error page) is never run, shown or followed, and can cause at most one reload; each release is tried by itself once per tab, so it can't loop; one-time sign-in links are never reloaded away; a running save, an open dialog or a half-written pastoral note stops an automatic update; a support view stays read-only and labelled after a reload; the notification worker has no part in it.
+
+**Findings:** none High.
 
 | ID | Severity | Finding | Fix | Status | Where |
 |----|----------|---------|-----|--------|-------|
-| D01 | Medium | Merged by mistake, this branch would replace the live app with the demo. | The build stops when Netlify builds the live site, which keeps the real app online. The pull request stays a draft. | Fixed | `build-db.mjs` |
-| D02 | Medium (words) | Two invented leaders shared names with well-known public figures. | Renamed; every made-up name was checked against the live app for matches (none). | Fixed | `cast.mjs` |
-| D03 | Low | Anything typed stays in that browser until the demo is started again. | The demo bar says never to type real names; the script ends with Start again. | Fixed | `bar.ts` |
-| D04 | Low | The link is public in practice, as the repository is. | Accepted: the content is invented. Close the pull request after the session. | Accepted | `README.md` |
-| D05 | Low | Without their "Sample data" label, a screenshot of a pastoral or safeguarding note could pass for a real one. | Those notes keep the label. | Fixed | `prep.sql` |
-| D06 | Low | The lock file had unrelated changes. | Rebuilt: it only adds PGlite. | Fixed | `package-lock.json` |
-| D07 | Info | Inner joins were accepted but not applied. The app uses none. | Refused. | Fixed | `api.ts` |
-| D08 | Info | A bad limit gives an error, not an injection. | None needed. | Accepted | `api.ts` |
+| Q01 | Medium | "Update now" pressed during a save made of several steps could stop it part-way, without a message. | It waits for the save, and stays on the page if the save failed. | Fixed | `updateNow` |
+| Q02 | Low | An update during the few seconds of signing out could leave the leader signed in on a shared device. | Signing out holds updates until it is done. | Fixed | `AuthProvider.tsx` |
+| Q03 | Low | Coming back from the authenticator app during first-time two-step set-up could reload the page and make a new QR code. | That screen holds updates. | Fixed | `TwoStep.tsx` |
+| Q04 | Info | A sign-in page left open keeps the old release until the second move after signing in. | The comment says so. | Accepted | `appUpdate.ts` |
+| Q05 | Info | A comment said the old page was already gone when it was not quite. | Reworded. | Fixed | `appUpdate.ts` |
+| Q06 | Info | Older gap: Netlify answers a missing file under `/assets/` with the front page, and may tell browsers to keep that for a year. It could only matter after going back to an older release. | None yet: to check on the live site. | Open | `netlify.toml` |
 
-Lint and the unit tests pass. Every story step was played through the app's own buttons.
+`npm run check` (603 tests) passes after the fixes. The database is unchanged. A deployment was imitated in Chromium by swapping one build for another under an open app: it updated on return, on moving page and on "Update now", and recovered when an old page's file was gone.

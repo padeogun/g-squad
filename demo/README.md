@@ -18,3 +18,5 @@ A copy of the G-Squad Planner for showing the app to leaders. It holds **made-up
 | `src/main.ts`, `src/bar.ts` | Start-up, role switching and the demo bar |
 
 Build: `npm run demo:build` (writes `dist-demo/`).
+
+Do not push to this branch during a rehearsal or the session: a new deploy starts everyone's demo with fresh data, and since 30 Dec 2026 open copies move onto a new deploy by themselves.

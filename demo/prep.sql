@@ -35,7 +35,7 @@ update church_settings set went_live_at = now() - interval '125 days', handed_ov
 -- Tidy wording for a shared screen: the demo bar already says the people are made up.
 update goals set statement = replace(statement, ' (sample)', '');
 update projects set description = upper(left(regexp_replace(description, '^Sample data: ', ''), 1)) || substr(regexp_replace(description, '^Sample data: ', ''), 2);
--- Pastoral and safeguarding notes keep their "Sample data" label (security review 114, D05).
+-- Pastoral and safeguarding notes keep their "Sample data" label (demo security review, D05).
 do $$ declare r record; begin
   for r in select c.table_name t, c.column_name k from information_schema.columns c join information_schema.tables b using (table_schema, table_name)
             where c.table_schema = 'public' and b.table_type = 'BASE TABLE' and c.data_type = 'text' and c.column_name in ('name', 'title', 'headline', 'theme', 'question', 'prompt') loop
