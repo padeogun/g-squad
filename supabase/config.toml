@@ -486,3 +486,10 @@ verify_jwt = true
 [functions.network-admin]
 enabled = true
 verify_jwt = true
+
+# Migration 95: members' Congress companion pages, opened from a personal link (/c/<token>).
+# verify_jwt is off because members do not sign in; the random token in the link is checked by
+# the database, which answers only the server.
+[functions.congress-link]
+enabled = true
+verify_jwt = false
