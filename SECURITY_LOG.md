@@ -3250,6 +3250,7 @@ Independent review of `demo/` and this branch's `netlify.toml`. The demo runs th
 | D06 | Low | The lock file had unrelated changes. | Rebuilt: it only adds PGlite. | Fixed | `package-lock.json` |
 | D07 | Info | Inner joins were accepted but not applied. The app uses none. | Refused. | Fixed | `api.ts` |
 | D08 | Info | A bad limit gives an error, not an injection. | None needed. | Accepted | `api.ts` |
+| D09 | Info | Netlify's own toolbar, added to every preview link, showed as a grey box over the demo bar because the security policy blocks it (2 Jan 2027). | Hidden on the demo. The policy is not loosened. | Fixed | `bar.css` |
 
 Lint and the unit tests pass. Every story step was played through the app's own buttons.
 

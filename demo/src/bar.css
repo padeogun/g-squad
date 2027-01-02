@@ -22,3 +22,6 @@ body.has-demo-bar { padding-bottom: 64px; }
 /* Keep the app's own Feedback button above the strip. */
 body.has-demo-bar .app-feedback-trigger { margin-bottom: 56px; }
 @media (max-width: 700px) { body.has-demo-bar .app-feedback-trigger { margin-bottom: 104px; } }
+/* Netlify adds its own toolbar to every preview link, over this strip. The page's security policy
+   rightly blocks what it loads, leaving a grey box, so the box is hidden rather than let in. */
+[data-netlify-deploy-id] { display: none !important; }
