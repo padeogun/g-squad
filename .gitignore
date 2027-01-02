@@ -53,3 +53,5 @@ credentials*.json
 signing_keys*.json
 .npmrc
 .envrc
+dist-demo
+demo/public
