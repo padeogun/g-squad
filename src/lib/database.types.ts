@@ -402,6 +402,286 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"congress_cards": {
+                  Row: {
+                    "body": string | null,"church_id": string,"key": string,"minutes": number | null,"project_id": string,"questions": NonNullable<Json>,"subtitle": string | null,"title": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body"?: string | null,"church_id": string,"key": string,"minutes"?: number | null,"project_id": string,"questions"?: NonNullable<Json>,"subtitle"?: string | null,"title": string
+                  }
+                  Update: {
+                    "body"?: string | null,"church_id"?: string,"key"?: string,"minutes"?: number | null,"project_id"?: string,"questions"?: NonNullable<Json>,"subtitle"?: string | null,"title"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_cards_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_cards_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "congress_companions"
+      referencedColumns: ["project_id"]
+    }
+                  ]
+                },"congress_care": {
+                  Row: {
+                    "asked_at": string,"church_id": string,"id": string,"person_id": string,"project_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "asked_at"?: string,"church_id": string,"id"?: string,"person_id": string,"project_id": string
+                  }
+                  Update: {
+                    "asked_at"?: string,"church_id"?: string,"id"?: string,"person_id"?: string,"project_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_care_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_care_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "congress_care_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "congress_care_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "congress_companions"
+      referencedColumns: ["church_id","project_id"]
+    }
+                  ]
+                },"congress_companions": {
+                  Row: {
+                    "church_id": string,"confirmed_at": string | null,"confirmed_by": string | null,"created_at": string,"is_open": boolean,"place": string | null,"project_id": string,"reached": number,"results_shown": boolean,"stage": string,"theme": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"is_open"?: boolean,"place"?: string | null,"project_id": string,"reached"?: number,"results_shown"?: boolean,"stage"?: string,"theme"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "church_id"?: string,"confirmed_at"?: string | null,"confirmed_by"?: string | null,"created_at"?: string,"is_open"?: boolean,"place"?: string | null,"project_id"?: string,"reached"?: number,"results_shown"?: boolean,"stage"?: string,"theme"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_companions_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_companions_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "congress_companions_confirmed_by_fkey"
+      columns: ["confirmed_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"congress_feedback": {
+                  Row: {
+                    "ashlie": string | null,"change": string | null,"church_id": string,"id": string,"keep": string | null,"project_id": string,"rate": number,"unit_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ashlie"?: string | null,"change"?: string | null,"church_id": string,"id"?: string,"keep"?: string | null,"project_id": string,"rate": number,"unit_id"?: string | null
+                  }
+                  Update: {
+                    "ashlie"?: string | null,"change"?: string | null,"church_id"?: string,"id"?: string,"keep"?: string | null,"project_id"?: string,"rate"?: number,"unit_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_feedback_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_feedback_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "congress_companions"
+      referencedColumns: ["church_id","project_id"]
+    },{
+      foreignKeyName: "congress_feedback_unit_id_fkey"
+      columns: ["unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"congress_guests": {
+                  Row: {
+                    "church_id": string,"coming": boolean | null,"feedback_sent": boolean,"id": string,"part": string | null,"person_id": string,"project_id": string,"removed": boolean,"table_no": number | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"coming"?: boolean | null,"feedback_sent"?: boolean,"id"?: string,"part"?: string | null,"person_id": string,"project_id": string,"removed"?: boolean,"table_no"?: number | null
+                  }
+                  Update: {
+                    "church_id"?: string,"coming"?: boolean | null,"feedback_sent"?: boolean,"id"?: string,"part"?: string | null,"person_id"?: string,"project_id"?: string,"removed"?: boolean,"table_no"?: number | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_guests_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_guests_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "congress_guests_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "congress_guests_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "congress_companions"
+      referencedColumns: ["church_id","project_id"]
+    }
+                  ]
+                },"congress_huddles": {
+                  Row: {
+                    "attempt": string,"church_id": string,"id": string,"project_id": string,"replied_at": string | null,"replied_by": string | null,"reply": string | null,"strengthen": string,"unit_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempt": string,"church_id": string,"id"?: string,"project_id": string,"replied_at"?: string | null,"replied_by"?: string | null,"reply"?: string | null,"strengthen": string,"unit_id": string
+                  }
+                  Update: {
+                    "attempt"?: string,"church_id"?: string,"id"?: string,"project_id"?: string,"replied_at"?: string | null,"replied_by"?: string | null,"reply"?: string | null,"strengthen"?: string,"unit_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_huddles_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_huddles_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "congress_companions"
+      referencedColumns: ["church_id","project_id"]
+    },{
+      foreignKeyName: "congress_huddles_church_id_unit_id_fkey"
+      columns: ["church_id","unit_id"]
+isOneToOne: false
+      referencedRelation: "units"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "congress_huddles_replied_by_fkey"
+      columns: ["replied_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"congress_links": {
+                  Row: {
+                    "church_id": string,"created_at": string,"created_by": string | null,"guest_id": string,"token_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"created_at"?: string,"created_by"?: string | null,"guest_id": string,"token_hash": string
+                  }
+                  Update: {
+                    "church_id"?: string,"created_at"?: string,"created_by"?: string | null,"guest_id"?: string,"token_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_links_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_links_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_links_guest_id_fkey"
+      columns: ["guest_id"]
+isOneToOne: false
+      referencedRelation: "congress_guests"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"congress_steps": {
+                  Row: {
+                    "church_id": string,"followed_at": string | null,"followed_by": string | null,"id": string,"person_id": string,"progress": string | null,"project_id": string,"shared_at": string,"step": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "church_id": string,"followed_at"?: string | null,"followed_by"?: string | null,"id"?: string,"person_id": string,"progress"?: string | null,"project_id": string,"shared_at"?: string,"step": string
+                  }
+                  Update: {
+                    "church_id"?: string,"followed_at"?: string | null,"followed_by"?: string | null,"id"?: string,"person_id"?: string,"progress"?: string | null,"project_id"?: string,"shared_at"?: string,"step"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "congress_steps_church_id_fkey"
+      columns: ["church_id"]
+isOneToOne: false
+      referencedRelation: "churches"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "congress_steps_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "people"
+      referencedColumns: ["church_id","id"]
+    },{
+      foreignKeyName: "congress_steps_church_id_person_id_fkey"
+      columns: ["church_id","person_id"]
+isOneToOne: false
+      referencedRelation: "v_engagement"
+      referencedColumns: ["church_id","person_id"]
+    },{
+      foreignKeyName: "congress_steps_church_id_project_id_fkey"
+      columns: ["church_id","project_id"]
+isOneToOne: false
+      referencedRelation: "congress_companions"
+      referencedColumns: ["church_id","project_id"]
+    },{
+      foreignKeyName: "congress_steps_followed_by_fkey"
+      columns: ["followed_by"]
+isOneToOne: false
+      referencedRelation: "app_users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"core_values": {
                   Row: {
                     "behaviour": string,"church_id": string,"created_at": string,"id": string,"is_active": boolean,"letter": string,"name": string,"sort_order": number
@@ -3130,6 +3410,79 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "user_id": string
             }[]
+                           },
+"congress_cancel_links":
+{ Args: { "p_person": string,"p_project": string }; Returns: undefined
+                           },
+"congress_care_done":
+{ Args: { "p_id": string }; Returns: undefined
+                           },
+"congress_care_list":
+{ Args: { "p_project": string }; Returns: {
+              "asked_at": string,"display_name": string,"id": string,"person_id": string
+            }[]
+                           },
+"congress_go":
+{ Args: { "p_project": string,"p_stage": string }; Returns: undefined
+                           },
+"congress_huddles_list":
+{ Args: { "p_project": string }; Returns: {
+              "attempt": string,"id": string,"replied_at": string,"reply": string,"strengthen": string,"team": string
+            }[]
+                           },
+"congress_invite":
+{ Args: { "p_confirmed"?: boolean,"p_project": string,"p_unit"?: string }; Returns: number
+                           },
+"congress_make_links":
+{ Args: { "p_people": (string)[],"p_project": string }; Returns: {
+              "display_name": string,"first_name": string,"person_id": string,"table_no": number,"token": string
+            }[]
+                           },
+"congress_member":
+{ Args: { "p_action"?: string,"p_data"?: Json,"p_token": string }; Returns: Json
+                           },
+"congress_open":
+{ Args: { "p_confirmed"?: boolean,"p_open": boolean,"p_project": string }; Returns: undefined
+                           },
+"congress_page":
+{ Args: { "p_project": string }; Returns: Json
+                           },
+"congress_people":
+{ Args: { "p_project": string }; Returns: {
+              "coming": boolean,"display_name": string,"here": boolean,"links": number,"person_id": string,"table_no": number,"teams": string
+            }[]
+                           },
+"congress_remove_guest":
+{ Args: { "p_person": string,"p_project": string }; Returns: undefined
+                           },
+"congress_remove_words":
+{ Args: { "p_kind": string,"p_project": string,"p_words": string }; Returns: undefined
+                           },
+"congress_reply":
+{ Args: { "p_attempt": string,"p_huddle": string,"p_reply": string,"p_strengthen": string }; Returns: undefined
+                           },
+"congress_results":
+{ Args: { "p_project": string }; Returns: Json
+                           },
+"congress_save":
+{ Args: { "p_place": string,"p_project": string,"p_theme": string }; Returns: undefined
+                           },
+"congress_save_card":
+{ Args: { "p_body": string,"p_key": string,"p_minutes": number,"p_project": string,"p_questions": Json,"p_subtitle": string,"p_title": string }; Returns: undefined
+                           },
+"congress_start":
+{ Args: { "p_project": string }; Returns: undefined
+                           },
+"congress_step_followed":
+{ Args: { "p_done": boolean,"p_step": string }; Returns: undefined
+                           },
+"congress_steps_list":
+{ Args: { "p_project": string }; Returns: {
+              "display_name": string,"followed_at": string,"id": string,"person_id": string,"progress": string,"shared_at": string,"step": string
+            }[]
+                           },
+"congress_tables":
+{ Args: { "p_count": number,"p_keep"?: boolean,"p_project": string }; Returns: undefined
                            },
 "create_member":
 { Args: { "p_church_role"?: string,"p_faith"?: Json,"p_is_team_leader"?: boolean,"p_leadership_stage"?: string,"p_person": Json,"p_unit": string }; Returns: string

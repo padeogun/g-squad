@@ -2798,3 +2798,45 @@ html:has(.app-savebar) { scroll-padding-bottom: calc(var(--control-height) + var
 @media (max-width: 600px) {
   .app-update-slot { left: var(--space-4); right: var(--space-4); bottom: calc(var(--space-5) + 52px); max-width: none; }
 }
+
+/* ---------- Congress companion (migration 95): members' phone pages ---------- */
+.app-congress p, .app-congress h3 { margin: 0; overflow-wrap: anywhere; }
+.app-congress .tec-check { font-size: 16px; }
+.app-congress .tec-check input { flex: none; }
+.app-congress .app-textarea { font-weight: 400; font-size: 16px; }
+.app-congress .tec-card > .tec-btn { align-self: flex-start; }
+.app-congress-head { display: flex; align-items: center; gap: var(--space-3); }
+.app-congress-sub { color: var(--ink-muted); }
+.app-congress-ask, .app-congress-words h3 { font: 600 16px/24px var(--font-display); color: var(--ink); }
+.app-congress-words { display: flex; flex-direction: column; gap: var(--space-3); }
+.app-congress-words p { white-space: pre-line; }
+.app-congress-situation { padding: var(--space-3) var(--space-4); border-radius: var(--radius-md); background: var(--surface-tint); }
+/* Where an answer goes: on every card, always last. */
+.app-congress-where { padding-top: var(--space-3); border-top: 1px solid var(--line); font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
+.app-congress-table { display: flex; align-items: center; justify-content: space-between; padding: var(--space-4); border-radius: var(--radius-md); background: var(--lime-soft); color: var(--on-lime-soft); }
+.app-congress-table strong { font: 700 48px/1 var(--font-display); }
+.app-congress-options { display: grid; gap: var(--space-2); }
+.app-congress-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.app-congress :is(.app-congress-options, .app-congress-chips) button { min-height: 44px; min-width: 44px; padding: var(--space-2) var(--space-4); border: 1.5px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); font: 600 15px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.app-congress .app-congress-chips button { border-radius: var(--radius-pill); text-align: center; }
+.app-congress-options small { display: block; font: 400 14px/20px var(--font-sans); }
+.app-congress :is(.app-congress-options, .app-congress-chips) button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: var(--on-navy); }
+.app-congress button:focus-visible, .app-congress summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.app-congress-day { list-style: none; margin: 0; padding: 0; }
+.app-congress-day button { display: grid; grid-template-columns: 3.5rem 1fr; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: 400 15px/20px var(--font-sans); text-align: left; cursor: pointer; }
+.app-congress-day button[aria-current] { background: var(--surface-tint); font-weight: 600; }
+.app-congress-about { font: 400 14px/20px var(--font-sans); color: var(--ink-muted); }
+.app-congress-about summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; text-decoration: underline; }
+.app-congress-about p { margin-bottom: var(--space-3); }
+/* The leaders' companion page: the order of the day, and what members wrote. */
+.app-congress-run { list-style: none; margin: 0; padding: 0; }
+.app-congress-run li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); min-height: 48px; border-top: 1px solid var(--line); }
+.app-congress-run li > .app-form { grid-column: 1 / -1; padding-block: var(--space-3); }
+.app-congress-said { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+/* Printed cards with members' codes: two to a row, never split across pages. */
+@media print {
+  body.app-printing-sheet .app-congress-print { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+  .app-congress-print section { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); break-inside: avoid; }
+  .app-congress-print :is(h2, p) { margin: 0 0 var(--space-1); overflow-wrap: anywhere; }
+  .app-congress-print svg { flex: none; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+}

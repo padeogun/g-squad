@@ -35,6 +35,7 @@ import { EventPlanCard } from './EventPlanCard';
 import { DemandCard, InputsCard, ReadinessCard } from './ProjectSide';
 import { RunOfShowCard } from './RunOfShowCard';
 import { FocusAreasCard } from './FocusAreasCard';
+import { CompanionCard } from '../congress/CompanionCard';
 import { AttendanceCard, CommitteeCard } from './AttendanceCards';
 import { useProjectFocus } from '../../data/focus';
 import { MilestonesCard } from './MilestonesCard';
@@ -187,6 +188,8 @@ function ProjectPage({ p }: { p: ProjectRow }) {
             )}
             {/* Migration 37: a goal-based project has milestones and outputs, and may have a committee. */}
             {p.is_goal && show('plan') && <MilestonesCard p={p} canManage={canManage} />}
+            {/* Migration 95: members' phone pages for the day, on a page of their own. */}
+            {p.is_event && !p.is_sunday_service && show('people') && <CompanionCard projectId={p.id} />}
             {/* Migration 36: check-in at the event, and its planning committee. */}
             {p.is_event && !p.is_sunday_service && show('people') && <AttendanceCard p={p} maturity={isMaturity} />}
             {(p.is_event || p.is_goal) && !p.is_sunday_service && show('people') && (

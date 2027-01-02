@@ -1,6 +1,6 @@
 // -------------------------------------------------------------------------------------
-// All routes. Everything except /sign-in, /auth/confirm and /e/<token> (newsletter links)
-// sits behind RequireAuth and inside the AppShell. Signed-in screens are lazy-loaded by
+// All routes. Everything except /sign-in, /auth/confirm, /e/<token> (newsletter links) and
+// /c/<token> (members' Congress pages) sits behind RequireAuth and inside the AppShell. Signed-in screens are lazy-loaded by
 // route so heavy optional libraries (PDF export, spreadsheet import) only download when
 // that screen is opened.
 // -------------------------------------------------------------------------------------
@@ -32,6 +32,8 @@ export const router = createBrowserRouter([
   { path: '/auth/confirm', element: <AuthConfirm /> },
   // Slice 6: members' personal newsletter links. Public: members do not sign in.
   { path: '/e/:token', element: <EmailLink /> },
+  // Migration 95: a member's Congress companion, from their own link. Public, as above.
+  { path: '/c/:token', element: lazyRoute(() => import('../pages/congress/CongressVisit').then((m) => ({ default: m.CongressVisit }))) },
   {
     element: <RequireAuth />,
     children: [
@@ -82,6 +84,8 @@ export const router = createBrowserRouter([
           { path: '/teci', element: lazyRoute(() => import('../pages/people/Teci').then((m) => ({ default: m.Teci }))) },
           { path: '/projects', element: lazyRoute(() => import('../pages/projects/Projects').then((m) => ({ default: m.Projects }))) },
           { path: '/projects/new', element: lazyRoute(() => import('../pages/projects/NewProject').then((m) => ({ default: m.NewProject }))) },
+          // Migration 95: the members' companion for an event such as the Congress.
+          { path: '/projects/:id/companion', element: lazyRoute(() => import('../pages/congress/Companion').then((m) => ({ default: m.Companion }))) },
           { path: '/projects/:id', element: lazyRoute(() => import('../pages/projects/Project').then((m) => ({ default: m.Project }))) },
           { path: '/one-to-ones', element: lazyRoute(() => import('../pages/care/OneToOnes').then((m) => ({ default: m.OneToOnes }))) },
           { path: '/pastoral-care', element: lazyRoute(() => import('../pages/care/PastoralCare').then((m) => ({ default: m.PastoralCare }))) },

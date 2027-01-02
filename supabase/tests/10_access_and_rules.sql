@@ -11153,6 +11153,230 @@ select test.throws('select test.m94_save(''anon'')', 'M94: nobody signed out can
 select test.throws('select public.push_device_on(''x'')', 'M94: ... or ask');
 reset role;
 
+-- ---------- migration 95: the Congress companion ------------------------------------------
+-- An event today, owned by a leader with no role over it (r_plain), and one in the other church.
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, name, type_id, level, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'M95 Congress', (select id from public.project_types where church_id = test.id('churchA') order by name limit 1), 'church',
+          (app.london_today() + time '00:00') at time zone 'Europe/London', (app.london_today() + time '23:59') at time zone 'Europe/London', 'approved', true, test.id('r_plain'))
+  returning id into v;
+  insert into test.ids values ('m95', v);
+end $$;
+-- Back in the team after the M93 checks.
+update public.unit_memberships set status = 'active', ended_on = null where person_id = test.id('m93_p2') and unit_id = test.id('m93_unit');
+create table test.m95_links (who text, token text);
+grant all on test.m95_links to authenticated, service_role;
+create or replace function test.m95(p text, act text, d jsonb default '{}') returns jsonb language sql as $$
+  select public.congress_member((select token from test.m95_links where who = p limit 1), act, d) $$;
+grant execute on function test.m95(text, text, jsonb) to service_role, authenticated, anon;
+
+-- Who may run it.
+select test.login('ul_a'); set role authenticated;
+select test.throws(format('select public.congress_start(%L)', test.id('m95')), 'M95: a Team Lead cannot turn the companion on');
+select test.ok(public.congress_page(test.id('m95')) = '{"on": false, "can_run": false}', 'M95: ... and sees it is off');
+select test.login('b_ops');
+select test.throws(format('select public.congress_start(%L)', test.id('m95')), 'M95: nor can another church');
+select test.throws(format('select public.congress_page(%L)', test.id('m95')), 'M95: ... which cannot even look');
+select test.login('r_plain');
+select test.lives(format('select public.congress_start(%L)', test.id('m95')), 'M95: the event''s owner turns it on');
+select test.ok(jsonb_array_length(public.congress_page(test.id('m95')) -> 'cards') = 10, 'M95: ... with the cards to start from');
+select test.lives(format('select public.congress_save_card(%L, %L, 30, %L, null, null, %L)', test.id('m95'), 'table', 'Hello', '{"new":"a","serving":"b","leading":"c"}'), 'M95: ... changes a card');
+select test.throws(format('select public.congress_save_card(%L, %L, 30, %L, null, null, %L)', test.id('m95'), 'table', 'Hello', '{"new":"a","html":"b"}'), 'M95: ... but not which questions it has');
+select test.throws(format('select public.congress_open(%L, true)', test.id('m95')), 'M95: links open only once the privacy notice is confirmed');
+select test.lives(format('select public.congress_save(%L, %L, %L)', test.id('m95'), 'Main hall', 'Beyond Measure'), 'M95: ... sets the place');
+select test.ok(public.congress_invite(test.id('m95'), test.id('m93_unit')) = 2, 'M95: invites one team');
+select test.ok(public.congress_invite(test.id('m95'), test.id('m93_unit')) = 0, 'M95: ... once each');
+select public.congress_invite(test.id('m95'), test.id('m89_team'));
+select public.congress_invite(test.id('m95'), test.id('A1'));
+select test.lives(format('select public.congress_tables(%L, 3)', test.id('m95')), 'M95: gives out tables');
+insert into test.m95_links select case person_id when test.id('m93_p1') then 'p1' when test.id('m93_p2') then 'p2' else 'x' || person_id end, token
+  from public.congress_make_links(test.id('m95'), (select array_agg(person_id) from public.congress_people(test.id('m95'))));
+select test.throws('select * from public.' || t, 'M95: nobody reads ' || t || ' directly')
+  from unnest(array['congress_companions','congress_cards','congress_guests','congress_links','congress_steps','congress_huddles','congress_feedback','congress_care']) t;
+select test.throws(format('insert into public.congress_steps (church_id, project_id, person_id, step) values (%L, %L, %L, %L)', test.id('churchA'), test.id('m95'), test.id('m93_p1'), 'kyc'), 'M95: ... or writes it');
+select test.throws('select test.m95(''p1'', ''see'')', 'M95: a leader cannot use the members'' function');
+-- The log names who the link was really for (R06).
+reset role; select test.login('');
+select test.ok((select max(n) - min(n) <= 1 from (select count(*) n from public.congress_guests where project_id = test.id('m95') group by table_no) q), 'M95: ... evenly');
+select test.ok((select count(distinct table_no) = 2 from public.congress_guests where project_id = test.id('m95') and person_id in (test.id('m93_p1'), test.id('m93_p2'))), 'M95: ... with teammates apart');
+select test.ok(not exists (select 1 from public.congress_links l join test.m95_links t on encode(l.token_hash, 'hex') = t.token)
+               and exists (select 1 from public.congress_links l join test.m95_links t on l.token_hash = sha256(convert_to(t.token, 'UTF8'))), 'M95: only the hash of a link is kept');
+set role anon;
+select test.throws('select test.m95(''p1'', ''see'')', 'M95: nor can anyone signed out');
+select test.throws(format('select public.congress_page(%L)', test.id('m95')), 'M95: ... or see the leader''s page');
+reset role;
+
+-- A Team Lead: their own members' links and nobody else's.
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select count(*) = 2 from public.congress_people(test.id('m95'))), 'M95: a Team Lead sees only their own members');
+select test.ok(public.congress_page(test.id('m95')) -> 'cards' = 'null', 'M95: ... and not the set-up');
+select test.ok((select count(*) = 1 from public.congress_make_links(test.id('m95'), array[test.id('m93_p1'), test.id('m89_p1')])), 'M95: ... and makes links only for them');
+select test.throws(format('select public.congress_make_links(%L, array[%L]::uuid[])', test.id('m95'), test.id('m89_p1')), 'M95: ... never for another team''s member alone');
+select test.throws(format('select public.congress_cancel_links(%L, %L)', test.id('m95'), test.id('m89_p1')), 'M95: ... nor cancels theirs');
+select test.throws(format('select public.congress_go(%L, %L)', test.id('m95'), 'door'), 'M95: ... nor moves the phones on');
+select test.throws(format('select public.congress_results(%L)', test.id('m95')), 'M95: ... nor reads the results');
+select test.throws(format('select * from public.congress_care_list(%L)', test.id('m95')), 'M95: ... nor who asked for a pastor');
+reset role; select test.login('');
+
+select test.ok((select detail -> 'people' = jsonb_build_array(test.id('m93_p1')) from public.audit_log where action = 'congress_links_made' and actor_id = test.id('m93_lead') order by id desc limit 1), 'M95: the log names whom a link was really made for (R06)');
+-- A Team Lead's own draft opens nobody's names, and a team's event only that team's (R03).
+do $$
+declare v uuid;
+begin
+  insert into public.projects (church_id, name, type_id, level, unit_id, starts_at, ends_at, status, is_event, owner_user_id)
+  values (test.id('churchA'), 'M95 team event', (select id from public.project_types where church_id = test.id('churchA') order by name limit 1), 'unit', test.id('m93_unit'),
+          now() + interval '5 days', now() + interval '6 days', 'draft', true, test.id('m93_lead')) returning id into v;
+  insert into test.ids values ('m95_team', v);
+end $$;
+select test.login('m93_lead'); set role authenticated;
+select public.congress_start(test.id('m95_team'));
+select test.throws(format('select public.congress_invite(%L)', test.id('m95_team')), 'M95: nobody is invited to a draft (R03)');
+reset role; select test.login('');
+update public.projects set status = 'approved' where id = test.id('m95_team');
+select test.login('m93_lead'); set role authenticated;
+select test.throws(format('select public.congress_invite(%L)', test.id('m95_team')), 'M95: ... nor the whole church to a team''s event');
+select test.ok(public.congress_invite(test.id('m95_team'), test.id('m93_unit')) = 2, 'M95: ... only that team');
+reset role; select test.login('');
+
+-- The member's page.
+set role service_role;
+select test.ok(test.m95('p1', 'see') = '{"state": "invalid"}', 'M95: a link does nothing before the companion is open');
+reset role;
+select test.login('r_plain'); set role authenticated;
+select test.lives(format('select public.congress_open(%L, true, true)', test.id('m95')), 'M95: the owner opens the links');
+select test.throws(format('select public.congress_invite(%L)', test.id('m95')), 'M95: ... after which more people need the confirmation again (R13)');
+reset role; select test.login('');
+set role service_role;
+select test.ok((select r ->> 'state' = 'ok' and r ->> 'first_name' = 'Mninetythree' and jsonb_array_length(r -> 'cards') = 2 and r::text not like '%"One"%' and not r ? 'person_id' from test.m95('p1', 'see') r),
+               'M95: then shows a first name and only the cards reached');
+select test.ok(public.congress_member(repeat('0', 64)) = '{"state": "invalid"}' and public.congress_member('x''; --') = '{"state": "invalid"}' and public.congress_member(null) = '{"state": "invalid"}', 'M95: a made-up link shows nothing');
+select test.ok(test.m95('p1', 'coming', '{"coming": true, "part": "new"}') @> '{"coming": true, "part": "new"}', 'M95: they say they are coming');
+select test.ok(test.m95('p1', 'coming', '{"coming": true, "part": "boss"}') ->> 'part' = 'new', 'M95: ... with one of the three choices only');
+select test.ok(test.m95('p1', 'here') ->> 'here' = 'true', 'M95: ... and that they are here');
+select test.ok(test.m95('p1', 'step', '{"step": "gc"}') ->> 'state' = 'ok', 'M95: a next step too early is not an error');
+select test.ok(test.m95('p1', 'feedback', '{"rate": 5}') ->> 'feedback_open' = 'false', 'M95: ... nor feedback');
+reset role;
+select test.ok(not exists (select 1 from public.congress_steps where project_id = test.id('m95')) and not exists (select 1 from public.congress_feedback where project_id = test.id('m95')), 'M95: ... but both wait for their card');
+select test.ok(exists (select 1 from public.event_attendance where project_id = test.id('m95') and person_id = test.id('m93_p1')), 'M95: arriving joins the Planner''s attendance');
+select test.login('r_plain'); set role authenticated;
+select public.congress_go(test.id('m95'), 'step'); select public.congress_go(test.id('m95'), 'pause');
+select test.throws(format('select public.congress_go(%L, %L)', test.id('m95'), 'nowhere'), 'M95: the host moves only to a card that exists');
+reset role; select test.login('');
+set role service_role;
+select test.ok((select r ->> 'stage' = 'pause' and r ->> 'reached' = '7' from test.m95('p1', 'see') r), 'M95: phones away keeps the cards reached');
+select test.ok(test.m95('p1', 'huddle', jsonb_build_object('team', test.id('m93_unit'), 'attempt', 'A', 'strengthen', 'B')) #>> '{teams,0,attempt}' = 'A', 'M95: a team answers');
+select test.ok(jsonb_array_length(test.m95('p1', 'huddle', jsonb_build_object('team', test.id('A1'), 'attempt', 'X', 'strengthen', 'Y')) -> 'teams') = 1, 'M95: ... only for a team they are in');
+select test.ok(not test.m95('p1', 'step', '{"step": "gc"}') ? 'step', 'M95: a member shares a next step, which their link never shows (R01)');
+select test.ok(test.m95('p1', 'progress', '{"progress": "help"}') ->> 'state' = 'ok', 'M95: ... and says how it goes');
+select test.ok(not test.m95('p1', 'care', '{"care": true}')::text like '%care%', 'M95: asking for a pastor is not shown back');
+select test.ok(test.m95('p1', 'feedback', jsonb_build_object('rate', 5, 'team', test.id('m93_unit'), 'keep', 'secret')) ->> 'feedback_open' = 'true', 'M95: feedback is sent, and the link doesn''t say who has (R02)');
+select test.m95('p1', 'feedback', '{"rate": 1}');
+select test.m95('p1', 'care', '{"care": false}');
+select test.ok(test.m95('p1', 'drop') = '{"state": "invalid"}', 'M95: an unknown action does nothing');
+reset role;
+select test.ok((select count(*) = 1 from public.congress_huddles where project_id = test.id('m95')) and (select count(*) = 1 and min(rate) = 5 from public.congress_feedback where project_id = test.id('m95')), 'M95: ... one answer a team, one feedback a member');
+select test.ok(not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'congress_feedback' and (column_name in ('person_id', 'guest_id', 'created_by') or data_type like 'timestamp%')), 'M95: feedback has no name or time to trace it by');
+
+-- Next steps: their Team Lead and the Coordinator.
+select test.login('m93_lead'); set role authenticated;
+select test.ok((select count(*) = 1 and bool_and(step = 'gc' and progress = 'help') from public.congress_steps_list(test.id('m95'))), 'M95: the Team Lead sees the step shared with them');
+select test.lives(format('select public.congress_step_followed(%L, true)', (select id from public.congress_steps_list(test.id('m95')))), 'M95: ... and marks it followed up');
+select test.ok((select count(*) = 1 from public.congress_huddles_list(test.id('m95'))), 'M95: ... and their own team''s answer');
+select test.throws(format('select public.congress_reply(%L, %L, %L, %L)', (select id from public.congress_huddles_list(test.id('m95'))), 'Hi', 'A', 'B'), 'M95: ... which the leadership answers, not they');
+select test.login('ul_a');
+select test.ok((select count(*) = 0 from public.congress_steps_list(test.id('m95'))) and (select count(*) = 0 from public.congress_huddles_list(test.id('m95'))), 'M95: another Team Lead sees neither');
+select test.login('r_plain');
+select test.ok((select count(*) = 0 from public.congress_steps_list(test.id('m95'))), 'M95: nor does the event''s owner see who shared a step');
+select test.throws(format('select * from public.congress_care_list(%L)', test.id('m95')), 'M95: ... or who asked for a pastor');
+select test.ok(public.congress_results(test.id('m95')) @> '{"feedback": null, "closed": false, "shown": false, "keep": null, "rates": null, "here": 1, "steps_shared": 1}', 'M95: results say nothing of feedback while it is open (R02)');
+select test.login('ops');
+select test.throws(format('select * from public.congress_care_list(%L)', test.id('m95')), 'M95: the Operations Lead does not see who asked for a pastor');
+select test.login('rp');
+select test.ok((select count(*) = 1 from public.congress_care_list(test.id('m95'))), 'M95: the Resident Pastor does, and a link could not take the request back (R01)');
+select test.throws(format('select public.congress_reply(%L, %L, %L, %L)', (select id from public.congress_huddles_list(test.id('m95')) limit 1), 'Thank you', 'Old words', 'B'), 'M95: a reply to words the team has changed is refused (R16)');
+select test.lives(format('select public.congress_reply(%L, %L, %L, %L)', (select id from public.congress_huddles_list(test.id('m95')) limit 1), 'Thank you', 'A', 'B'), 'M95: ... and replies to a team');
+select test.throws(format('select public.congress_go(%L, %L)', test.id('m95'), 'after'), 'M95: ... but does not run the event');
+select test.login('b_coord');
+select test.ok((select count(*) = 0 from public.congress_steps_list(test.id('m95'))) and (select count(*) = 0 from public.congress_people(test.id('m95'))), 'M95: another church''s Coordinator sees nothing');
+select test.throws(format('select * from public.congress_care_list(%L)', test.id('m95')), 'M95: ... and is refused the pastor list');
+reset role; select test.login('');
+select test.ok(exists (select 1 from public.audit_log where action = 'read_congress_care' and record_id = test.id('m95')), 'M95: reading the pastor list is logged');
+set role service_role;
+select test.ok(test.m95('p2', 'huddle', jsonb_build_object('team', test.id('m93_unit'), 'attempt', 'Changed', 'strengthen', 'B')) #>> '{teams,0,attempt}' = 'A', 'M95: an answer the leadership has replied to stays');
+select test.ok(test.m95('p2', 'unshare') ->> 'state' = 'ok', 'M95: taking back a step never shared is harmless');
+-- Four more, from A1, so there are five in all: one from M93 team, four from A1.
+select public.congress_member(l.token, 'feedback', jsonb_build_object('rate', 4, 'team', test.id('A1'), 'ashlie', 'card')) from (select token from test.m95_links where who in (select 'x' || person_id from public.unit_memberships where unit_id = test.id('A1') and status = 'active') limit 4) l;
+reset role;
+select test.login('r_plain'); set role authenticated;
+select public.congress_go(test.id('m95'), 'after');
+select test.ok(public.congress_results(test.id('m95')) @> '{"feedback": null, "shown": false}', 'M95: results wait even after the last card');
+reset role; select test.login('');
+create table test.m95_when as select starts_at, ends_at from public.projects where id = test.id('m95');
+update public.projects set starts_at = now() - interval '5 days', ends_at = now() - interval '4 days' where id = test.id('m95');
+select test.login('r_plain'); set role authenticated;
+select test.ok((select r @> '{"feedback": 5, "shown": true, "keep": ["secret"], "rates": [0,0,0,4,1]}' and jsonb_array_length(r -> 'ashlie') = 1 and r #> '{ashlie,0,team}' = 'null' from public.congress_results(test.id('m95')) r),
+               'M95: three days after, they show, with teams under five kept unnamed');
+reset role; select test.login('');
+-- Moving the event's dates again does not reopen feedback, so nobody can compare before and after.
+update public.projects set starts_at = w.starts_at, ends_at = w.ends_at from test.m95_when w where id = test.id('m95');
+set role service_role;
+select test.ok(test.m95('p2', 'feedback', '{"rate": 1}') ->> 'feedback_open' = 'false', 'M95: feedback stays closed once results have been seen (R02)');
+reset role;
+select test.ok((select count(*) = 5 from public.congress_feedback where project_id = test.id('m95')), 'M95: ... and adds nothing');
+-- Removing words and guests (R07).
+select test.login('r_plain'); set role authenticated;
+select test.throws(format('select public.congress_remove_words(%L, %L, %L)', test.id('m95'), 'keep', 'secret'), 'M95: the owner cannot remove comments');
+select test.throws(format('select public.congress_remove_guest(%L, %L)', test.id('m95'), test.id('m89_p2')), 'M95: ... or a guest''s record');
+select test.login('b_coord');
+select test.throws(format('select public.congress_remove_guest(%L, %L)', test.id('m95'), test.id('m89_p2')), 'M95: nor another church''s Coordinator');
+select test.login('coord');
+select test.lives(format('select public.congress_remove_words(%L, %L, %L)', test.id('m95'), 'keep', 'secret'), 'M95: the Coordinator can');
+select test.ok(public.congress_results(test.id('m95')) -> 'keep' = '[]', 'M95: ... and it is gone');
+select test.lives(format('select public.congress_remove_guest(%L, %L)', test.id('m95'), test.id('m89_p2')), 'M95: ... and a guest who asks');
+select test.ok(not exists (select 1 from public.congress_people(test.id('m95')) where person_id = test.id('m89_p2')), 'M95: ... who is then off the list');
+reset role; select test.login('');
+select test.ok((select removed and coming is null and table_no is null and not exists (select 1 from public.congress_links l where l.guest_id = g.id) from public.congress_guests g where project_id = test.id('m95') and person_id = test.id('m89_p2')), 'M95: ... with their answers and links gone');
+select test.login('coord'); set role authenticated;
+select test.ok(public.congress_invite(test.id('m95'), test.id('m89_team'), true) = 0, 'M95: ... and not invited again by accident (S04)');
+select test.login('rp');
+select test.throws(format('select public.congress_remove_guest(%L, %L)', test.id('m95'), test.id('m89_p1')), 'M95: the Resident Pastor removes words, not guests');
+select test.login('ops');
+select test.ok(not exists (select 1 from public.audit_log where table_name = 'congress_care') and exists (select 1 from public.audit_log where table_name = 'congress_companions'), 'M95: the Operations Lead''s log leaves out pastor requests (R11)');
+select test.ok(public.export_person(test.id('m93_p1')) ->> 'congress_steps' like 'left out%', 'M95: ... and their copy of a member''s data leaves out a shared step (R05)');
+select test.login('r_plain');
+select test.lives(format('select public.congress_cancel_links(%L, %L)', test.id('m95'), test.id('m93_p2')), 'M95: links can be cancelled');
+reset role; select test.login('');
+set role service_role;
+select test.ok(test.m95('p2', 'see') = '{"state": "invalid"}', 'M95: ... and stop at once');
+reset role;
+
+-- A member's rights, then clean-up.
+select test.login('rp'); set role authenticated;
+select test.ok((select r #>> '{congress_steps,0,step}' = 'gc' and jsonb_array_length(r -> 'congress_care') = 1 and jsonb_array_length(r -> 'congress_invitations') = 2 from public.export_person(test.id('m93_p1')) r), 'M95: a member''s copy of their data includes this');
+reset role; select test.login('');
+-- Clean-up counts from the event's end, so it follows the event if the date moves.
+select app.congress_retention();
+select test.ok(exists (select 1 from public.congress_guests where project_id = test.id('m95')), 'M95: nothing is removed while the event is recent');
+update public.projects set starts_at = now() - interval '47 days', ends_at = now() - interval '46 days' where id = test.id('m95');
+set role service_role;
+select test.ok(test.m95('p1', 'see') = '{"state": "invalid"}', 'M95: links stop 45 days after the event');
+reset role;
+select app.congress_retention();
+select test.ok(not exists (select 1 from public.congress_guests where project_id = test.id('m95')) and not exists (select 1 from public.congress_links l where not exists (select 1 from public.congress_guests g where g.id = l.guest_id))
+               and not exists (select 1 from public.congress_steps where project_id = test.id('m95')) and exists (select 1 from public.congress_huddles where project_id = test.id('m95')),
+               'M95: after 45 days guests, links and followed-up steps go; teams'' answers stay');
+insert into public.congress_steps (church_id, project_id, person_id, step) values (test.id('churchA'), test.id('m95'), test.id('m93_p1'), 'one');
+insert into public.congress_guests (church_id, project_id, person_id) values (test.id('churchA'), test.id('m95'), test.id('m93_p1'));
+select app.anonymise(test.id('m93_p1'));
+select test.ok(not exists (select 1 from public.congress_guests where person_id = test.id('m93_p1')) and not exists (select 1 from public.congress_steps where person_id = test.id('m93_p1'))
+               and not exists (select 1 from public.congress_care where person_id = test.id('m93_p1')), 'M95: anonymising a member removes their part');
+update public.projects set starts_at = now() - interval '14 months', ends_at = now() - interval '13 months' where id = test.id('m95');
+select app.congress_retention();
+select test.ok(not exists (select 1 from public.congress_huddles where project_id = test.id('m95')) and not exists (select 1 from public.congress_feedback where project_id = test.id('m95')), 'M95: after 12 months answers and feedback go too');
+select test.ok(not exists (select 1 from unnest(app.support_view_allowed_paths()) p where p like '%congress%'), 'M95: the support view reaches none of it');
+
 -- ---------- report ---------------------------------------------------------------------
 select n, case when ok then 'PASS' else 'FAIL' end as result, name, coalesce(detail, '') as detail
 from test.results order by n;

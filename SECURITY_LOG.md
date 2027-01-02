@@ -3331,3 +3331,37 @@ Also fixed here: two of migration 79's checks signed in as a test user that does
 | Q06 | Info | Older gap: Netlify answers a missing file under `/assets/` with the front page, and may tell browsers to keep that for a year. It could only matter after going back to an older release. | None yet: to check on the live site. | Open | `netlify.toml` |
 
 `npm run check` (603 tests) passes after the fixes. The database is unchanged. A deployment was imitated in Chromium by swapping one build for another under an open app: it updated on return, on moving page and on "Update now", and recovered when an old page's file was gone.
+
+## Security review 115 — Members' Congress companion (migration 95, 31 Dec 2026)
+
+**Date:** 31 Dec 2026. **Reviewer:** independent AI security review agent, twice: the first build (R), then the fixes (S). The fixes for S were made after the second look and are covered by the checks, not by a further review. **Scope:** migration 95, the `congress-link` Edge Function, `src/data/congress*.ts`, `src/pages/congress/`.
+
+**What changed in who may do what:** members get personal links to phone pages for one event, without signing in. The event's owner, the Operations Lead or the G-Squad Coordinator run them; a Team Lead makes links for their own members and sees only the next steps those members chose to share. Requests for a pastor follow the rules for pastoral notes. Real members only after the go-live checklist and a privacy notice that covers the Congress.
+
+**Checked and sound:** no table has direct access; other churches, signed-out visitors, Deputies, proxies and the support view reach nothing; only hashes of links are kept; opening a link changes nothing; typed text can't run as code; private notes, the chosen area of life and an unshared step never leave the phone; clean-up follows the event's date; the two older functions made again (`app.anonymise`, `export_person`) differ only by the marked lines; ASHLIE values are never scored.
+
+| ID | Severity | Finding | Fix | Status | Where |
+|----|----------|---------|-----|--------|-------|
+| R01 | High | Whoever makes a link holds a copy of it, and could open it to read the member's shared next step, or hide their request for a pastor. | The link no longer shows the step, the request or whether feedback was sent; the member's own phone remembers them. A request can't be taken back by link. Links made are logged by person, and members are told their leader could open the link. | Fixed; answering as the member while holding a link is accepted | migration 95, `CongressVisit.tsx` |
+| R02 | High | Results changed with each answer, so one person's could be found by comparing before and after. | Nothing about feedback shows, not even how many, until it closes three days after the event. Once seen it never reopens, even if the dates change. | Fixed | `congress_results` |
+| R03 | High | A Team Lead could make a draft event, invite everyone and so list the whole church. | Inviting needs an approved event; a team's own event invites that team only. | Fixed | `congress_invite` |
+| R04 | Medium | "What to keep" and ASHLIE cards were listed in the same order, so they could be paired. | Each list is in the order of its own words. | Fixed | `congress_results` |
+| R05 | Medium | The Operations Lead could read shared steps through a member's data export. | Left out unless the reader is their Team Lead, the Coordinator or the Resident Pastor, and the export says so. | Fixed | `export_person` |
+| R06 | Medium | The log could name the wrong person for a link. | It lists the people links were really made for. | Fixed | `congress_make_links` |
+| R07 | Medium | Members were told they could ask for removal, but nothing could remove anything. | The Coordinator removes a guest; the Coordinator or Resident Pastor removes a comment or team answer. Logged. | Fixed | `congress_remove_guest`, `congress_remove_words` |
+| R08, R10 | Medium, Low | Some lines on the cards left out people who can read an answer. | Reworded to name them all. | Fixed | `CongressVisit.tsx` |
+| R09 | Low | Feedback also said whether a step was chosen, without telling the member. | No longer sent or kept. | Fixed | migration 95 |
+| R11 | Low | The Operations Lead's log showed when pastors opened requests. | Hidden, as for pastoral notes. | Fixed | `audit_read` policy |
+| R12 | Low | The pastor requests tab and its count followed different rules. | One rule, the same as for pastoral notes. | Fixed | `can_open_congress_care` |
+| R13 | Low | People added after the links opened were not covered by the privacy confirmation. | Adding them asks again; the database insists. | Fixed | `congress_invite` |
+| R14 | Low | A ticked request for a pastor was lost if the host moved on first. | The card stays until it is sent. | Fixed | `CongressVisit.tsx` |
+| R15 | Low | Notes stay on a shared phone, and old ones go only when a companion page is next opened there. | Members are told, with a button that clears them. | Accepted | `congressVisit.ts` |
+| R16 | Info | A reply could land on words the team had just changed. | Refused; the leader reads them again. | Fixed | `congress_reply` |
+| R17, R18 | Info | No limit on how often the public function is called; a database administrator could still trace feedback by row order. | Phones ask every 15 seconds only around the event. Watch the function's use on the day. | Accepted | `congress-link` |
+| S01 | Medium | After clearing notes or changing phone, the page could call a step private that the Team Lead still had. | Leaving the box unticked always takes back an earlier one. | Fixed | `CongressVisit.tsx` |
+| S02 | Medium | Whoever makes links could send several made-up answers and pick out the one real answer. | Results say how many links were made after the day began. Tying a link to one phone would lock out members who change browser. | Accepted, for Paul to know | `congress_results` |
+| S03 | Low | Feedback sent just after closing was lost while the page said "All done". | The words stay on the phone and the page says it wasn't sent. | Fixed | `CongressVisit.tsx` |
+| S04 | Low | A removed guest came back with "invite everyone", and could answer twice. | An emptied mark is kept for 45 days. | Fixed | migration 95 |
+| S05 | Info | "It never shows what you sent" was too strong. | Says exactly what it doesn't show. | Fixed | `CongressVisit.tsx` |
+
+`npm run check` (628 tests) and `npm run db:test` (2779 of 2779 checks) pass after the fixes. The members' and leaders' pages were used from invitation to results in Chromium, at phone and computer sizes, against the local test database. The `congress-link` function was not run in Deno, and nothing has been tried on a real phone.
