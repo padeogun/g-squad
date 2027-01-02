@@ -229,7 +229,10 @@ expect "settling in, mentors and courses in the sample" "$(sq "select (select co
   and (select count(*) from public.course_completions) > 30")" t
 # Migration 35: leadership stage history with moves this quarter and last, and pathway stages.
 # Migration 36: attendance at the prayer breakfast and the Bible study, and committee seats.
-expect "attendance and committees in the sample" "$(sq "select (select count(*) from public.event_attendance) >= 14
+# The Bible study starts with the quarter, so until its first Wednesday has surely passed (a week in)
+# only the ten at the prayer breakfast can be counted on.
+expect "attendance and committees in the sample" "$(sq "select (select count(*) from public.event_attendance)
+      >= case when current_date - date_trunc('quarter', current_date)::date >= 7 then 14 else 10 end
   and (select count(*) from public.project_committee_members) = 8")" t
 # Migration 37: programmes, two goal-based projects with milestones, a special Sunday, a report.
 # (Outcomes above include the two linked activities; committees the goal project and Sunday.)
@@ -241,10 +244,12 @@ expect "programmes and goal-based projects in the sample" "$(sq "select (select 
 # (The script's own switching-off of roles between choices does write 'ended' notices; it is not sample data.)
 expect "no appointment notices from sample data" "$(sq "select count(*) from public.leadership_notices where change = 'appointed'")" 0
 # Migration 38: eight church goals (two years), two team goals, every sample event and goal-based
-# project serving a goal, one quarter's progress.
+# project serving a goal, one quarter's progress. The goals are for this year and next, so in January
+# the sample events that finished last year rightly serve none.
 expect "goals in the sample" "$(sq "select (select count(*) from public.goals where unit_id is null) = 8
   and (select count(*) from public.goals where unit_id is not null) = 2 and (select count(*) from public.goal_supports) = 2
   and not exists (select 1 from public.projects p where (p.is_goal or (p.is_event and not p.is_sunday_service))
+                  and extract(year from p.starts_at at time zone 'Europe/London') >= extract(year from current_date)
                   and not exists (select 1 from public.project_goals pg where pg.project_id = p.id))
   and (select count(*) from public.goal_progress) = 1")" t
 expect "stage history and pathway in the sample" "$(sq "select (select count(*) from public.leadership_stage_changes where from_stage_id is not null) = 2
