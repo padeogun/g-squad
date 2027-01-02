@@ -17,6 +17,10 @@ grant usage on sequence test.results_n_seq to authenticated, service_role, anon;
 grant select on test.ids to authenticated, service_role, anon;
 
 create function test.id(p text) returns uuid language sql stable as $$ select id from test.ids where name = p $$;
+-- A day p_days ago, but never before this quarter began. The reports count the current quarter,
+-- so a fixture dated simply "two days ago" fell into the last one on the first days of each quarter.
+create function test.days_ago(p_days int) returns date language sql stable as
+  $$ select greatest(current_date - p_days, date_trunc('quarter', current_date)::date) $$;
 create function test.ok(cond boolean, name text) returns void language sql as
   $$ insert into test.results (name, ok) values (name, coalesce(cond, false)) $$;
 -- Passes when the statement raises an error.
@@ -4593,7 +4597,7 @@ do $$
 declare v uuid;
 begin
   insert into public.people (church_id, first_name, surname, email, date_joined)
-  values (test.id('churchA'), 'Nia', 'New', 'nia.new@example.org', current_date - 10) returning id into v;
+  values (test.id('churchA'), 'Nia', 'New', 'nia.new@example.org', test.days_ago(10)) returning id into v;
   insert into test.ids values ('pN', v);
   insert into public.unit_memberships (church_id, person_id, unit_id) values (test.id('churchA'), v, test.id('A1'));
   insert into public.people (church_id, first_name, surname, email, date_joined)
@@ -4653,7 +4657,7 @@ reset role;
 
 -- Courses completed.
 select test.login('ul_a'); set role authenticated;
-select test.lives(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date - 2)$q$,
+select test.lives(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, test.days_ago(2))$q$,
                          test.id('pN'), test.id('cDisc')),
                   'R34: the Team Lead records a completed course');
 select test.throws(format($q$insert into public.course_completions (person_id, course_type_id, completed_on) values (%L, %L, current_date + 1)$q$,
@@ -5111,10 +5115,10 @@ select test.ok((select maturity_habit from public.project_types where id = test.
 do $$
 declare v uuid;
 begin
-  -- A Bible study that ran two days ago, owned by ul_a.
+  -- A Bible study that ran two days ago (or as far back as this quarter goes), owned by ul_a.
   insert into public.projects (church_id, level, unit_id, name, type_id, starts_at, ends_at, status, is_event, owner_user_id)
   values (test.id('churchA'), 'unit', test.id('A1'), 'Tuesday Bible study', test.id('tBible'),
-          now() - interval '2 days', now() - interval '2 days' + interval '2 hours', 'approved', true, test.id('ul_a')) returning id into v;
+          test.days_ago(2) + (now() - current_date), test.days_ago(2) + (now() - current_date) + interval '2 hours', 'approved', true, test.id('ul_a')) returning id into v;
   insert into test.ids values ('evBible', v);
   -- A draft event, and a live event (for committees) owned by ul_a.
   insert into public.projects (church_id, level, unit_id, name, starts_at, ends_at, status, is_event, owner_user_id)
@@ -5129,7 +5133,7 @@ begin
 end $$;
 
 select test.login('ul_a'); set role authenticated;
-select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, test.days_ago(2))$q$,
                          test.id('evBible'), test.id('pN')),
                   'R36: the Team Lead (and owner) records a member at the Bible study');
 select test.ok((select recorded_by from public.event_attendance where project_id = test.id('evBible') and person_id = test.id('pN')) = test.id('ul_a'),
@@ -5145,29 +5149,29 @@ select test.throws(format($q$insert into public.event_attendance (project_id, pe
                    'R36: not at an event that is not approved');
 select test.throws(format($q$update public.event_attendance set attended_on = attended_on where project_id = %L$q$, test.id('evBible')),
                    'R36: an entry is not rewritten (remove and record again)');
-select test.ok((select attended from public.event_attendance_candidates(test.id('evBible'), (now() - interval '2 days')::date) where person_id = test.id('pN')),
+select test.ok((select attended from public.event_attendance_candidates(test.id('evBible'), test.days_ago(2)) where person_id = test.id('pN')),
                'R36: the check-in list shows the member as marked');
 select test.ok((public.person_engagement(test.id('pN')) ->> 'maturity_attended')::int = 1,
                'R36: the member''s facts count one maturity event this quarter');
 select test.ok((public.team_engagement(test.id('A1')) ->> 'attended_maturity')::int >= 1, 'R36: ... and the team''s engagement counts them');
 reset role;
 select test.login('editor'); set role authenticated;
-select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, test.days_ago(2))$q$,
                           test.id('evBible'), test.id('pM')),
                    'R36: an editor records no attendance');
 select test.ok((select count(*) from public.event_attendance where person_id = test.id('pN')) = 0, 'R36: ... nor reads it');
 select test.throws(format('select public.person_engagement(%L)', test.id('pN')), 'R36: ... nor a member''s facts');
 select test.throws(format('select public.team_engagement(%L)', test.id('A1')), 'R36: ... nor a team''s engagement');
-select test.ok((select count(*) from public.event_attendance_candidates(test.id('evBible'), (now() - interval '2 days')::date)) = 0,
+select test.ok((select count(*) from public.event_attendance_candidates(test.id('evBible'), test.days_ago(2))) = 0,
                'R36: ... and gets an empty check-in list');
 reset role;
 select test.login('ul_b'); set role authenticated;   -- Deputy of A1
-select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+select test.throws(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, test.days_ago(2))$q$,
                           test.id('evBible'), test.id('pM')),
                    'R36: the Deputy does not record attendance');
 reset role;
 select test.login('coord'); set role authenticated;
-select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, (now() - interval '2 days')::date)$q$,
+select test.lives(format($q$insert into public.event_attendance (project_id, person_id, attended_on) values (%L, %L, test.days_ago(2))$q$,
                          test.id('evBible'), test.id('pM')),
                   'R36: the Coordinator records a member');
 select test.ok((public.maturity_report() -> 'habits' ->> 'members_attending')::int >= 2
@@ -5219,7 +5223,7 @@ begin
   insert into public.people (church_id, first_name, surname, email, date_joined)
   values (test.id('churchA'), 'Rae', 'Gone', 'rae.gone@example.org', current_date - 60) returning id into v;
   insert into test.ids values ('pR36', v);
-  insert into public.event_attendance (church_id, project_id, person_id, attended_on) values (test.id('churchA'), test.id('evBible'), v, (now() - interval '2 days')::date);
+  insert into public.event_attendance (church_id, project_id, person_id, attended_on) values (test.id('churchA'), test.id('evBible'), v, test.days_ago(2));
   insert into public.project_committee_members (church_id, project_id, person_id) values (test.id('churchA'), test.id('evLive1'), v);
 end $$;
 select app.anonymise(test.id('pR36'));
